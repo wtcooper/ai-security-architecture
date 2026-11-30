@@ -1,21 +1,21 @@
 id: mittwald-mcp-server
-title: "Mittwald: a flaw in the web host's own MCP server hands over customers' session tokens and 56 projects"
+title: "Mittwald: a shell injection in the web host's own MCP server hands over its users' tokens and 56 projects"
 subtitle: >
   A German web host published an MCP server so customers could run its hosting platform from
-  their AI assistants. An attacker with a five-minute-old account exploited a flaw in it, read
-  the session tokens of the customers who used it, and compromised 56 projects before anyone
-  noticed, eight days later.
+  their AI assistants. An attacker with a five-minute-old account exploited a shell injection in
+  one of its tools, read the tokens of everyone who used it, staff included, and acted in 56
+  projects before anyone noticed, eight days later.
 date: 2026-11
-dateRange: 21 October – 7 November 2026 (disclosed 7 November)
+dateRange: 21 October – 12 November 2026, with further attempts since 18 November (disclosed 7 November, postmortem 25 November)
 category: exploitedSoftware
 perspective: target
 # Mittwald ran this server for its own customers' assistants; the flaw and the tokens were on the publisher's side of the protocol, not a client's.
 archetype: archRemoteMcpServer
 caveat: >
   Every figure and date comes from Mittwald itself; the press reports repeat them and none has
-  confirmed them independently. Mittwald has not said what the flaw was or how the tokens were
-  used to reach the projects, and the detailed account it promised for the following week had
-  not appeared by 25 November. Its view that AI tools were used rests on the speed of the steps
+  confirmed them independently. Its postmortem of 25 November names the flaw and what the
+  session store held; it does not say how many of the 56 projects were customers'. Its view
+  that AI tools were used rests on the speed of the steps
   in its logs; The Record notes it offered no other evidence. Born's blog dates the discovery
   to 5 November; Mittwald says 4 November.
 breaks:
@@ -33,22 +33,24 @@ summary:
     through which customers connected AI assistants to its mStudio hosting platform. On 27
     October an attacker registered a new account and, five minutes later, exploited a flaw in
     that server. Mittwald's FAQ says the attacker read the session tokens of the interface's
-    users, not their passwords. Mittwald found the intrusion on 4 November, eight days later,
-    and by then 56 customer projects had been compromised.
+    users, not their passwords. Mittwald found the intrusion on 4 November, eight days later;
+    by then the attacker had acted in 56 projects, which Mittwald rates compromised.
   - >
-    The root cause is not public. Mittwald has said only that the gap was in its MCP server, and
-    The Record reported it was unclear whether it lay in Mittwald's own code or in the
-    open-source MCP libraries. Mittwald's developer documentation describes OAuth 2.1 sign-in
-    with scoped, expiring tokens and long-lived API tokens for headless use; it has not said
-    which of these were read or where the server held them. The steps below keep to what
-    Mittwald has stated.
+    Mittwald's postmortem of 25 November names the flaw: a shell injection in the MCP tool for
+    creating SSH keys, whose `comment` and `passphrase` parameters went into an `execSync`
+    command string. From a shell in the container the attacker read the session store, which
+    held the OAuth tokens of every user, Mittwald's staff included, and took several thousand
+    tokens, a few hundred of them still valid. Mittwald says it built the server largely with AI
+    coding agents, that its review practice and guardrails for agents' code were not yet what
+    they are now, and that it had set up no static analysis for the project.
   - >
     What it shows about a published MCP server: the server acts for every customer who connects,
-    so what it holds to act with is worth stealing, and one flaw in it reached 56 customer
-    projects. Mittwald shut the server down, revoked the tokens and told customers to change
-    passwords and check the keys and tokens in their projects. On 12 November it reported
-    renewed attacks that compromised its company website; it did not tie those to the MCP
-    server.
+    so what it holds to act with is worth stealing, and one flaw in it reached 56 projects; the
+    data taken came mostly from Mittwald's own projects, and from customer projects only in
+    isolated cases. Mittwald shut the server down, revoked the tokens and told customers to
+    change passwords and check the keys and tokens in their projects. In the night to 12
+    November the attacker broke in again through a then-unknown flaw in the Neos CMS on
+    mittwald.de; Neos has had a security update since 13 November.
 patterns:
   - Exploit Public-Facing Application
   - Session Token Theft
@@ -80,8 +82,9 @@ steps:
     phase: exposed
     narrative: >
       On 27 October at 14:58 the attacker registered another account, and at 15:03 used it to
-      exploit the gap it had found in the MCP server. Mittwald has not said what kind of flaw it
-      was. Its logs show the attacker working through its systems with sometimes only seconds
+      exploit the gap it had found in the MCP server and get a shell in its container. The
+      postmortem names the gap: the tool for creating SSH keys built a shell command from its
+      `comment` and `passphrase` parameters. Its logs show the attacker working through its systems with sometimes only seconds
       between steps, which Mittwald reads as a sign of AI tools.
     path: [callers->gateway, gateway->service, service]
     risks:
@@ -95,16 +98,18 @@ steps:
         url: https://therecord.media/cyberattack-germany-ai-mittwald
         publisher: The Record
         date: 2026-11-09
+      - title: "Postmortem: Wie ein Angreifer über unseren MCP-Server und Neos eindrang"
+        url: https://www.mittwald.de/blog/mittwald/postmortem-wie-ein-angreifer-ueber-unseren-mcp-server-und-neos-eindrang
+        publisher: mittwald
+        date: 2026-11-25
   - n: 3
     title: The server's users' session tokens are read
     phase: exposed
     narrative: >
-      Through the flaw the attacker read the tokens of the server's users: session tokens,
-      Mittwald's FAQ says, not passwords, and only those of customers who had used the MCP
-      interface. Its developer documentation describes OAuth 2.1 with PKCE, with tokens that are
-      scoped, expire and can be revoked, and API tokens that the server checks with the mittwald
-      API for headless use. Mittwald has not said which of these the attacker read or where the
-      server kept them.
+      From the shell the attacker read the server's session store, which held the OAuth tokens of
+      all its users and was readable from the container; Mittwald's staff had used the server
+      too. The FAQ says session tokens, not passwords. The postmortem counts several thousand
+      tokens taken, most already expired and a few hundred still valid.
     path: [service]
     risks:
       - riskCrossTenantCredentialPropagation
@@ -117,12 +122,19 @@ steps:
       - title: "Getting Connected | mittwald Developer Portal"
         url: https://developer.mittwald.de/docs/v2/mcp/getting-connected/
         publisher: mittwald
+      - title: "Postmortem: Wie ein Angreifer über unseren MCP-Server und Neos eindrang"
+        url: https://www.mittwald.de/blog/mittwald/postmortem-wie-ein-angreifer-ueber-unseren-mcp-server-und-neos-eindrang
+        publisher: mittwald
+        date: 2026-11-25
   - n: 4
-    title: 56 customer projects, eight days unseen
+    title: 56 projects, eight days unseen
     phase: exposed
     narrative: >
-      The attacker went on to compromise 56 customer projects; Mittwald has not said how the
-      tokens were used to reach them. It treats all data in those projects from 27 October onward
+      Everyone who had used the server was affected, and so were the projects their accounts
+      could reach. The attacker acted in 56 of them, which Mittwald rates compromised; the data it
+      took on 28 October came mostly from Mittwald's own container-hosting projects, such as
+      databases, backups and internal tool automation, and from customer projects only in
+      isolated cases. Mittwald treats all data in those projects from 27 October onward
       as compromised, and told affected customers to change their mStudio password, turn on
       two-factor authentication, check the API keys, project tokens and SSH keys in their
       projects, and renew third-party credentials stored there. Nobody noticed until 4 November,
@@ -132,6 +144,10 @@ steps:
       - riskCrossTenantCredentialPropagation
       - riskSensitiveDataDisclosure
     sources:
+      - title: "Postmortem: Wie ein Angreifer über unseren MCP-Server und Neos eindrang"
+        url: https://www.mittwald.de/blog/mittwald/postmortem-wie-ein-angreifer-ueber-unseren-mcp-server-und-neos-eindrang
+        publisher: mittwald
+        date: 2026-11-25
       - title: "Sicherheitsvorfall am MCP-Server"
         url: https://www.mittwald.de/blog/mittwald/sicherheitsvorfall-am-mcp-server
         publisher: mittwald
@@ -169,9 +185,10 @@ steps:
     title: Where this chain breaks
     phase: mitigated
     narrative: >
-      With the flaw unpublished, the first control is the general one: test a published MCP
-      server as the internet-facing application it is, because anyone who can register an
-      account can reach it. Then limit what a stolen token is worth: whatever the server holds to
+      The flaw was user input built into a shell command, in a server Mittwald says was largely
+      written with AI coding agents and had no static analysis set up. So the first control is
+      the general one: review and test a published MCP server as the internet-facing
+      application it is, because anyone who can register an account can reach it. Then limit what a stolen token is worth: whatever the server holds to
       act for a customer should be short-lived and scoped to the tools it serves, not a session
       that opens the customer's whole account. Make revocation reach tokens already issued, and
       know how long it takes. And log every tool call with the customer it acted for, so an
@@ -179,6 +196,10 @@ steps:
       question on 4 November.
     path: [gateway->service, service->authServer, service->orgData, govObservability]
     sources:
+      - title: "Postmortem: Wie ein Angreifer über unseren MCP-Server und Neos eindrang"
+        url: https://www.mittwald.de/blog/mittwald/postmortem-wie-ein-angreifer-ueber-unseren-mcp-server-und-neos-eindrang
+        publisher: mittwald
+        date: 2026-11-25
       - title: "Sicherheitsvorfall am MCP-Server"
         url: https://www.mittwald.de/blog/mittwald/sicherheitsvorfall-am-mcp-server
         publisher: mittwald
@@ -195,6 +216,10 @@ sources:
   - title: "Getting Connected | mittwald Developer Portal"
     url: https://developer.mittwald.de/docs/v2/mcp/getting-connected/
     publisher: mittwald
+  - title: "Postmortem: Wie ein Angreifer über unseren MCP-Server und Neos eindrang"
+    url: https://www.mittwald.de/blog/mittwald/postmortem-wie-ein-angreifer-ueber-unseren-mcp-server-und-neos-eindrang
+    publisher: mittwald
+    date: 2026-11-25
   - title: "Alleged AI-aided cyberattack exploits assistant interface to breach German web host"
     url: https://therecord.media/cyberattack-germany-ai-mittwald
     publisher: The Record
