@@ -25,6 +25,7 @@ let items;
 try {
   dataset = JSON.parse(readFileSync(join(root, "src/data/generated/dataset.json"), "utf8"));
   items = JSON.parse(readFileSync(join(root, "src/data/generated/feed.json"), "utf8"));
+  items = Array.isArray(items) ? items : items.items; // feed.json is { items, overviews }
 } catch {
   console.error("Run this from the repository root, after `npm run data`.");
   process.exit(1);

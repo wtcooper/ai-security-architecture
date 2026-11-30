@@ -251,7 +251,9 @@ export function lint({ base, today, all = false, standalone = new Set() }) {
   const monday = mondayOf(today);
   if (newItems.length || all) {
     if (!overviews.days.has(today)) add("errors", `day:${today}`, "overview", `no overview for today (${today}) in data/feed/overviews.yaml`);
-    if (!overviews.weeks.has(monday)) add("errors", `week:${monday}`, "overview", `no overview for this week (week: ${monday}) in data/feed/overviews.yaml`);
+    // This week's overview is required once an item is dated in it; the build rejects an overview for a week with no items.
+    const datedThisWeek = (all ? now.items : newItems).some((f) => isDay(f.date) && mondayOf(f.date) === monday);
+    if (datedThisWeek && !overviews.weeks.has(monday)) add("errors", `week:${monday}`, "overview", `no overview for this week (week: ${monday}) in data/feed/overviews.yaml`);
   }
   for (const d of new Set((all ? now.items : newItems).map((f) => str(f.added)).filter(Boolean)))
     if (isDay(d) && !overviews.days.has(d) && d !== today) add("checks", `day:${d}`, "overview", `items filed on ${d} and no overview for that day: write one, or say why the page's fallback will do`);
