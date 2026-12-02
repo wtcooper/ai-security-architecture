@@ -12,11 +12,8 @@
  */
 import { Fragment } from "react";
 
-import { boxesFilledBy, isControlBox, KIND_LABEL, MIX, packsFor, productsInEffect, stackChosen, STATUS_LABEL, type CloudProduct, type Stack } from "@/components/cloud/model";
+import { boxesFilledBy, isControlBox, KIND_LABEL, MIX, packShort, packsFor, productsInEffect, stackChosen, STATUS_LABEL, toggleAddon, type CloudProduct, type Stack } from "@/components/cloud/model";
 import { PACK_COMPARE, type Archetype, type TechPack } from "@/lib/types";
-
-/** A pack's name in a tight space: up to "on", "with" or a bracket ("Red Hat OpenShift AI"). */
-export const packShort = (pack: TechPack) => pack.name.split(/ (?:on|with) | \(/)[0];
 
 const tag = "rounded border px-1.5 py-px text-[10.5px] font-semibold";
 
@@ -205,10 +202,7 @@ export function ChooseStack({ archetype, platform, stack, onStack }: { archetype
   const pick = (id: string) => onStack({ pack: stack.pack === id ? null : id, addons: stack.addons });
   // An add-on replaces the product on the boxes it covers, so two that cover the same box do not stack: the later one is kept.
   const overlap = (a: string, b: string) => fills(a).some((x) => !isControlBox(archetype, x) && fills(b).includes(x));
-  const toggle = (id: string) => {
-    const on = stack.addons.includes(id);
-    onStack({ pack: stack.pack, addons: on ? stack.addons.filter((x) => x !== id) : [...stack.addons.filter((x) => !overlap(x, id)), id] });
-  };
+  const toggle = (id: string) => onStack(toggleAddon(archetype, platform, stack, id));
   return (
     <div data-choose-stack>
       <div className="grid gap-2 md:grid-cols-3" role="group" aria-label="Your stack">

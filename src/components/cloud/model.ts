@@ -409,6 +409,28 @@ export function productsInEffect(binding: CloudBinding, stack: Stack, control = 
 export const boxesFilledBy = (product: CloudProduct, packId: string): string[] =>
   product.implementation.bindings.filter((b) => b.options?.some((o) => o.packs?.includes(packId))).map((b) => b.block);
 
+/** A pack's name in a tight space: up to "on", "with" or a bracket ("Red Hat OpenShift AI"). */
+export const packShort = (pack: TechPack) => pack.name.split(/ (?:on|with) | \(/)[0];
+
+/**
+ * The stack with one add-on switched on or off. An add-on replaces the product on the boxes it
+ * covers, so two that cover the same component box do not stack: the later one is kept.
+ */
+export function toggleAddon(archetype: Archetype, product: CloudProduct, stack: Stack, id: string): Stack {
+  const overlap = (a: string, b: string) => boxesFilledBy(product, a).some((x) => !isControlBox(archetype, x) && boxesFilledBy(product, b).includes(x));
+  const on = stack.addons.includes(id);
+  return { pack: stack.pack, addons: on ? stack.addons.filter((x) => x !== id) : [...stack.addons.filter((x) => !overlap(x, id)), id] };
+}
+
+/** True when a platform's mapping builds a box with this framework ("Agent Development Kit (ADK)" names Google's ADK). */
+export const isDefaultBuilder = (name: string, defaults: string[]) => {
+  const bare = (x: string) => x.replace(/\([^)]*\)/g, "").trim().toLowerCase();
+  return defaults.some((d) => bare(name).includes(bare(d)) || bare(d).includes(bare(name)));
+};
+
+/** What the platform's own guides build its boxes with, by name ("Agent Development Kit (ADK)"). */
+export const defaultBuilders = (product: CloudProduct): string[] => [...new Set(product.implementation.bindings.map((b) => b.builtWith).filter((x): x is string => Boolean(x)))];
+
 /**
  * Whether a settings row applies to the stack chosen. A row with no product applies whatever is
  * chosen, and with nothing chosen every row is shown. Otherwise a row is shown when its product is

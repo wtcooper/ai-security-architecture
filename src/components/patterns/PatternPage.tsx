@@ -6,10 +6,10 @@
  * incidents that happened on it. The pattern itself is fixed by the address
  * (`/patterns/<slug>/`); the tab, the open threat (`threat=`), the cloud it is shown as built on,
  * how it is hosted there, the stack chosen (`stack=`, `addons=`), the open product, whether
- * the drawing tags every risk (`risks=1`) and, where Enable offers its layouts by component, which
- * one it shows (`layout=b|c|controls`; A is the default, and an older `view=controls` still lands
- * on "By control") ride in the query, the open control in the anchor, so every view of a pattern
- * can be shared and comes back with Back.
+ * the drawing tags every risk (`risks=1`) and, where Enable offers its three-step variants, which
+ * one it shows (`layout=2|3|controls`; Variant 1 is the default, the retired `layout=a|b|c` land on
+ * it, and an older `view=controls` still lands on "By control") ride in the query, the open control
+ * in the anchor, so every view of a pattern can be shared and comes back with Back.
  */
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -48,7 +48,7 @@ export function PatternPage({
   // The threat open on the Threat model tab, and whether the drawing tags every pinned risk.
   const linkedThreat = params.get("threat");
   const linkedRisks = params.get("risks") === "1";
-  // Enable's layout (`?layout=a|b|c|controls`, or an older `?view=controls`), where the layouts are offered.
+  // Enable's layout (`?layout=1|2|3|controls`, or an older `?layout=a|b|c` or `?view=controls`), where the variants are offered.
   const linkedLayout = layoutFrom(archetype.id, params.get("layout"), params.get("view"));
   // The cloud the pattern is shown as built on: `?cloud=aws`, or an older link that opened the cloud as a product.
   const linkedCloud = cloudProductFor(archetype.id, cloudFromSlug(params.get("cloud") ?? (linkedProduct && cloudById.has(linkedProduct) ? linkedProduct : null))?.id ?? null)?.id ?? null;
@@ -136,8 +136,8 @@ export function PatternPage({
       }
       setArrived(true);
       const threatRow = !control && linkedTab === "threats" && linkedThreat ? `threat-${linkedThreat}` : null;
-      // A product named on a layout by component is its picker, at the top of the layout.
-      const tools = layout !== "controls" && offersLayouts(archetype.id) ? "enable-layouts" : "tools";
+      // A product named on the three-step Enable is its picker, in step 1.
+      const tools = layout !== "controls" && offersLayouts(archetype.id) ? "enable-steps" : "tools";
       const target = control ? `control-${control}` : threatRow ?? (linkedToolOnly ? tools : linkedTab || linkedCloud ? "pattern-drawing" : null);
       // A further frame, so the opened row has been painted before it is measured.
       if (target) requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView({ block: control || threatRow ? "center" : "start" }));
@@ -162,8 +162,8 @@ export function PatternPage({
     // this page's state, so leaving it out would fold the step the reader just opened.
     if (tab === "enable" && selected) query.set("tool", selected.tool);
     if (showRisks) query.set("risks", "1");
-    // A is the default where the layouts are offered, so only the others are named.
-    if (tab === "enable" && offersLayouts(archetype.id) && layout !== "a") query.set("layout", layout);
+    // Variant 1 is the default where the variants are offered, so only the others are named.
+    if (tab === "enable" && offersLayouts(archetype.id) && layout !== "1") query.set("layout", layout);
     const open = tab === "enable" && highlight?.kind === "mitigation" ? `#control-${highlight.id}` : "";
     window.history.replaceState(null, "", `${window.location.pathname}${query.size ? `?${query}` : ""}${open}`);
   }, [arrived, elsewhere, tab, selected, highlight, cloud, host, stack, threat, showRisks, layout, archetype.id]);

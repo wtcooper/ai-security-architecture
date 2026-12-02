@@ -1,15 +1,15 @@
 "use client";
 
 /**
- * One control as every layout of Enable by component shows it, in every section, Organisation-wide
- * included: its chip and name, the risks it addresses here, then one line per row that delivers it.
- * A setting reads "name → value", with the path muted and cut short (the whole path, the default
- * and what it requires in its tooltip) and the vendor's page one click away; a practice reads
- * "How:" and one sentence. Where nothing chosen delivers it, the line says how, from the pin.
+ * One control as every variant of the three-step Enable shows it, in every component of step 2
+ * and every shared service of step 3, Processes included: its chip and name, the risks it
+ * addresses here, then one line per row that delivers it. A setting reads "name → value", with the
+ * path muted and cut short (the whole path, the default and what it requires in its tooltip) and
+ * the vendor's page one click away; a practice reads "How:" and one sentence. Where nothing chosen
+ * delivers it, the line says how, from the pin.
  *
- * The same markup in every layout: only the grid it sits in changes, a line under a section or a
- * row of a table (Control | Risks addressed | Configure). The why is the tooltip on the name.
- * Hovering the chip lights the control on the drawing, and a risk its tags.
+ * The same markup everywhere. The why is the tooltip on the name. Hovering the chip lights the
+ * control on the drawing, and a risk its tags.
  */
 import { controlName, riskTitle } from "@/lib/data";
 import { SETTING_VIA_META } from "./labels";
@@ -134,63 +134,39 @@ export function RiskChip({ id, light }: { id: string; light: Lighter }) {
   );
 }
 
-/** How the line sits: under a section's heading, or as a row of a table with its column headings above. */
-export type LineVariant = "line" | "row";
-
-/** A table's columns, Control | Risks addressed | Configure: its heading row and its lines share them. */
-export const ROW_COLUMNS = "md:grid-cols-[minmax(0,1.05fr)_minmax(0,0.8fr)_minmax(0,2fr)]";
-
-const GRID: Record<LineVariant, { li: string; risks: string; settings: string; label: string }> = {
-  line: {
-    li: "grid grid-cols-1 gap-x-6 gap-y-1 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto]",
-    risks: "pl-[31px] sm:max-w-[30rem] sm:justify-end sm:pl-0",
-    settings: "pl-[31px] sm:col-span-2",
-    label: "",
-  },
-  row: {
-    li: `grid grid-cols-1 gap-x-5 gap-y-1 px-4 py-2.5 ${ROW_COLUMNS}`,
-    risks: "pl-[31px] md:pl-0",
-    settings: "pl-[31px] md:pl-0",
-    label: "md:sr-only",
-  },
-};
-
 /**
  * One control: the chip and the name (the why in its tooltip), the risks, then the rows. `anchor`
  * marks the first line of the control on the page, where a chip picked on the drawing lands.
  */
 export function ControlLine({
   control: c,
-  variant = "line",
   anchor = false,
   lit = false,
   onPick,
   light,
 }: {
   control: LineControl;
-  variant?: LineVariant;
   anchor?: boolean;
   /** True while the control is open, and lit on the drawing. */
   lit?: boolean;
   onPick: (id: string) => void;
   light: Lighter;
 }) {
-  const g = GRID[variant];
   return (
-    <li id={anchor ? `control-${c.id}` : undefined} className={`scroll-mt-28 ${g.li} ${lit ? "bg-chip-soft/40" : ""}`} data-control-line={c.id}>
+    <li id={anchor ? `control-${c.id}` : undefined} className={`grid scroll-mt-28 grid-cols-1 gap-x-6 gap-y-1 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto] ${lit ? "bg-chip-soft/40" : ""}`} data-control-line={c.id}>
       <p className="flex min-w-0 items-start gap-2.5" data-line-head>
         <ChipButton id={c.id} n={c.n} lit={lit} onPick={() => onPick(c.id)} light={light} />
         <span className="min-w-0 cursor-help text-[13px] font-semibold leading-snug text-ink decoration-ink-3 decoration-dotted underline-offset-2 hover:underline" title={c.why} data-control-name>
           {controlName(c.id)}
         </span>
       </p>
-      <p className={`flex min-w-0 flex-wrap content-start items-baseline gap-1 self-start ${g.risks}`} data-line-risks>
-        {c.risks.length > 0 && <span className={`mr-0.5 text-[11px] text-ink-3 ${g.label}`}>Risks:</span>}
+      <p className="flex min-w-0 flex-wrap content-start items-baseline gap-1 self-start pl-[31px] sm:max-w-[30rem] sm:justify-end sm:pl-0" data-line-risks>
+        {c.risks.length > 0 && <span className="mr-0.5 text-[11px] text-ink-3">Risks:</span>}
         {c.risks.map((id) => (
           <RiskChip key={id} id={id} light={light} />
         ))}
       </p>
-      <ul className={`min-w-0 space-y-1 ${g.settings}`} data-line-settings>
+      <ul className="min-w-0 space-y-1 pl-[31px] sm:col-span-2" data-line-settings>
         {c.settings.length ? (
           c.settings.map((row) => <SettingLine key={`${row.product.id}:${row.setting.id}`} row={row} />)
         ) : (

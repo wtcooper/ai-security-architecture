@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { EnablePanel } from "@/components/enable/EnablePanel";
-import { EnableLayouts, LayoutSelector } from "@/components/enable/EnableLayouts";
+import { EnableSteps, LayoutSelector } from "@/components/enable/EnableSteps";
 import type { EnableLight } from "@/components/enable/ControlLine";
 import { offersLayouts, type EnableLayout } from "@/components/enable/component-model";
 import { DrawingLegend, PatternDrawing } from "@/components/drawing/PatternDrawing";
@@ -101,7 +101,7 @@ interface ArchetypeViewProps {
   onShowRisks?: (on: boolean) => void;
   /** The Incidents tab's feed: the newest incidents that would replay here, and how many there are, as the page was built with them. */
   feed?: PatternFeed;
-  /** On a pattern that offers the layouts by component: which one Enable shows, or "By control". */
+  /** On a pattern that offers the three-step variants: which one Enable shows, or "By control". */
   layout?: EnableLayout;
   onLayout?: (layout: EnableLayout) => void;
 }
@@ -133,9 +133,8 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
   // break it (or, with every risk tagged, the risks it is). Only on its own tab.
   const threatModel = threatModelFor(archetype.id);
   const openThreat = tab === "threats" && threatId ? threatModel?.threats.find((t) => t.id === threatId) ?? null : null;
-  // On Enable by component, what the reader points at or selects: a component's box outlined as an
-  // open threat's places are, with its controls' chips lit; one chip; or one risk's tags. A chip the
-  // reader pressed outranks a component selected, but not one pointed at.
+  // On the three-step Enable, what the reader points at: a component's box outlined as an open
+  // threat's places are, with its controls' chips lit; one chip; or one risk's tags.
   const layouts = offersLayouts(archetype.id);
   const [enableLight, setEnableLight] = useState<EnableLight | null>(null);
   const enableProducts = useMemo(() => productsForArchetype(archetype.id), [archetype.id]);
@@ -442,7 +441,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
 
         {tab === "enable" && !layouts && enablePanel}
         {tab === "enable" && layouts && (
-          // Where the layouts by component are offered, a selector leads the tab; "By control" is the panel every other pattern shows.
+          // Where the three-step variants are offered, a selector leads the tab; "By control" is the panel every other pattern shows.
           <div className="space-y-4" id="enable-views">
             <LayoutSelector
               layout={layout}
@@ -452,10 +451,10 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
               }}
             />
             {layout !== "controls" ? (
-              <EnableLayouts
-                // Each layout starts afresh: nothing selected, the other options folded.
+              <EnableSteps
+                // Each variant starts afresh: every step open, the first component open, all options folded.
                 key={layout}
-                layout={layout}
+                variant={layout}
                 archetype={archetype}
                 products={enableProducts}
                 tool={tool}

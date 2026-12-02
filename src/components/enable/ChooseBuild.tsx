@@ -18,7 +18,7 @@
  */
 import Link from "next/link";
 
-import { HOSTING_KIND_LABEL, NO_STACK, cloudSlug, hostingInEffect, hostingOptionsFor, hostingRows, hostingWords, isManagedTarget, notOfferedFor, packsFor, selfRunPatternsFor, type CloudProduct, type HostingWords, type Stack } from "@/components/cloud/model";
+import { HOSTING_KIND_LABEL, NO_STACK, cloudSlug, defaultBuilders, isDefaultBuilder, hostingInEffect, hostingOptionsFor, hostingRows, hostingWords, isManagedTarget, notOfferedFor, packsFor, selfRunPatternsFor, type CloudProduct, type HostingWords, type Stack } from "@/components/cloud/model";
 import { adoptionFor, archetypeById, fillsOn, hostingAdoptionFor, type Product } from "@/lib/data";
 import { patternHref } from "@/lib/routes";
 import type { Archetype, BuilderKind, HostingOption } from "@/lib/types";
@@ -40,12 +40,6 @@ const downloads = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 :
  * its languages and how widely it is used, so a reader can tell an open framework from a
  * provider's SDK from a coding agent's runtime before picking one.
  */
-/** True when a platform's mapping builds the box with this framework ("Agent Development Kit (ADK)" names Google's ADK). */
-const isDefault = (name: string, defaults: string[]) => {
-  const bare = (x: string) => x.replace(/\([^)]*\)/g, "").trim().toLowerCase();
-  return defaults.some((d) => bare(name).includes(bare(d)) || bare(d).includes(bare(name)));
-};
-
 function FrameworkCards({
   frameworks,
   selected,
@@ -88,7 +82,7 @@ function FrameworkCards({
                   {t.builder && (
                     <span className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[11px] text-ink-3">
                       {t.builder.languages.join(" · ")}
-                      {isDefault(t.name, defaults) && (
+                      {isDefaultBuilder(t.name, defaults) && (
                         <span className="rounded border border-line bg-mist px-1.5 py-px text-[10.5px] font-semibold text-ink-2" data-framework-default>
                           {defaultLabel}
                         </span>
@@ -258,7 +252,7 @@ export function ChooseBuild({
   onPickFramework,
   withPlatform = true,
 }: {
-  /** False where the platform is picked above, as Enable by component's header does: the choices start at the hosting, and its comparison starts folded. */
+  /** False where the platform is picked above, as Variant 2's "All options" does: the choices start at the hosting, and its comparison starts folded. */
   withPlatform?: boolean;
   archetype: Archetype;
   products: Product[];
@@ -281,7 +275,7 @@ export function ChooseBuild({
   const titles = new Map(archetype.blocks.map((b) => [b.id, b.title]));
   // The boxes the catalogued frameworks fill, as the reader sees them on the drawing.
   const filled = [...new Set(frameworks.flatMap((p) => (p.kind === "tool" ? fillsOn(p.tool, archetype.id) : [])).map((id) => titles.get(id) ?? id))];
-  const defaults = platform ? [...new Set(platform.implementation.bindings.map((b) => b.builtWith).filter((x): x is string => Boolean(x)))] : [];
+  const defaults = platform ? defaultBuilders(platform) : [];
   const options = platform ? hostingOptionsFor(platform) : [];
   const words = hostingWords(archetype.id);
   const short = platform ? (platform.cloud.selfManaged ? "This mapping" : `${platform.cloud.short}'s own guides`) : "";
