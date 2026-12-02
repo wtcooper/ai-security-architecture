@@ -178,7 +178,7 @@ test("the selector shows only on the three patterns, defaults to A, and By contr
 test("components follow the data flow, then Organisation-wide, and every pinned control is listed", () => {
   const ids = (arch: Archetype) => componentModel(arch).map((s) => s.id);
   assert.deepEqual(ids(chat), ["entry", "events", "agent", "localTools", "memory", "gateway", "orgData", "registry", ORG_WIDE]);
-  assert.deepEqual(ids(coding), ["harness", "vendorService", "toolPlane", "aiGateway", "hostedTools", "registry", ORG_WIDE]);
+  assert.deepEqual(ids(coding), ["harness", "vendorService", "toolPlane", "aiGateway", "memory", "registry", ORG_WIDE]);
   assert.deepEqual(ids(saas), ["browser", "vendor", "vendorTools", "aiGateway", "orgData", ORG_WIDE]);
   for (const arch of THREE) {
     const sections = componentModel(arch);
@@ -344,10 +344,16 @@ test("the recommended stack fills the boxes and narrows the rows, where the data
   const aws = cloudProductsFor(chat.id)[0];
   assert.equal(fillFor(chat, aws, "gateway", NO_STACK)?.text, aws.implementation.bindings.find((b) => b.block === "gateway")!.service);
   // With no recommendation, every row; a recommended pack puts its products in the boxes and hides the rows of products it leaves out.
-  assert.equal(recommendedRows(chat, onprem, NO_STACK), onprem.settings);
-  const recommend = (packId: string, why: string): CloudProduct => ({
+  // The data now recommends a pack and an option per box on-premises: take them off to test the plain case.
+  const plain: CloudProduct = {
     ...onprem,
-    cloud: { ...onprem.cloud, packs: onprem.cloud.packs!.map((p) => (p.id === packId ? { ...p, recommended: true, why } : p)) },
+    cloud: { ...onprem.cloud, packs: onprem.cloud.packs!.map((p) => ({ ...p, recommended: undefined, why: undefined })) },
+    implementation: { ...onprem.implementation, bindings: onprem.implementation.bindings.map((b) => ({ ...b, recommended: undefined, recommendedWhy: undefined })) },
+  };
+  assert.equal(recommendedRows(chat, plain, NO_STACK), plain.settings);
+  const recommend = (packId: string, why: string): CloudProduct => ({
+    ...plain,
+    cloud: { ...plain.cloud, packs: plain.cloud.packs!.map((p) => (p.id === packId ? { ...p, recommended: true, why } : p)) },
   });
   const upstream = recommend(UP.pack!, "Upstream projects, no subscription");
   const gateway = fillFor(chat, upstream, "gateway", NO_STACK)!;
