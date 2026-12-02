@@ -67,6 +67,9 @@ tools:
         requires: Team or Enterprise
         url: https://...
         verified: "2026-10-30"
+        # practice: true                 # only when the row is a process, arrangement, design choice or
+                                        #   code, not a setting: no value or check, recommended is one "how"
+                                        #   sentence (BASELINE.md rule 7)
     controls:                           # one row per pinned mitigation the vendor addresses
       - mitigation: capabilityToolPermissionScoping
         coverage: native                # native | partial | none | external | notApplicable | unknown

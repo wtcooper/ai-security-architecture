@@ -26,7 +26,7 @@ short: AWS
 
 # Technology packs: sets of products their vendor or project documents as working together,
 # researched 2026-11-24. The first is the provider's own services, the mapping as drawn; a platform
-# pack fills most boxes, an add-on replaces some boxes of either. None is ranked. A pack's product for
+# pack fills most boxes, an add-on replaces some boxes of either. A mapping may name one recommended option per box (docs/NEUTRALITY.md, 2026-12-02). A pack's product for
 # a box is the box's option that lists the pack; each box still names the service drawn.
 packs:
   - id: awsNative
@@ -316,13 +316,13 @@ settings:
     url: https://docs.aws.amazon.com/lambda/latest/dg/access-control-resource-based.html
     verified: "2026-11-18"
   - id: runtimeExecutionRole
-    name: Execution role and workload identity
+    name: "AgentCore Runtime execution role and workload identity"
     where: AgentCore Runtime › (agent runtime) › Permissions; AgentCore Identity › Agent identity directory
     setVia: [cloudPolicy]
     area: identity
     default: Workload identity created automatically; execution role as you scope it
     recommended: "One runtime per agent. Start from the documented role (ECR pull, CloudWatch Logs, X-Ray, metrics) and add only the gateway, memory or other actions this workload calls. Remove the sample's bedrock:InvokeModel on all foundation models unless the agent calls Bedrock directly"
-    value: "One runtime per agent, only the actions it calls"
+    value: "Only the actions this agent calls"
     why: "The agent authenticates with platform-issued, expiring credentials under its own identity: no key in its configuration to steal or share. Any code in the session, the model's included, can read these credentials from the microVM metadata service, so the role holds only what that code may do."
     mitigations: [D3-AA, D3-CH]
     url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-permissions.html
@@ -332,7 +332,7 @@ settings:
       expect: "For the role named in the runtime's roleArn, the inline and attached policies allow only the gateway, memory and model actions this one agent calls, with no wildcard actions or resources."
       url: https://docs.aws.amazon.com/cli/latest/reference/iam/get-account-authorization-details.html
   - id: agentWorkloadIdentity
-    name: Workload identity per agent
+    name: "Workload identity"
     where: AgentCore Identity › Agent identity directory (CreateWorkloadIdentity); one OAuth client per agent in your user pool; the token calls in your step code
     setVia: [apiCli, cloudPolicy, code]
     area: identity
@@ -494,13 +494,13 @@ settings:
     verified: "2026-10-30"
   - id: kbMetadataFilter
     name: Manual metadata filtering
+    practice: true
     product: "Knowledge Bases"
     where: Bedrock Knowledge Bases › Retrieve / RetrieveAndGenerate › retrievalConfiguration filter, set by your tool code
     setVia: [apiCli, code]
     area: data
     default: No filter (every chunk the knowledge base holds is retrievable)
-    recommended: Every query filtered on the asking user's tenant and access-group metadata
-    value: "Filtered on the user's tenant and access groups"
+    recommended: "Pass a retrievalConfiguration filter on the asking user's tenant and access-group metadata with every Retrieve call your tool code makes."
     why: Retrieval returns only chunks tagged for the asking user, so the index cannot become a way round the source system's permissions.
     mitigations: [cap-data-access-governance, cap-retrieval-grounding-checks]
     url: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-test-config.html
@@ -801,12 +801,12 @@ settings:
   - id: strandsInterrupts
     builtWith: Strands Agents
     name: Interrupts (human in the loop)
+    practice: true
     where: "Your agent code: Strands Agents BeforeToolCallEvent hook raising an interrupt on consequential tools"
     setVia: [code]
     area: tools
     default: Tools run without approval
-    recommended: "Approval before every consequential write: in the thread when the user is present, from an operator queue when nobody is"
-    value: "Required on every consequential write"
+    recommended: "Raise an interrupt from a BeforeToolCallEvent hook on every consequential write, answered in the thread when the user is present and from an operator queue when nobody is."
     why: A person confirms each consequential action, with its arguments, before it happens, and never the requester approving their own remedy.
     mitigations: [AML.M0029]
     url: https://strandsagents.com/latest/documentation/docs/user-guide/concepts/interrupts/
@@ -851,12 +851,12 @@ settings:
     verified: "2026-10-30"
   - id: outputSanitisation
     name: Sanitise rendered model output
+    practice: true
     where: Your front-end code
     setVia: [code]
     area: tools
     default: Depends on your renderer
-    recommended: Render as text or sanitised markdown; strip HTML, block external images, set a Content Security Policy
-    value: "Text or sanitised markdown, with a Content Security Policy"
+    recommended: "Render answers as text or sanitised markdown, strip HTML, block external images and set a Content Security Policy."
     why: A model-written image link or script cannot carry the conversation to an attacker the moment it renders.
     mitigations: [cap-output-encoding]
     url: https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
@@ -1226,12 +1226,12 @@ settings:
     verified: "2026-10-30"
   - id: runtimeStopSession
     name: StopRuntimeSession
+    practice: true
     where: AgentCore Runtime data plane API, called from your incident runbook with the session IDs your application recorded
     setVia: [apiCli]
     area: audit
     default: Sessions run until they end or idle out
-    recommended: Your front end or orchestrator records every live runtimeSessionId, and the runbook's first step calls StopRuntimeSession for each. Browser and code interpreter sessions are stopped separately, with StopBrowserSession and StopCodeInterpreterSession
-    value: "Every live session stopped as the runbook's first step"
+    recommended: "Record every live runtimeSessionId and call StopRuntimeSession for each as the runbook's first step, with StopBrowserSession and StopCodeInterpreterSession for their sessions."
     why: Live conversations, and any streaming response mid-action, end at once without a deploy. The call stops one session by its ID and no API lists a runtime's live sessions, so the stop is only as complete as your own record.
     mitigations: [cap-agent-kill-switch]
     url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-stop-session.html
@@ -1262,12 +1262,12 @@ settings:
     verified: "2026-10-30"
   - id: iamRevokeSessions
     name: Revoke active sessions
+    practice: true
     where: IAM › Roles › (the agent's execution role) › Revoke sessions
     setVia: [cloudPolicy, apiCli]
     area: audit
     default: Role sessions valid until they expire
-    recommended: Part of the incident runbook, followed by a deny policy until the incident closes
-    value: "Revoked in the incident runbook, then a deny policy"
+    recommended: "Revoke the execution role's active sessions as an incident runbook step, then attach a deny policy until the incident closes."
     why: AWSRevokeOlderSessions denies every credential the agent already holds within about 30 seconds, without redeploying anything.
     mitigations: [cap-agent-kill-switch]
     url: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_revoke-sessions.html
@@ -1325,11 +1325,11 @@ settings:
     verified: "2026-11-24"
   - id: eksAgentQuarantine
     name: "Delete the Pod Identity association and scale to zero"
+    practice: true
     where: "Amazon EKS › (cluster) › Access › Pod Identity associations › Delete; the agent Deployment set to zero replicas, from your incident runbook"
     setVia: [apiCli]
     area: identity
-    recommended: "Runbook order: set the agent Deployment to zero replicas (for a build, delete its Job), delete its Pod Identity association (aws eks delete-pod-identity-association), then revoke the role's active sessions in IAM."
-    value: "Scale to zero, delete association, revoke sessions"
+    recommended: "In the runbook, scale the agent Deployment to zero (for a build, delete its Job), delete its Pod Identity association, then revoke the role's active sessions in IAM."
     why: "EKS has no session to stop. Credentials already issued to a pod can stay valid until they expire, so deleting the association needs the session revocation beside it."
     mitigations: [cap-agent-kill-switch]
     url: https://docs.aws.amazon.com/eks/latest/APIReference/API_DeletePodIdentityAssociation.html
@@ -1452,11 +1452,11 @@ settings:
     verified: "2026-11-24"
   - id: albOidcClaimsVerify
     name: "Verify x-amzn-oidc-data (user claims signature and signer)"
+    practice: true
     where: "Your agent code, on every request from the load balancer; pod ingress limited to the load balancer"
     setVia: [code]
     area: identity
-    recommended: "Verify the signature of the x-amzn-oidc-data header with the load balancer's public key, check that the signer field is your load balancer's ARN, take the user only from those claims and reject requests without the header."
-    value: "Signature and signer verified; user from claims only"
+    recommended: "Verify the x-amzn-oidc-data header's signature and that its signer is your load balancer's ARN, take the user only from its claims and reject requests without it."
     why: "Runtime validated the caller's token before the agent saw a request. In a pod nothing does, so a neighbouring workload could call the agent as any user. Many users share a pod, so each conversation's state is kept apart in code too."
     mitigations: [D3-APA, D3-CTS]
     url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-authenticate-users.html
@@ -2298,6 +2298,8 @@ implementations:
       - block: entry
         service: "Application Load Balancer with AWS WAF"
         note: "authenticate-cognito against a Cognito user pool federated to IAM Identity Center or your corporate IdP."
+        recommended: "Application Load Balancer with AWS WAF"
+        recommendedWhy: "Signs every user in at the load balancer before a request reaches your code, with WAF rate rules on the same listener."
         options:
           - { name: "Application Load Balancer with AWS WAF", kind: commercial, url: "https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-authenticate-users.html", note: "The load balancer signs users in through a Cognito user pool or any OIDC IdP before a request reaches your code; today's mapping.", packs: [awsNative, awsEksOpenSource] }
           - { name: "Amazon API Gateway with a Cognito user pool or JWT authorizer", kind: commercial, url: "https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-jwt-authorizer.html", note: "The API checks the user's token itself: Cognito authorizers on REST APIs, JWT authorizers on HTTP APIs, before the integration runs." }
@@ -2308,6 +2310,8 @@ implementations:
       - { block: agent, service: Your agent on AgentCore Runtime, note: "AgentCore harness, which runs the loop as configuration, is the managed alternative. Amazon ECS or EKS serve where you run the containers yourself." }
       - block: localTools
         service: "AgentCore Code Interpreter"
+        recommended: "AgentCore Code Interpreter"
+        recommendedWhy: "Managed, isolated sessions whose Sandbox network mode reaches only Amazon S3, so generated code has no route out."
         options:
           - { name: "AgentCore Code Interpreter", kind: commercial, url: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/code-interpreter-tool.html", note: "Managed sandbox with pre-built runtimes for several languages, isolated inside AgentCore; today's mapping.", packs: [awsNative] }
           - { name: "AWS Lambda MicroVMs", kind: commercial, url: "https://docs.aws.amazon.com/lambda/latest/dg/lambda-microvms-guide.html", note: "Firecracker microVMs restored from a snapshot of your image, with VM-level isolation and controlled ingress and egress." }
@@ -2318,6 +2322,8 @@ implementations:
           - { name: "agent-sandbox (gVisor or Nitro tier), or Jupyter Enterprise Gateway", kind: open, url: "https://awslabs.github.io/ai-on-eks/docs/infra/agents/agent-sandbox", packs: [awsEksOpenSource] }
       - block: memory
         service: "AgentCore Memory and Knowledge Bases"
+        recommended: "AgentCore Memory and Knowledge Bases"
+        recommendedWhy: "Managed memory keyed by actor and session, with expiry, and managed retrieval you filter on the user's tenant and groups."
         options:
           - { name: "AgentCore Memory and Knowledge Bases", kind: commercial, url: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory.html", packs: [awsNative] }
           - { name: "Amazon Bedrock AgentCore Memory", kind: commercial, url: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory.html", note: "Managed short-term (per session) and long-term memory extracted across sessions; today's mapping." }
@@ -2330,6 +2336,8 @@ implementations:
       - block: gateway
         service: "Amazon Bedrock AgentCore Gateway"
         note: "Inference targets broker model calls; MCP and HTTP targets broker tools; Policy in AgentCore decides each call."
+        recommended: "Amazon Bedrock AgentCore Gateway"
+        recommendedWhy: "Enforces inbound JWT, on-behalf-of token exchange, a Cedar policy decision and rate limits on every call, natively in your account."
         options:
           - { name: "Amazon Bedrock AgentCore Gateway", kind: commercial, url: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway.html", note: "Managed MCP and inference gateway in your account, JWT or IAM inbound, a Cedar policy decision per call; today's mapping.", packs: [awsNative], watch: [{ text: "Runs in AWS's network: it calls public targets itself and enters your VPC only for targets given a private endpoint, so your VPC's egress firewall never sees its calls; the target list, policy and who may create targets limit them.", url: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-vpc-egress.html" }] }
           - { name: "LiteLLM Proxy on Amazon ECS or EKS", kind: open, url: "https://docs.aws.amazon.com/solutions/multi-provider-generative-ai-gateway-on-aws/", note: "AWS's Multi-Provider Generative AI Gateway guidance: OpenAI-compatible proxy, virtual keys in RDS, Bedrock and external providers.", packs: [awsEksOpenSource] }
@@ -2343,6 +2351,8 @@ implementations:
       - block: openWeb
         service: "Brave or Tavily Search as a gateway target"
         note: "From AgentCore Gateway's built-in integration templates."
+        recommended: "AgentCore Web Search Tool connector"
+        recommendedWhy: "Answered from an Amazon-operated index inside AWS, with domain include and exclude lists set on the gateway target."
         options:
           - { name: "Brave or Tavily Search as a gateway target", kind: commercial, url: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-integrations.html", packs: [awsNative] }
           - { name: "AgentCore Web Search Tool connector", kind: commercial, url: "https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-target-connector-web-search-tool.html", note: "Answered from an Amazon-operated index inside AWS; target-level domain include and exclude lists." }
@@ -2353,6 +2363,8 @@ implementations:
       - { block: sources, service: "Public registries (PyPI, npm)" }
       - block: registry
         service: "AWS CodeArtifact repository"
+        recommended: "AWS CodeArtifact repository"
+        recommendedWhy: "Origin controls block internal package names upstream and limit public ingest to one repository; JFrog Curation is a close call."
         options:
           - { name: "AWS CodeArtifact repository", kind: commercial, url: "https://docs.aws.amazon.com/codeartifact/latest/ug/welcome.html", note: "Managed repositories with external connections to public registries such as npmjs or Maven Central; today's mapping.", packs: [awsNative] }
           - { name: "JFrog Artifactory", kind: commercial, url: "https://docs.jfrog.com/artifactory/docs/hugging-face-repositories", note: "Remote repositories cache packages, and Hugging Face models and datasets too." }

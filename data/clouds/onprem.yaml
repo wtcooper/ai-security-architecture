@@ -1,7 +1,7 @@
 # On-premises data centre: the hosted patterns as run on infrastructure the organisation owns and
 # operates itself. Nothing here is a provider's to run, and no product is the answer: each box names
 # its role, and its options list the software that realistically plays it, open source and
-# commercial, none ranked, each with the packs below it belongs to. The settings are those of that
+# commercial, each with the packs below it belongs to. The settings are those of that
 # software, each tagged with the product it belongs to ("if you use X"); a row with no product
 # applies whatever is chosen. An organisation records what it runs in data/org/products.yaml.
 #
@@ -34,12 +34,14 @@ notOffered:
 
 # Technology packs: sets of products their vendor or project documents as working together,
 # researched 2026-11-24. A platform pack fills most roles; an add-on replaces some roles of any
-# platform pack. None is ranked. A pack's product for a box is the box's option that lists the pack.
+# platform pack. One platform pack is recommended (docs/NEUTRALITY.md, 2026-12-02); the rest are not ranked. A pack's product for a box is the box's option that lists the pack.
 packs:
   - id: upstreamOpenSource
     name: "Upstream open source on Kubernetes"
     kind: open
     scope: platform
+    recommended: true
+    why: "Every chat-agent control has a documented setting or step in its products; OpenShift AI is the supported alternative, parts in preview."
     vendor: "Community projects (CNCF, Apache, Linux Foundation and others)"
     asOf: "2026-11"
     status: mixed
@@ -715,12 +717,12 @@ settings:
     verified: "2026-11-18"
   - id: presidioMaskBeforeStore
     name: "Mask personal data before writing to memory"
+    practice: true
     product: "Presidio"
     where: "Your agent's memory tool › a call to the Presidio analyser and anonymiser services before each write to PostgreSQL or Valkey"
     setVia: [code]
     area: data
-    recommended: "Every turn, summary and extracted fact is passed through Presidio and stored masked; the memory tool has no write path that skips the call"
-    value: "Every turn, summary and fact stored masked"
+    recommended: "Pass every turn, summary and extracted fact through Presidio before the memory tool writes it, with no write path that skips the call."
     why: "Memory writes do not pass through the gateway, so the agent itself must remove sensitive data from what a conversation keeps."
     mitigations: [cap-sensitive-data-redaction]
     url: https://presidio.dataprivacystack.org/installation/
@@ -753,23 +755,23 @@ settings:
     verified: "2026-11-24"
   - id: ingestScanBeforeIndex
     name: "Scan documents before they are indexed"
+    practice: true
     product: "LLM Guard"
     where: "Your ingestion job › LLM Guard's Prompt Injection scanner (and Presidio) run on each chunk before its embedding is written to pgvector"
     setVia: [code]
     area: data
-    recommended: "Only the ingestion job can write to the index; a chunk that fails the scan is quarantined for review and not embedded; each row is written with its tenant and source"
-    value: "Ingestion job only; failed chunks quarantined"
+    recommended: "Scan each chunk with LLM Guard in an ingestion job that alone can write the index, quarantining chunks that fail and tagging each row with its tenant and source."
     why: "Retrieved text is a way to plant instructions, so it is checked before it can ever be returned to the model."
     mitigations: [cap-retrieval-grounding-checks]
     url: https://protectai.github.io/llm-guard/input_scanners/prompt_injection/
     verified: "2026-11-18"
   - id: frontEndSanitiseOutput
     name: "Sanitise rendered model output"
+    practice: true
     where: "Your front end › the component that renders the assistant's answers, and the Content-Security-Policy response header"
     setVia: [code]
     area: data
-    recommended: "Render answers as text or sanitised markdown; strip HTML; block external images and links to hosts outside an allowlist; set a Content-Security-Policy"
-    value: "Text or sanitised markdown, with a Content-Security-Policy"
+    recommended: "Render answers as text or sanitised markdown, strip HTML, block external images and links to hosts outside an allowlist and set a Content-Security-Policy."
     why: "An answer can carry markup or a link an attacker planted in a document or web page, and the browser would otherwise act on it."
     mitigations: [cap-output-encoding]
     url: https://genai.owasp.org/llmrisk/llm052025-improper-output-handling/
@@ -1027,26 +1029,26 @@ settings:
     url: https://docs.litellm.ai/docs/mcp_control
     verified: "2026-11-18"
   - id: litellmMcpPolicyGuardrail
-    name: "Check every tool call against policy before it runs"
+    name: "Custom guardrail (mode: pre_mcp_call) calling Open Policy Agent"
+    practice: true
     product: "LiteLLM"
     where: "LiteLLM Proxy › config.yaml › guardrails[]: a CustomGuardrail (apply_guardrail) with mode: pre_mcp_call and default_on: true that queries Open Policy Agent"
     setVia: [code, configFile]
     area: tools
     default: "No check: a permitted tool call is forwarded as the model wrote it"
-    recommended: "The guardrail sends the calling key, the user, the tool name and its arguments to OPA and blocks unless policy allows this action on this record for this amount; a write passes only with an approval reference for that exact action in that session; it fails closed"
-    value: "Every call checked against OPA, fails closed"
+    recommended: "Write a pre_mcp_call guardrail that sends the key, user, tool and arguments to OPA and fails closed, passing a write only with an approval for that exact action."
     why: "The decision is made at the gateway when the action is requested, in policy the agent cannot edit, and not left to the model's judgement."
     mitigations: [cap-agent-action-policy-enforcement, AML.M0028]
     url: https://docs.litellm.ai/docs/mcp_guardrail
     verified: "2026-11-18"
   - id: temporalApprovalSignal
     name: "Wait for an approval Signal before a consequential write"
+    practice: true
     product: "Temporal"
     where: "Your agent's Temporal Workflow › a Signal handler and a durable timer in front of the write Activity"
     setVia: [code]
     area: tools
-    recommended: "The Workflow shows the exact proposed action and waits; it runs the write only after a Signal that approves that action, from the user in the thread or from an operator queue when nobody is present; a timer cancels it when no answer comes"
-    value: "Write runs only after an approving Signal"
+    recommended: "Have the Workflow show the exact proposed action and run the write only after a Signal approving it, from the user or an operator queue, with a timer that cancels it."
     why: "Nothing that matters is written without a person's approval of that exact action, and the wait survives restarts because the Workflow state is durable."
     mitigations: [AML.M0029]
     url: https://docs.temporal.io/ai/cookbook/human-in-the-loop-python
@@ -1080,12 +1082,12 @@ settings:
     verified: "2026-11-18"
   - id: promptfooEvalGate
     name: "promptfoo eval and redteam run in the pipeline"
+    practice: true
     product: "promptfoo"
     where: "promptfoo › promptfooconfig.yaml in the workload's repository; CI pipeline steps promptfoo eval --fail-on-error (with a pass-rate threshold on the results file) and promptfoo redteam run"
     setVia: [configFile]
     area: tools
-    recommended: "The evaluation suite and red-team cases run against the candidate, through the gateway, on every change to a model, system prompt, tool list or agent version; a failed test or a pass rate below the agreed level blocks the merge or release; prompts are versioned in the repository with a named owner"
-    value: "On every change; failures block the release"
+    recommended: "Run promptfoo eval and redteam through the gateway on every model, prompt, tool or agent change, and block the release on a failure or a pass rate below the agreed level."
     why: "Behaviour is tested before every change to a model, an instruction or an agent ships, and a regression blocks the release while the previous version stays live."
     mitigations: [cap-staged-rollout-gate]
     url: https://www.promptfoo.dev/docs/integrations/ci-cd/
@@ -1535,7 +1537,7 @@ settings:
     verified: "2026-11-18"
   # --- Logging & audit -----------------------------------------------------------------
   - id: langfuseTracing
-    name: "Self-hosted Langfuse (model and agent traces)"
+    name: "LANGFUSE_HOST (LiteLLM langfuse callback)"
     product: "Langfuse"
     where: "Langfuse on Kubernetes (Helm) with its own PostgreSQL, ClickHouse, Valkey and S3-compatible bucket; LiteLLM success_callback: [\"langfuse\"] with LANGFUSE_HOST, LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY"
     setVia: [configFile]
@@ -1546,8 +1548,8 @@ settings:
     value: "LANGFUSE_HOST set to your own instance"
     why: "Which agent did what, on whose behalf, with which prompt, tool calls and result is one readable trace in the organisation's own store, which the agents have no credentials for."
     mitigations: [cap-agent-tracing]
-    url: https://langfuse.com/self-hosting
-    verified: "2026-11-18"
+    url: "https://docs.litellm.ai/docs/observability/langfuse_integration"
+    verified: "2026-12-02"
   - id: litellmLoggingCallbacks
     name: "Logging callbacks (callbacks, success_callback, failure_callback)"
     product: "LiteLLM"
@@ -1676,25 +1678,25 @@ settings:
     verified: "2026-11-18"
   - id: trivyScanPipeline
     name: "Vulnerability scanning of images and dependencies"
+    practice: true
     product: "Trivy"
     where: "Trivy › pipeline steps trivy image <ref> and trivy fs <project or lock file> with --severity HIGH,CRITICAL --exit-code 1; Trivy's vulnerability databases mirrored in your own registry"
     setVia: [apiCli]
     area: sharing
     default: "Vulnerability and secret scanning are on; Trivy exits with code 0 even when it finds issues unless --exit-code is set. Trivy pulls its databases from mirror.gcr.io and ghcr.io and contacts check.trivy.dev, which a cluster with no route out cannot reach"
-    recommended: "On every change and nightly build, trivy image and trivy fs with --severity HIGH,CRITICAL --exit-code 1 on each image and lock file before it is pushed to the registry or promoted to the package mirror; Trivy's databases mirrored inside the data centre. Trivy finds known flaws, not malicious or look-alike packages: that check is a row of its own"
-    value: "HIGH,CRITICAL with --exit-code 1, databases mirrored"
-    why: "Known flaws and embedded secrets in the images and packages you run are found before they are admitted and again as new advisories appear, and a failing scan stops the build instead of producing a report nobody reads."
+    recommended: "Run trivy image and trivy fs with --severity HIGH,CRITICAL --exit-code 1 on every image and lock file before promotion and nightly, from databases mirrored inside."
+    why: "Known flaws and embedded secrets in the images and packages you run are found before they are admitted and again as new advisories appear, and a failing scan stops the build instead of producing a report nobody reads. Trivy finds known flaws, not malicious or look-alike packages: that check is a row of its own."
     mitigations: [D3-FA, D3-AVE, D3-SYSVA]
     url: https://trivy.dev/docs/latest/guide/scanner/vulnerability/
     verified: "2026-11-18"
   - id: packageMalwareCheck
     name: "Malicious-package and name-similarity check before promotion"
+    practice: true
     where: "Your package mirror's admission step › a malware and look-alike-name check on every package proxied in from a public registry, run before it is promoted to the repository workloads install from"
     setVia: [code, adminConsole]
     area: sharing
     default: "None out of the box: mirror routing rules match request paths and vulnerability scanners match known flaws, so neither stops a malicious or look-alike package"
-    recommended: "Every package from a public registry passes a malicious-package and name check before promotion, with a quarantine repository for what fails. Ways to do it: a repository firewall in the mirror (Sonatype Repository Firewall's Security-Malicious policy and namespace confusion protection; JFrog Curation), OSV's malicious-package advisories from the OpenSSF Malicious Packages feed matched by osv-scanner, or a heuristic scanner such as GuardDog; names close to your approved or in-house packages held for review"
-    value: "Malware and look-alike check before promotion"
+    recommended: "Check every public package for malware and look-alike names before promotion, quarantining failures, with a repository firewall, OSV malicious-package advisories or GuardDog."
     why: "A package that runs harmful code when installed, or impersonates a popular or in-house name, is stopped before an agent or a workload can install it."
     mitigations: [D3-FA]
     url: https://google.github.io/osv.dev/data/
@@ -2345,6 +2347,8 @@ implementations:
       - block: events
         service: "Scheduler and event triggers"
         note: "A scheduled run starts with no user in the thread, so any write it proposes waits in the approval queue."
+        recommended: "Kubernetes CronJobs and Argo Events"
+        recommendedWhy: "Kubernetes-native triggers, so a scheduled run starts as a workload under the cluster's RBAC and default-deny network policy."
         options:
           - { name: "Kubernetes CronJobs", kind: open, url: "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/", note: "Built-in Kubernetes timers that start scheduled runs." }
           - { name: "Argo Events", kind: open, url: "https://argoproj.github.io/argo-events/", note: "Turns webhooks, Kafka messages and calendars into Kubernetes or workflow starts." }
@@ -2354,6 +2358,8 @@ implementations:
           - { name: "Kubernetes CronJobs and Argo Events", kind: open, url: "https://argoproj.github.io/argo-events/", packs: [upstreamOpenSource] }
       - block: entry
         service: "Front door with single sign-on"
+        recommended: "Envoy Gateway"
+        recommendedWhy: "Signs every request in at your IdP with an OIDC SecurityPolicy before it reaches the agent, with per-user rate limits on the same Gateway."
         options:
           - { name: "Envoy Gateway", kind: open, url: "https://gateway.envoyproxy.io/docs/tasks/security/oidc/", note: "Gateway API implementation; a SecurityPolicy with oidc signs users in at any OIDC provider (its docs show Google, Keycloak, Entra).", packs: [upstreamOpenSource], watch: [{ text: "A SecurityPolicy with oidc sends every request to your identity provider first. Do not build on ingress-nginx: it was retired in March 2026.", url: "https://gateway.envoyproxy.io/docs/" }] }
           - { name: "Red Hat Connectivity Link (Kuadrant)", kind: commercial, url: "https://developers.redhat.com/articles/2026/02/12/build-zero-trust-environment-red-hat-connectivity-link", note: "OIDC and auth policies enforced by Authorino on Gateway API routes, shown with a Red Hat build of Keycloak realm.", packs: [redHatOpenShiftAi], watch: [{ text: "Kuadrant and Authorino enforce sign-in on Gateway API routes against a Keycloak realm.", url: "https://developers.redhat.com/articles/2026/02/12/build-zero-trust-environment-red-hat-connectivity-link" }] }
@@ -2361,6 +2367,8 @@ implementations:
           - { name: "OAuth2 Proxy", kind: open, url: "https://oauth2-proxy.github.io/oauth2-proxy/", note: "Small reverse proxy or auth service that adds OIDC sign-in in front of an ingress that lacks it." }
       - block: localTools
         service: "Tool handlers and a sandbox for generated code"
+        recommended: "agent-sandbox with gVisor, or Kata Containers"
+        recommendedWhy: "A fresh sandbox pod per task under gVisor or a Kata VM, deleted when the task ends; tool handlers stay in the agent's pod."
         options:
           - { name: "agent-sandbox with gVisor", kind: open, url: "https://agent-sandbox.sigs.k8s.io/", note: "Kubernetes SIG Apps controller (v1beta1 API) for per-task sandboxes and warm pools; gVisor intercepts system calls in user space." }
           - { name: "Kata Containers", kind: open, url: "https://katacontainers.io/", note: "RuntimeClass giving each sandbox pod its own lightweight VM and kernel; works under agent-sandbox or plain pods." }
@@ -2371,6 +2379,8 @@ implementations:
         service: "Your agent on your container platform"
         build: true
         note: "Any framework. A turn waiting for the user's approval is held by a durable workflow engine (for example Temporal) or in state your agent persists, so the wait survives a restart."
+        recommended: "Kubernetes Deployment"
+        recommendedWhy: "An ordinary workload under the cluster's default-deny network policy and RBAC, with any framework."
         options:
           - { name: "Kubernetes Deployment", kind: open, url: "https://kubernetes.io/docs/setup/production-environment/", note: "Your agent as an ordinary workload on a cluster you run; any framework.", packs: [upstreamOpenSource], watch: [{ text: "Any framework; a Temporal workflow can hold a turn that waits for the user's approval.", url: "https://kubernetes.io/docs/setup/production-environment/" }] }
           - { name: "Knative Serving", kind: open, url: "https://knative.dev/docs/serving/", note: "Request-driven scaling down to zero; OpenShift Serverless is Red Hat's Knative-based product." }
@@ -2379,6 +2389,8 @@ implementations:
           - { name: "Your agent on OpenShift, or OGX behind the Responses API", kind: commercial, url: "https://access.redhat.com/articles/rhoai-supported-configs", note: "OGX is GA in OpenShift AI 3.5 and supported only through 3.5 Full Support (ends 2027-03-27), not EUS.", packs: [redHatOpenShiftAi] }
       - block: memory
         service: "Conversation memory and retrieval index"
+        recommended: "PostgreSQL with pgvector; Valkey for sessions"
+        recommendedWhy: "Row security also covers vector queries in PostgreSQL, and Valkey gives each service its own ACL user and expiring keys."
         options:
           - { name: "PostgreSQL with pgvector", kind: open, url: "https://github.com/pgvector/pgvector", note: "Rows and vectors in one database, so PostgreSQL row security also applies to vector queries." }
           - { name: "Valkey", kind: open, url: "https://valkey.io/", note: "BSD-licensed key/value store, compatible with Redis OSS, for sessions and short-lived task state." }
@@ -2389,6 +2401,8 @@ implementations:
           - { name: "PostgreSQL with pgvector; Valkey for sessions", kind: open, url: "https://github.com/pgvector/pgvector", packs: [upstreamOpenSource], watch: [{ text: "Row security and a partition for each tenant in PostgreSQL; an ACL user and an expiry on every session key in Valkey.", url: "https://github.com/pgvector/pgvector" }] }
       - block: gateway
         service: "Self-hosted AI gateway for models and tools"
+        recommended: "LiteLLM Proxy"
+        recommendedWhy: "Per-agent keys, MCP tool allowlists and pins, per-tool token exchange and budgets; checking IdP tokens itself needs its Enterprise licence."
         options:
           - { name: "LiteLLM Proxy", kind: open, url: "https://docs.litellm.ai/docs/simple_proxy", note: "Models, MCP servers and A2A agents behind one proxy with per-key and per-team grants; some features need its Enterprise licence.", packs: [upstreamOpenSource], watch: [{ text: "Models, MCP servers and search tools behind per-agent virtual keys.", url: "https://docs.litellm.ai/docs/simple_proxy" }, { text: "Needs its own PostgreSQL and Redis. Reading keys from Vault needs an Enterprise licence, so mount the master key and salt key from a Kubernetes Secret.", url: "https://docs.litellm.ai/docs/simple_proxy" }, { text: "Checking your identity provider's tokens itself (JWT auth) needs an Enterprise licence. In the open-source build the agent presents its own virtual key, so the gateway takes the user's identity on the agent's word: limit a call to the user with the token exchanged for each tool server.", url: "https://docs.litellm.ai/docs/proxy/token_auth" }] }
           - { name: "Kong Gateway Enterprise with AI Gateway", kind: commercial, url: "https://developer.konghq.com/plugins/ai-mcp-proxy/", note: "Plugins on Services and Routes: AI Proxy Advanced (lists vLLM), AI MCP Proxy with per-tool ACLs, AI A2A Proxy from 3.14.", packs: [kongAiGateway], watch: [{ text: "AI Gateway Enterprise; per-tool ACLs from 3.13; the MCP plugin does not apply AI Guardrails to MCP traffic.", url: "https://developer.konghq.com/plugins/ai-mcp-proxy/" }] }
@@ -2399,6 +2413,8 @@ implementations:
       - block: provider
         service: "Open-weight models you host, or a hosted model API"
         note: "Either open-weight models served on GPU servers you run (the self-hosted inference pattern), where prompts and completions stay in the data centre, or a hosted model API under your agreement with its provider, reached through your egress control. The gateway reaches it either way; the box is drawn outside, as a hosted API is."
+        recommended: "vLLM"
+        recommendedWhy: "Open weights served in your data centre, so prompts and completions never leave it; only the gateway may reach the server."
         options:
           - { name: "vLLM", kind: open, url: "https://docs.vllm.ai/en/latest/", note: "Open-source inference server with an OpenAI-compatible API.", packs: [upstreamOpenSource], watch: [{ text: "Called by LiteLLM as a hosted_vllm provider; KServe is the common alternative.", url: "https://docs.litellm.ai/docs/providers/vllm" }, { text: "Your own open-weights models, in the same data centre. Tool calling needs --enable-auto-tool-choice and a --tool-call-parser. KServe is the alternative.", url: "https://docs.vllm.ai/en/latest/" }, { text: "No authentication unless --api-key is set, and the key then covers only /v1, /v2, /inference and /cohere: /invocations, /tokenize and other paths answer without it, so only the gateway should reach it at the network.", url: "https://docs.vllm.ai/en/latest/usage/security/" }, { text: "Sends anonymous usage data to its maintainers unless VLLM_NO_USAGE_STATS=1 or DO_NOT_TRACK=1 is set on every serving pod; the self-hosted inference pattern lists the serving settings.", url: "https://docs.vllm.ai/en/latest/usage/usage_stats/" }] }
           - { name: "KServe", kind: open, url: "https://kserve.github.io/website/", note: "Kubernetes model serving through InferenceService resources, with vLLM and llm-d backends." }
@@ -2412,6 +2428,8 @@ implementations:
       - { block: orgData, service: "Your systems of record", build: true, note: "Yours to run. Enforce who may read which row in the store itself, for example with PostgreSQL row security." }
       - block: openWeb
         service: "Web search through the outbound proxy"
+        recommended: "SearXNG through the Squid outbound proxy"
+        recommendedWhy: "Search runs inside and leaves only through the logged outbound proxy, called as a tool registered on the gateway."
         options:
           - { name: "SearXNG", kind: open, url: "https://docs.searxng.org/admin/settings/settings_outgoing.html", note: "Self-hosted metasearch; its outgoing settings can send every engine request through your proxy." }
           - { name: "A commercial search API via the gateway (for example Brave Search API)", kind: commercial, url: "https://docs.litellm.ai/docs/search/", note: "Gateways list many providers (LiteLLM lists 20, including Brave, Tavily and Exa); queries leave your network." }
@@ -2420,6 +2438,8 @@ implementations:
       - { block: sources, service: "Public package registries", note: "Outside the organisation. Only the package mirror may reach them, through your egress control." }
       - block: registry
         service: "Internal package mirror"
+        recommended: "Sonatype Nexus Repository"
+        recommendedWhy: "Routing rules keep in-house package names from being fetched outside; add Repository Firewall or your own quarantine for malware."
         options:
           - { name: "Sonatype Nexus Repository", kind: commercial, url: "https://help.sonatype.com/en/ce-onboarding.html", note: "PyPI and npm proxies with routing rules; Community Edition is free but stops adding components past 40,000 or 100,000 requests a day.", packs: [upstreamOpenSource], watch: [{ text: "PyPI and npm proxy repositories; Pulp is the open-source alternative.", url: "https://help.sonatype.com/en/pypi-repositories.html" }, { text: "Proxy and hosted repositories for PyPI and npm. Community Edition has usage caps; Pulp is the alternative.", url: "https://help.sonatype.com/en/sonatype-nexus-repository.html" }, { text: "Routing rules allow or block by request path only and detect no malicious or look-alike package; Sonatype's separate, paid Repository Firewall quarantines those. Without it, a quarantine repository and your own check come before promotion.", url: "https://help.sonatype.com/en/routing-rules.html" }] }
           - { name: "JFrog Artifactory", kind: commercial, url: "https://docs.jfrog.com/artifactory/docs/remote-repositories", note: "Remote repositories cache npm, PyPI and others on demand; self-managed or SaaS; Curation can block risky packages." }

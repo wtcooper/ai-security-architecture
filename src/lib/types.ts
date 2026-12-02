@@ -508,12 +508,30 @@ export interface MitigationPin {
   /** The precise version, for an architect: what the control does at this spot and what it does not. */
   note?: string;
   /**
-   * On a pin placed on an arrow: the box that puts the control in place, where the Enable
-   * checklist's rule (the arrow's destination when it is a control point, else its source) names
-   * the wrong one. A block id of this pattern.
+   * On a pin placed on an arrow: the box that puts the control in place, where the rule
+   * (`defaultEnforcedAt`: the arrow's destination when it is a control point, else its source)
+   * names the wrong one, for example where the control is configured in the data store, the
+   * identity provider or the agent. A block id of this pattern, never the box the rule already gives.
    */
   enforcedAt?: string;
 }
+
+/**
+ * Boxes that are control points: what passes through them is checked there. A control pinned on an
+ * arrow into one of these is put in place by it (the front end, the AI gateway, the package
+ * registry); on any other arrow, by the box the call leaves.
+ */
+export const ENFORCEMENT_CONTROL_POINTS: ReadonlySet<string> = new Set(["entry", "gateway", "aiGateway", "registry"]);
+
+/** The box the rule names for a pin, before any authored `enforcedAt`: a box pin's own box, an arrow's control point or source. */
+export function defaultEnforcedAt(at: string): string {
+  if (!at.includes("->")) return at;
+  const [from, to] = at.split("->");
+  return ENFORCEMENT_CONTROL_POINTS.has(to) ? to : from;
+}
+
+/** The box that puts a pinned control in place: the pin's authored `enforcedAt`, else the rule's. */
+export const pinEnforcedAt = (pin: Pick<MitigationPin, "at" | "enforcedAt">): string => pin.enforcedAt ?? defaultEnforcedAt(pin.at);
 
 /** One step of a scenario walk: an edge followed in a stated direction. */
 export interface ScenarioStep {
@@ -937,6 +955,14 @@ export interface ProductSetting {
    * LiteLLM". Absent: the row applies whatever is chosen (your own code, a process).
    */
   product?: string;
+  /**
+   * True when the row is not a setting or configuration (a named field, toggle, policy, config
+   * key, IAM or policy statement, or IdP or console setting an admin sets to a value) but a
+   * practice: a process, an organisational arrangement, an architecture choice or your own code.
+   * It is shown as "How:" with `recommended`, one plain sentence, and never as a value to set: it
+   * carries no `value` and no `check`. A row set only in `code` is always a practice.
+   */
+  practice?: true;
 }
 
 /**
@@ -1028,9 +1054,18 @@ export interface CloudBinding {
   builtWith?: string;
   /**
    * The products an organisation chooses between for this box on this platform, open source and
-   * commercial, none ranked. Where a platform has options, `service` names the role, not a product.
+   * commercial; one may be `recommended`, the rest are not ranked. Where a platform has options, `service` names the role, not a product.
    */
   options?: TechOption[];
+  /**
+   * The option a security architect should default to for this box on this platform, by its exact
+   * `name` among `options` (the owner's decision of 2026-12-02, docs/NEUTRALITY.md). On a named
+   * cloud usually the bound service; on a platform with a recommended pack, that pack's product for
+   * the box. The other options stay one click away. Authored with `recommendedWhy`.
+   */
+  recommended?: string;
+  /** The security reason for `recommended`, in at most 140 characters; says so where the choice is a close call. */
+  recommendedWhy?: string;
   /** Notes on the bound service itself: its limits, edition requirements, preview status, quirks. */
   watch?: WatchNote[];
 }
@@ -1041,7 +1076,7 @@ export interface WatchNote {
   url?: string;
 }
 
-/** A product that can fill a role on a platform. None is ranked. */
+/** A product that can fill a role on a platform. Options are not ranked; a binding may name one as `recommended`. */
 export interface TechOption {
   /** As its vendor or project names it. */
   name: string;
@@ -1099,6 +1134,13 @@ export interface TechPack {
   /** Where its vendor documents two of its products working together. */
   integrations?: { between: string[]; what: string; url: string }[];
   sources: string[];
+  /**
+   * True for the one platform pack this catalogue recommends on its platform (at most one), whose
+   * products the recommended options on each box it fills come from. Authored with `why`.
+   */
+  recommended?: true;
+  /** The security reason for recommending the pack, in at most 140 characters. */
+  why?: string;
 }
 
 /** What a supporting service is for, in the words a builder would look for it under. */

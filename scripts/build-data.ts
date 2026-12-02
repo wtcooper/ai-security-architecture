@@ -26,7 +26,7 @@ import { loadSecurityTools } from "./lib/security-tools";
 import { categoryProblem, loadIncidentPatterns } from "./lib/incident-patterns";
 import { deriveIncidentPatterns } from "../src/lib/incident-patterns";
 import { byMonth, feedIndexOf, feedTitles, incidentItems, withSecurityTools, withStories } from "../src/lib/feed";
-import { CROSSING_KINDS, THREAT_LISTS } from "../src/lib/types";
+import { CROSSING_KINDS, THREAT_LISTS, defaultEnforcedAt } from "../src/lib/types";
 
 import type {
   Archetype,
@@ -332,6 +332,7 @@ async function main() {
     // The order the site codes risks in (R01, R02…): by category, then as authored.
     riskOrder: new Map(RISK_CATEGORIES.flatMap((c) => risks.filter((r) => r.category === c.id)).map((r, i) => [r.id, i])),
     mapTargets,
+    fileById: new Map(archetypeFiles.map((e) => [e.arch.id, e.file])),
   });
 
   // --- AI tooling registry -------------------------------------------------------
@@ -740,6 +741,8 @@ function checkArchetypes(
     riskIds: Set<string>;
     riskOrder: Map<string, number>;
     mapTargets: Set<string>;
+    /** Architecture id -> its file under data/reference/architectures, so a pin's error names the file. */
+    fileById?: Map<string, string>;
   },
 ): Archetype[] {
   const surfaceIds = new Set(ctx.surfaces.map((s) => s.id));
@@ -949,10 +952,14 @@ function checkArchetypes(
         );
       }
       pin.at = resolvePin(at, pin.at);
-      // Who puts an arrow's control in place, where the checklist's rule would name the wrong box.
+      // Who puts an arrow's control in place, where the rule (the destination when it is a control
+      // point, else the source; types.ts defaultEnforcedAt) would name the wrong box.
       if (pin.enforcedAt !== undefined) {
-        if (!pin.at.includes("->")) fail(`${at}: enforcedAt is for a pin on an arrow; a pin on a box is enforced there`);
-        if (!blockIds.has(pin.enforcedAt)) fail(`${at}: enforcedAt "${pin.enforcedAt}" is not a block of this pattern`);
+        const file = `architectures/${ctx.fileById?.get(arch.id) ?? `${arch.id}.yaml`} pin ${pin.mitigation} @ ${pin.at}`;
+        if (typeof pin.enforcedAt !== "string" || !pin.enforcedAt.trim()) fail(`${file}: enforcedAt is the id of the box that puts the control in place`);
+        else if (!pin.at.includes("->")) fail(`${file}: enforcedAt is for a pin on an arrow; a pin on a box is enforced there`);
+        else if (!blockIds.has(pin.enforcedAt)) fail(`${file}: enforcedAt "${pin.enforcedAt}" is not a box of this pattern`);
+        else if (pin.enforcedAt === defaultEnforcedAt(pin.at)) fail(`${file}: enforcedAt "${pin.enforcedAt}" is the box the rule already gives; leave it out`);
       }
       if (!mitigations.includes(pin.mitigation)) mitigations.push(pin.mitigation);
     }

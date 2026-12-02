@@ -58,7 +58,18 @@ export function checkPacks(where: string, packs: TechPack[] | undefined, fail: (
     }
     if (!p.sources?.length) fail(`${at}: needs the pages it rests on`);
     for (const u of p.sources ?? []) if (!HTTPS.test(u)) fail(`${at}: a source must be an https address`);
+    // The recommended pack (docs/NEUTRALITY.md, 2026-12-02): one platform pack at most, with its reason.
+    const rec: unknown = (p as { recommended?: unknown }).recommended;
+    if (rec !== undefined && rec !== true) fail(`${at}: recommended is true or left out`);
+    if (rec === true && p.scope !== "platform") fail(`${at}: only a platform pack is recommended; an add-on replaces some boxes of one`);
+    if (rec === true) {
+      const why = typeof p.why === "string" ? p.why.trim() : "";
+      if (!why) fail(`${at}: a recommended pack needs why: the security reason, in at most 140 characters`);
+      else if (why.length > 140) fail(`${at}: why is ${why.length} characters; keep it to 140`);
+    } else if (p.why !== undefined) fail(`${at}: why is the reason a pack is recommended; this one is not`);
   }
+  const recommended = (packs ?? []).filter((p) => p.recommended === true);
+  if (recommended.length > 1) fail(`${where}: ${recommended.length} packs are recommended (${recommended.map((p) => p.id).join(", ")}); one at most`);
   return ids;
 }
 
@@ -98,6 +109,79 @@ function checkOptions(at: string, b: CloudBinding, packIds: Set<string>, control
     checkWatch(oat, o.watch, fail);
   }
   if (!control) for (const [p, n] of perPack) if (n > 1) fail(`${at}: ${n} options name pack ${p}; a pack has one product for a box`);
+}
+
+/**
+ * A box's recommended option (docs/NEUTRALITY.md, 2026-12-02): one of its own options by exact
+ * name, with the security reason in at most 140 characters; on a platform with a recommended pack,
+ * that pack's product wherever the pack fills the box. A control-plane box (governance) is played by
+ * several products at once, so it names none: the recommended pack's products fill it.
+ */
+const RECOMMENDED_WHY_MAX = 140;
+function checkRecommendedOption(at: string, b: CloudBinding, pack: TechPack | undefined, control: boolean, fail: (msg: string) => void) {
+  const why = typeof b.recommendedWhy === "string" ? b.recommendedWhy.trim() : "";
+  if (b.recommended === undefined) {
+    if (b.recommendedWhy !== undefined) fail(`${at}: recommendedWhy is the reason for recommended, which is not set`);
+    return;
+  }
+  if (control) {
+    fail(`${at}: a control-plane box is played by several products at once, so it names no single recommended option; ${pack ? `the recommended pack ${pack.id}'s products fill it` : "recommend a pack to fill it"}`);
+    return;
+  }
+  if (typeof b.recommended !== "string" || !b.recommended.trim()) {
+    fail(`${at}: recommended is the exact name of one of the box's options`);
+    return;
+  }
+  const option = (b.options ?? []).find((o) => o.name === b.recommended);
+  if (!b.options?.length) fail(`${at}: recommended "${b.recommended}" on a box with no options; the bound service is already what the box shows`);
+  else if (!option) fail(`${at}: recommended "${b.recommended}" is not the exact name of one of its options (${b.options.map((o) => o.name).join(" | ")})`);
+  if (!why) fail(`${at}: recommended needs recommendedWhy: the security reason, in at most ${RECOMMENDED_WHY_MAX} characters`);
+  else if (why.length > RECOMMENDED_WHY_MAX) fail(`${at}: recommendedWhy is ${why.length} characters; keep it to ${RECOMMENDED_WHY_MAX}`);
+  // The recommended pack's product for the box, wherever that pack fills it.
+  if (pack && option && b.options?.some((o) => o.packs?.includes(pack.id)) && !option.packs?.includes(pack.id))
+    fail(`${at}: recommended "${b.recommended}" is not from the recommended pack ${pack.id}; choose the box's option that lists it (${b.options.filter((o) => o.packs?.includes(pack.id)).map((o) => o.name).join(" | ")})`);
+}
+
+/**
+ * The settings rows that apply with the recommended stack: the recommended option on each component
+ * box, and the recommended pack's products on each control-plane box. The same reading the Enable
+ * tab gives a stack (src/components/cloud/model.ts settingApplies): a row with no product always
+ * applies; a product row applies when a product in effect names it, or when no component box puts
+ * something else in its place.
+ */
+function rowsUnderRecommended(arch: Archetype, impl: CloudImplementation, pack: TechPack | undefined, rows: ProductSetting[]): ProductSetting[] {
+  const control = (block: string) => arch.blocks.find((x) => x.id === block)?.kind === "governance";
+  const withOptions = impl.bindings.filter((b) => b.options?.length);
+  const inEffect = (b: CloudBinding) =>
+    control(b.block) ? b.options!.filter((o) => pack && o.packs?.includes(pack.id)) : b.options!.filter((o) => o.name === b.recommended);
+  return rows.filter((s) => {
+    const name = s.product;
+    if (!name) return true;
+    if (withOptions.some((b) => inEffect(b).some((o) => namesProduct(o.name, name)))) return true;
+    const offering = withOptions.filter((b) => !control(b.block) && b.options!.some((o) => namesProduct(o.name, name)));
+    return !offering.length || offering.some((b) => !b.recommended);
+  });
+}
+
+/**
+ * A practice row: not a setting an admin sets to a value but a process, an arrangement, an
+ * architecture choice or code (types.ts ProductSetting.practice). It is read as "How:" and its
+ * recommended text, so that text is one plain sentence, and it has no value to set and nothing to
+ * check. On a platform, a row set only in the organisation's own code is a practice by definition
+ * (loadClouds holds a mapping with a recommended stack to that).
+ */
+const PRACTICE_MAX = 200;
+function checkPractice(at: string, s: ProductSetting, fail: (msg: string) => void) {
+  const practice: unknown = s.practice;
+  if (practice !== undefined && practice !== true) fail(`${at}: practice is true or left out`);
+  if (practice !== true) return;
+  if (s.value !== undefined) fail(`${at}: a practice has no value to set ("Set to" is for a setting); put the how in recommended and drop value`);
+  if (s.check !== undefined) fail(`${at}: a practice has no setting to read back, so no check`);
+  const how = typeof s.recommended === "string" ? s.recommended.trim() : "";
+  if (!how) return;
+  if (how.length > PRACTICE_MAX) fail(`${at}: a practice's recommended is ${how.length} characters; it is one plain "how" sentence of at most ${PRACTICE_MAX}`);
+  if (/;/.test(how) || /[.?!]\s+[A-Z]/.test(how)) fail(`${at}: a practice's recommended is one plain "how" sentence; this one has ${/;/.test(how) ? "a semicolon" : "more than one sentence"}`);
+  if (!/^[A-Z]/.test(how)) fail(`${at}: a practice's recommended starts with a capital: it reads after "How:"`);
 }
 
 /**
@@ -142,6 +226,7 @@ export function checkSettings(
     }
     if (!s.setVia?.length) ctx.fail(`${at}: needs setVia`);
     for (const v of s.setVia ?? []) if (!SETTING_VIAS.includes(v)) ctx.fail(`${at}: setVia ${v} is not one of ${SETTING_VIAS.join(", ")}`);
+    checkPractice(at, s, ctx.fail);
     if (!Array.isArray(s.mitigations)) ctx.fail(`${at}: mitigations must be a list (empty when it serves an area, not a pinned control)`);
     for (const id of s.mitigations ?? []) {
       if (!ctx.mitigationIds.has(id)) ctx.fail(`${at}: unknown control ${id}`);
@@ -182,6 +267,7 @@ export async function loadClouds(
     cloud.implementations ??= [];
     checkSettings(where, cloud.settings, { mitigationIds: ctx.mitigationIds, fail: ctx.fail });
     const packIds = checkPacks(where, cloud.packs, ctx.fail);
+    const recommendedPack = (cloud.packs ?? []).find((p) => p.recommended === true);
     const filled = new Set<string>();
     const optionNames = new Set<string>();
     const settingById = new Map(cloud.settings.map((s) => [s.id, s]));
@@ -209,7 +295,7 @@ export async function loadClouds(
         if (bound.has(b.block)) ctx.fail(`${at}: block ${b.block} bound twice`);
         bound.add(b.block);
         if (!b.service?.trim()) ctx.fail(`${at} ${b.block}: needs a service`);
-        const extra = Object.keys(b).filter((k) => !["block", "service", "note", "build", "builtWith", "url", "verified", "options", "watch"].includes(k));
+        const extra = Object.keys(b).filter((k) => !["block", "service", "note", "build", "builtWith", "url", "verified", "options", "watch", "recommended", "recommendedWhy"].includes(k));
         // A comma inside an unquoted service splits it into a stray key: quote the value.
         if (extra.length) ctx.fail(`${at} ${b.block}: unknown field "${extra.join('", "')}" — quote a service or note that contains a comma`);
         if (b.builtWith !== undefined && (typeof b.builtWith !== "string" || !b.builtWith.trim() || b.builtWith.length > 40)) ctx.fail(`${at} ${b.block}: builtWith names a framework or server in 1 to 40 characters`);
@@ -219,6 +305,7 @@ export async function loadClouds(
         if (cloud.selfManaged && packIds.size && b.builtWith !== undefined) ctx.fail(`${at} ${b.block}: a platform with packs lists what a box is built with as an option, not builtWith`);
         const control = arch.blocks.find((x) => x.id === b.block)?.kind === "governance";
         checkOptions(`${at} ${b.block}`, b, packIds, control, ctx.fail);
+        checkRecommendedOption(`${at} ${b.block}`, b, recommendedPack, control, ctx.fail);
         for (const o of b.options ?? []) {
           optionNames.add(o.name);
           for (const p of o.packs ?? []) filled.add(p);
@@ -334,6 +421,7 @@ export async function loadClouds(
             seenBlocks.add(b.block);
             if (!b.service?.trim()) ctx.fail(`${oat} ${b.block}: needs a service`);
             if (b.url && !/^https:\/\//.test(b.url)) ctx.fail(`${oat} ${b.block}: url must be https`);
+            if (b.recommended !== undefined || b.recommendedWhy !== undefined) ctx.fail(`${oat} ${b.block}: a hosting variant names what it runs; the recommended option is authored on the mapping's own binding`);
             if (cloud.selfManaged && packIds.size && b.builtWith !== undefined) ctx.fail(`${oat} ${b.block}: a platform with packs lists what a box is built with as an option, not builtWith`);
           }
           for (const id of o.dropSettings ?? []) if (!(impl.settings ?? []).includes(id)) ctx.fail(`${oat}: drops ${id}, which the mapping does not list`);
@@ -373,8 +461,33 @@ export async function loadClouds(
       // Every pinned control has at least one row: a cloud setting or a line of our own code.
       // Where the pattern is a service of this platform, the service's own settings count too.
       const delivered = new Set((impl.settings ?? []).flatMap((id) => settingById.get(id)?.mitigations ?? []));
-      for (const sv of ctx.services ?? []) if (sv.platform === cloud.id && sv.architecture === arch.id) for (const id of sv.mitigations) delivered.add(id);
+      const serviceDelivered = new Set<string>();
+      for (const sv of ctx.services ?? []) if (sv.platform === cloud.id && sv.architecture === arch.id) for (const id of sv.mitigations) serviceDelivered.add(id);
+      for (const id of serviceDelivered) delivered.add(id);
       for (const id of arch.mitigations) if (!delivered.has(id)) ctx.fail(`${at}: pinned control ${id} has no setting or code row`);
+      // A recommended stack is a whole stack: once one box recommends an option, every component box
+      // with options does, and every pinned control keeps a row with those products in the boxes.
+      const recommending = impl.bindings.filter((b) => b.recommended !== undefined);
+      if (recommending.length) {
+        const isControl = (block: string) => arch.blocks.find((x) => x.id === block)?.kind === "governance";
+        for (const b of impl.bindings) if (b.options?.length && b.recommended === undefined && !isControl(b.block)) ctx.fail(`${at} ${b.block}: the mapping recommends options on other boxes, so this box with options needs recommended and recommendedWhy too`);
+        const rows = (impl.settings ?? []).map((id) => settingById.get(id)).filter((s): s is ProductSetting => Boolean(s));
+        // Read by component, a row is "Set to" only when it is a setting: on a platform, a row set
+        // only in your own code is no platform setting, so it is a practice ("How:").
+        const listed = new Set([...(impl.settings ?? []), ...(impl.hosting ?? []).flatMap((o) => o.addSettings ?? [])]);
+        for (const id of listed) {
+          const s = settingById.get(id);
+          if (s && s.setVia?.length === 1 && s.setVia[0] === "code" && s.practice !== true)
+            ctx.fail(`${where} setting ${id}: shown on ${arch.id}, whose stack is recommended, and set only in your own code, so it is a practice, not a setting: mark it practice: true and write recommended as one "how" sentence`);
+        }
+        const shown = rowsUnderRecommended(arch, impl, recommendedPack, rows);
+        const covered = new Set([...shown.flatMap((s) => s.mitigations), ...serviceDelivered]);
+        for (const id of arch.mitigations) {
+          if (covered.has(id)) continue;
+          const hidden = rows.filter((s) => s.mitigations.includes(id)).map((s) => `${s.id} (${s.product})`);
+          ctx.fail(`${at}: with the recommended options pinned control ${id} has no row left; the rows that deliver it belong to products not recommended: ${hidden.join(", ")}`);
+        }
+      }
     }
     for (const s of cloud.settings) if (!used.has(s.id)) ctx.fail(`${where}: setting ${s.id} is used by no implementation`);
     // Every pack is the product of at least one box, and every row's product is one of the options.

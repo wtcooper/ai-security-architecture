@@ -55,3 +55,10 @@ So the baseline:
    deliberately no command that creates or changes a setting, because how an organisation
    deploys is its own. No check in this catalogue has been run by this project; the page says
    so beside each one. A control built in the organisation's own code has no check.
+7. **A practice is not a setting.** A row whose "value" is really a process, an arrangement with
+   the vendor, an architecture choice or code you write (a runbook action, a report run monthly,
+   "every server only through the gateway", a hook in your agent) is marked `practice: true`. It
+   has no `value` and no `check`, and its `recommended` is one plain sentence saying how
+   ("Ask Cursor to stream audit logs to your SIEM ..."), shown after "How:" rather than "Set to".
+   A state you switch in an incident (suspend, disable, block) is still a setting; an action with
+   no lasting value (stop a session, sign a user out, delete a tunnel) is a practice.
