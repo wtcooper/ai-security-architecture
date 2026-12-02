@@ -1068,6 +1068,10 @@ export interface CloudBinding {
   recommendedWhy?: string;
   /** Notes on the bound service itself: its limits, edition requirements, preview status, quirks. */
   watch?: WatchNote[];
+  /** The option this catalogue recommends for the box on this platform, by its name; the others stay one click away. */
+  recommended?: string;
+  /** Why it is recommended, in one line of at most 140 characters. */
+  recommendedWhy?: string;
 }
 
 /** A limit, an edition requirement, a preview status or a quirk, with the page that says so. */

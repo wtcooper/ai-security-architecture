@@ -175,14 +175,14 @@ function HostingCards({
 }
 
 /** Every option on the same rows, a sentence each from the vendor's own pages. */
-function HostingComparison({ platform, patternId }: { platform: CloudProduct; patternId: string }) {
+function HostingComparison({ platform, patternId, open = true }: { platform: CloudProduct; patternId: string; open?: boolean }) {
   const words = hostingWords(patternId);
   const options = hostingOptionsFor(platform);
   const sources = [...new Set(options.flatMap((o) => o.sources ?? []))];
   const offers = options.filter((o) => o.offers?.length);
   const asOf = options.map((o) => o.asOf).filter(Boolean).sort().at(-1);
   return (
-    <details className="mt-3 rounded-lg border border-line bg-paper" open data-hosting-comparison>
+    <details className="mt-3 rounded-lg border border-line bg-paper" open={open} data-hosting-comparison>
       <summary className="cursor-pointer px-3 py-2 text-[12.5px] font-semibold text-ink">Compare them row by row</summary>
       <div className="overflow-x-auto border-t border-line px-3 pb-3 pt-2">
         <table className="w-full min-w-[720px] table-fixed border-collapse text-left text-[12.5px] leading-snug">
@@ -256,7 +256,10 @@ export function ChooseBuild({
   onPickPlatform,
   onPickHost,
   onPickFramework,
+  withPlatform = true,
 }: {
+  /** False where the platform is picked above, as Enable by component's header does: the choices start at the hosting, and its comparison starts folded. */
+  withPlatform?: boolean;
   archetype: Archetype;
   products: Product[];
   /** The platform the pattern is shown on, as hosted on the option in effect. */
@@ -285,26 +288,30 @@ export function ChooseBuild({
   // Where the organisation chooses the products, which ones fill the boxes is a choice of its own.
   const stacks = platform ? packsFor(platform) : { platform: [], addons: [] };
   const withStack = Boolean(platform && stacks.platform.length + stacks.addons.length);
+  // The choices are lettered in the order they are made, from the first one shown.
+  const letter = (i: number) => "abcd"[withPlatform ? i : i - 1];
   return (
     <div className="space-y-4" data-choose-build>
-      <ChoiceRow n="a" label="Where it runs" hint="a cloud, or your own data centre">
-        <ProductPills products={platforms} selected={platform?.id ?? ""} onPick={onPickPlatform} label="Where it runs" />
-        {absent.map((n) => (
-          <p key={n.cloud.id} className="mt-1.5 max-w-3xl text-[12px] leading-snug text-ink-3" data-not-offered={n.cloud.id}>
-            Not {n.cloud.selfManaged ? "on-premises" : `on ${n.cloud.short}`}: {n.why}
-            {n.instead && (
-              <>
-                {" "}
-                <Link href={patternHref(n.instead.id, { tab: "enable", cloud: cloudSlug(n.cloud.id) })} className="font-semibold text-introduced hover:underline">
-                  {n.instead.title} →
-                </Link>
-              </>
-            )}
-          </p>
-        ))}
-      </ChoiceRow>
+      {withPlatform && (
+        <ChoiceRow n="a" label="Where it runs" hint="a cloud, or your own data centre">
+          <ProductPills products={platforms} selected={platform?.id ?? ""} onPick={onPickPlatform} label="Where it runs" />
+          {absent.map((n) => (
+            <p key={n.cloud.id} className="mt-1.5 max-w-3xl text-[12px] leading-snug text-ink-3" data-not-offered={n.cloud.id}>
+              Not {n.cloud.selfManaged ? "on-premises" : `on ${n.cloud.short}`}: {n.why}
+              {n.instead && (
+                <>
+                  {" "}
+                  <Link href={patternHref(n.instead.id, { tab: "enable", cloud: cloudSlug(n.cloud.id) })} className="font-semibold text-introduced hover:underline">
+                    {n.instead.title} →
+                  </Link>
+                </>
+              )}
+            </p>
+          ))}
+        </ChoiceRow>
+      )}
 
-      <ChoiceRow n="b" label="How it is hosted there" hint={`who runs ${words.thing}: you, the platform, or the vendor`}>
+      <ChoiceRow n={letter(1)} label="How it is hosted there" hint={`who runs ${words.thing}: you, the platform, or the vendor`}>
         {!platform ? (
           <p className="pt-1 text-[12.5px] leading-snug text-ink-3" data-hosting-wait>Pick where it runs first; that platform&rsquo;s ways of hosting it appear here.</p>
         ) : isManagedTarget(archetype.id) ? (
@@ -329,7 +336,7 @@ export function ChooseBuild({
         ) : options.length ? (
           <>
             <HostingCards platform={platform} host={host} onPickHost={onPickHost} words={words} />
-            <HostingComparison platform={platform} patternId={archetype.id} />
+            <HostingComparison platform={platform} patternId={archetype.id} open={withPlatform} />
           </>
         ) : (
           <p className="pt-1 text-[12.5px] leading-snug text-ink-3" data-hosting-single>
@@ -339,13 +346,13 @@ export function ChooseBuild({
       </ChoiceRow>
 
       {withStack && platform && (
-        <ChoiceRow n="c" label="Your stack" hint="the products that fill the boxes: a pack its makers document together, add-ons, or your own mix">
+        <ChoiceRow n={letter(2)} label="Your stack" hint="the products that fill the boxes: a pack its makers document together, add-ons, or your own mix">
           <ChooseStack archetype={archetype} platform={platform} stack={stack} onStack={onStack} />
         </ChoiceRow>
       )}
 
       {frameworks.length > 0 && (
-        <ChoiceRow n={withStack ? "d" : "c"} label="What you build it with" hint={`fills ${filled.length === 1 ? "the" : "these boxes:"} ${filled.join(", ")}${filled.length === 1 ? " box" : ""}`}>
+        <ChoiceRow n={letter(withStack ? 3 : 2)} label="What you build it with" hint={`fills ${filled.length === 1 ? "the" : "these boxes:"} ${filled.join(", ")}${filled.length === 1 ? " box" : ""}`}>
           <FrameworkCards
             frameworks={frameworks}
             selected={framework?.id ?? null}

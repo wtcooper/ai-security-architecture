@@ -388,8 +388,8 @@ test("a pattern read as built on a cloud names every component's service and tha
       assert.doesNotMatch(html, /id="(controls|tools)"[^>]*><button[^>]*aria-expanded="true"/, `${where}: choosing a cloud leaves the steps folded`);
       assert.match(html, /data-legend-cloud/, `${where}: the legend explains the service names`);
       // The settings step, opened on the cloud, shows that cloud's settings.
-      // On a pattern that offers the checklist, the settings step is in the "By control" view.
-      const settings = page(arch.id, `tool=${product.id}&view=controls`);
+      // On a pattern that offers the layouts by component, the settings step is in the "By control" layout.
+      const settings = page(arch.id, `tool=${product.id}&layout=controls`);
       assert.match(settings, new RegExp(`data-settings="${product.id}"`), `${where}: the settings step shows the cloud's settings`);
       // Every pinned control names at least one of the cloud's own settings.
       const table = renderToStaticMarkup(<ControlTable groups={controlGroups(arch)} archetype={arch} open={null} onOpen={() => {}} product={product} />);
