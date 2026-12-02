@@ -449,7 +449,10 @@ to any architecture can be checked against them without reading the whole docume
    no ordering traffic must follow. Draw the paths that exist. *(Failed as: the crossing rule,
    removed 2026-08-30 — see §4a for why, and for what four invented components it cost.)*
 5. **Risks pin where they materialize; controls pin where they are enforced.** A governance
-   call-out cites a control's number; it does not claim to be the enforcement point.
+   call-out cites a control's number; it does not claim to be the enforcement point. A control
+   pinned on an arrow is read as enforced by the arrow's destination when that is a control
+   point (front end, AI gateway, registry) and by its source otherwise; where neither is right,
+   the pin names the box with `enforcedAt` (the Enable checklist files it there).
 6. **Either/or edges are banned.** A variant needing a conditional edge is its own
    architecture. *(Failed as: the vendored/OSS coding agent sharing one drawing.)*
 7. **The same kind of thing keeps the same name across bands.** Tool services are Tool

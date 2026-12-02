@@ -949,6 +949,11 @@ function checkArchetypes(
         );
       }
       pin.at = resolvePin(at, pin.at);
+      // Who puts an arrow's control in place, where the checklist's rule would name the wrong box.
+      if (pin.enforcedAt !== undefined) {
+        if (!pin.at.includes("->")) fail(`${at}: enforcedAt is for a pin on an arrow; a pin on a box is enforced there`);
+        if (!blockIds.has(pin.enforcedAt)) fail(`${at}: enforcedAt "${pin.enforcedAt}" is not a block of this pattern`);
+      }
       if (!mitigations.includes(pin.mitigation)) mitigations.push(pin.mitigation);
     }
     if (!risks.length) fail(`${where}: needs at least one pinned risk`);

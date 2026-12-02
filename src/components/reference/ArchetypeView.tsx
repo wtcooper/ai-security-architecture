@@ -12,11 +12,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { EnablePanel } from "@/components/enable/EnablePanel";
+import { EnableChecklist, ViewToggle, type RowLight } from "@/components/enable/Checklist";
+import { checklistKind, type EnableView } from "@/components/enable/checklist-model";
 import { DrawingLegend, PatternDrawing } from "@/components/drawing/PatternDrawing";
 import { CrossingsRegister } from "@/components/drawing/CrossingsRegister";
 import { CloudSwitch } from "@/components/cloud/CloudSwitch";
 import { boxProduct, cloudProductFor, cloudProductsFor, drawnOn, hostedAs, hostingInEffect, packsFor, platformWords, stackChosen, stackedAs, NO_STACK, type CloudProduct, type Stack } from "@/components/cloud/model";
-import { cloudById, componentChoiceFor, fillsOn, incidents, threatModelFor, toolById } from "@/lib/data";
+import { cloudById, componentChoiceFor, fillsOn, incidents, productsForArchetype, threatModelFor, toolById } from "@/lib/data";
 import { placesOn, walkOn } from "@/lib/shape";
 import { PATTERN_TABS, type PatternTab } from "@/lib/routes";
 import type { Archetype, Scenario } from "@/lib/types";
@@ -98,9 +100,12 @@ interface ArchetypeViewProps {
   onShowRisks?: (on: boolean) => void;
   /** The Incidents tab's feed: the newest incidents that would replay here, and how many there are, as the page was built with them. */
   feed?: PatternFeed;
+  /** On a pattern that offers the checklist: whether Enable shows it or the "By control" view. */
+  view?: EnableView;
+  onView?: (view: EnableView) => void;
 }
 
-export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk, highlight, onHighlight, tool, focus, onPickTool, cloud, onCloud, host = null, onHost, stack: chosenStack = NO_STACK, onStack, threat: threatId = null, onThreat, showRisks = false, onShowRisks, feed }: ArchetypeViewProps) {
+export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk, highlight, onHighlight, tool, focus, onPickTool, cloud, onCloud, host = null, onHost, stack: chosenStack = NO_STACK, onStack, threat: threatId = null, onThreat, showRisks = false, onShowRisks, feed, view = "controls", onView }: ArchetypeViewProps) {
   const activeWalk = walkIndex === null ? null : walks[walkIndex] ?? null;
   const drawingRef = useRef<HTMLDivElement>(null);
   const open = highlight?.kind === "mitigation" ? highlight.id : null;
@@ -127,13 +132,21 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
   // break it (or, with every risk tagged, the risks it is). Only on its own tab.
   const threatModel = threatModelFor(archetype.id);
   const openThreat = tab === "threats" && threatId ? threatModel?.threats.find((t) => t.id === threatId) ?? null : null;
-  const places = openThreat ? placesOn(drawn, openThreat.at) : null;
+  // On the Enable checklist, the row hovered or open: its box lit and outlined as an open threat's
+  // places are, and its controls' chips lit until one control is opened.
+  const checklist = checklistKind(archetype.id);
+  const [rowLight, setRowLight] = useState<RowLight | null>(null);
+  const enableProducts = useMemo(() => productsForArchetype(archetype.id), [archetype.id]);
+  const lit = tab === "enable" && checklist && view === "checklist" ? rowLight : null;
+  const places = openThreat ? placesOn(drawn, openThreat.at) : lit?.box ? placesOn(drawn, [lit.box]) : null;
   const tagged = showRisks || highlight?.kind === "risk";
   const drawnHighlight: Highlight | null = openThreat
     ? tagged
       ? { kind: "risk", id: openThreat.risks[0], with: openThreat.risks.slice(1) }
       : { kind: "mitigation", id: openThreat.controls[0], with: openThreat.controls.slice(1) }
-    : highlight;
+    : !highlight && lit?.controls.length && !tagged
+      ? { kind: "mitigation", id: lit.controls[0], with: lit.controls.slice(1) }
+      : highlight;
   // A risk tag picked on the drawing lights that risk, as opening it under Risks does (and lets
   // go of it if it is the one lit). An open threat gives way to it.
   const pickRisk = (id: string) => {
@@ -215,6 +228,25 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
     setShowDrawing(true);
     requestAnimationFrame(() => drawingRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
+
+  const enablePanel = (
+    <EnablePanel
+      archetype={archetype}
+      open={open}
+      onOpen={(id) => onHighlight(id ? { kind: "mitigation", id } : null)}
+      onShowDrawing={scrollToDrawing}
+      tool={tool}
+      focus={focus}
+      onPickTool={pickProduct}
+      onDropFramework={() => onPickTool(cloudProduct?.id ?? null)}
+      host={host}
+      onHost={onHost}
+      cloud={cloudProduct}
+      stack={stack}
+      onStack={onStack}
+      hiddenSettings={stacked?.hidden ?? []}
+    />
+  );
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "overview", label: "How it works" },
@@ -312,7 +344,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
               className="w-full"
             />
           </div>
-          <DrawingLegend className="mt-3 px-1" risks={tagged} places={Boolean(places?.length)} cloud={cloudProduct?.cloud.short} own={Boolean(cloudProduct?.cloud.selfManaged)} roles={hasPacks} placedFor={placedFor} />
+          <DrawingLegend className="mt-3 px-1" risks={tagged} places={Boolean(places?.length)} placesLabel={openThreat ? undefined : "The component of the checklist row"} cloud={cloudProduct?.cloud.short} own={Boolean(cloudProduct?.cloud.selfManaged)} roles={hasPacks} placedFor={placedFor} />
         </>
       )}
 
@@ -403,23 +435,39 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
           </section>
         )}
 
-        {tab === "enable" && (
-          <EnablePanel
-            archetype={archetype}
-            open={open}
-            onOpen={(id) => onHighlight(id ? { kind: "mitigation", id } : null)}
-            onShowDrawing={scrollToDrawing}
-            tool={tool}
-            focus={focus}
-            onPickTool={pickProduct}
-            onDropFramework={() => onPickTool(cloudProduct?.id ?? null)}
-            host={host}
-            onHost={onHost}
-            cloud={cloudProduct}
-            stack={stack}
-            onStack={onStack}
-            hiddenSettings={stacked?.hidden ?? []}
-          />
+        {tab === "enable" && !checklist && enablePanel}
+        {tab === "enable" && checklist && (
+          // Where the checklist is offered, a toggle leads the tab; "By control" is the panel every other pattern shows.
+          <div className="space-y-4" id="enable-views">
+            <ViewToggle
+              view={view}
+              onView={(next) => {
+                setRowLight(null);
+                onView?.(next);
+              }}
+            />
+            {view === "checklist" ? (
+              <EnableChecklist
+                kind={checklist}
+                archetype={archetype}
+                products={enableProducts}
+                tool={tool}
+                onPickTool={pickProduct}
+                onDropFramework={() => onPickTool(cloudProduct?.id ?? null)}
+                cloud={cloudProduct}
+                host={host}
+                onHost={onHost}
+                stack={stack}
+                onStack={onStack}
+                open={open}
+                onOpen={(id) => onHighlight(id ? { kind: "mitigation", id } : null)}
+                onLight={setRowLight}
+                onShowDrawing={scrollToDrawing}
+              />
+            ) : (
+              enablePanel
+            )}
+          </div>
         )}
       </div>
     </div>

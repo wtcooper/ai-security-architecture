@@ -329,7 +329,7 @@ test("a platform's hosting options are compared on the same rows; a variant keep
         if (o.mapped) continue;
         // The variant shows on the page: its own component names and its own settings.
         for (const b of o.bindings ?? []) assert.equal(as.implementation.bindings.find((x) => x.block === b.block)?.service, b.service, `${where} ${o.id}: ${b.block} is renamed`);
-        const html = page(a.id, `cloud=${cloudSlug(product.id)}&host=${o.id}&tool=${product.id}`);
+        const html = page(a.id, `cloud=${cloudSlug(product.id)}&host=${o.id}&tool=${product.id}&view=controls`);
         assert.equal([...html.matchAll(/data-setting-name/g)].length, as.settings.length, `${where} ${o.id}: the settings step lists the variant's settings`);
         assert.ok(html.includes(`hosted on ${esc(o.name)}`), `${where} ${o.id}: the page says how it is hosted`);
       }

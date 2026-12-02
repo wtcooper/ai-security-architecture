@@ -367,6 +367,7 @@ export function DrawingLegend({
   className = "",
   risks = false,
   places = false,
+  placesLabel = "Where the open threat happens",
   cloud,
   own = false,
   roles = false,
@@ -375,8 +376,10 @@ export function DrawingLegend({
   className?: string;
   /** True where the coded risk tags are showing instead of the controls. */
   risks?: boolean;
-  /** True while an open threat outlines where it happens. */
+  /** True while an open threat outlines where it happens, or an Enable checklist row its component. */
   places?: boolean;
+  /** What the outline means, where it is not an open threat. */
+  placesLabel?: string;
   /** The cloud the drawing is shown as built on, by its short name. */
   cloud?: string;
   /** True when the chosen platform is the organisation's own data centre: it runs software, not a provider's services. */
@@ -422,7 +425,7 @@ export function DrawingLegend({
       {places && (
         <span className="flex items-center gap-1.5" data-legend-places>
           <span aria-hidden className="inline-block h-3 w-5 rounded-[3px] bg-paper" style={{ border: "2px solid var(--exposed-ink)" }} />
-          Where the open threat happens
+          {placesLabel}
         </span>
       )}
       <span className="flex items-center gap-1.5">

@@ -251,7 +251,7 @@ test("choosing a pack puts its products in the boxes, marks them in the options 
     // Upstream is the stack this mapping drew: none of its rows is left out.
     assert.equal(stackedAs(a, p, { pack: UP, addons: [] }).hidden.length, 0, `${a.id}: upstream keeps every row`);
     // Through the page: Set it, opened on the platform, shows the narrowed table.
-    const set = page(a.id, `tab=enable&cloud=${slug}&tool=${p.id}&stack=${RH}`);
+    const set = page(a.id, `tab=enable&cloud=${slug}&tool=${p.id}&stack=${RH}&view=controls`);
     assert.equal([...set.matchAll(/data-setting-name/g)].length, narrowed.settings.length, `${a.id}: Set it shows Red Hat's rows`);
   }
 });

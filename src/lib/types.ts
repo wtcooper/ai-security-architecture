@@ -507,6 +507,12 @@ export interface MitigationPin {
   why: string;
   /** The precise version, for an architect: what the control does at this spot and what it does not. */
   note?: string;
+  /**
+   * On a pin placed on an arrow: the box that puts the control in place, where the Enable
+   * checklist's rule (the arrow's destination when it is a control point, else its source) names
+   * the wrong one. A block id of this pattern.
+   */
+  enforcedAt?: string;
 }
 
 /** One step of a scenario walk: an edge followed in a stated direction. */

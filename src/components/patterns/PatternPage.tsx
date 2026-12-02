@@ -5,8 +5,9 @@
  * (the default), its threat model, Enable, where it is put in place, how data flows and the
  * incidents that happened on it. The pattern itself is fixed by the address
  * (`/patterns/<slug>/`); the tab, the open threat (`threat=`), the cloud it is shown as built on,
- * how it is hosted there, the stack chosen (`stack=`, `addons=`), the open product and whether
- * the drawing tags every risk (`risks=1`) ride in the query, the open control in the anchor, so
+ * how it is hosted there, the stack chosen (`stack=`, `addons=`), the open product, whether
+ * the drawing tags every risk (`risks=1`) and, where Enable offers a checklist, which view it shows
+ * (`view=controls`; the checklist is the default) ride in the query, the open control in the anchor, so
  * every view of a pattern can be shared and comes back with Back.
  */
 import { useEffect, useMemo, useState } from "react";
@@ -17,6 +18,7 @@ import { ArchetypeView } from "@/components/reference/ArchetypeView";
 import { ArchPicker } from "@/components/reference/ArchPicker";
 import type { Highlight } from "@/components/drawing/types";
 import { cloudFromSlug, cloudProductFor, cloudSlug, hostedAs, NO_STACK, stackFrom, type Stack } from "@/components/cloud/model";
+import { checklistKind, viewFrom, type EnableView } from "@/components/enable/checklist-model";
 import { archetypeById, archetypesInOrder, cloudById, productsForArchetype, surfaces, toolById, toolsForArchetype } from "@/lib/data";
 import { PATTERN_TABS, ROUTES, patternHref, type PatternTab } from "@/lib/routes";
 
@@ -45,6 +47,8 @@ export function PatternPage({
   // The threat open on the Threat model tab, and whether the drawing tags every pinned risk.
   const linkedThreat = params.get("threat");
   const linkedRisks = params.get("risks") === "1";
+  // Enable as a checklist or by control (`?view=checklist|controls`), where the checklist is offered.
+  const linkedView = viewFrom(archetype.id, params.get("view"));
   // The cloud the pattern is shown as built on: `?cloud=aws`, or an older link that opened the cloud as a product.
   const linkedCloud = cloudProductFor(archetype.id, cloudFromSlug(params.get("cloud") ?? (linkedProduct && cloudById.has(linkedProduct) ? linkedProduct : null))?.id ?? null)?.id ?? null;
   // A product named in the address opens the settings step on it, whether a tool or a cloud.
@@ -72,12 +76,13 @@ export function PatternPage({
   const [selected, setSelected] = useState<{ tool: string } | null>(linkedToolOnly ? { tool: linkedToolOnly } : null);
   const [threat, setThreat] = useState<string | null>(linkedThreat);
   const [showRisks, setShowRisks] = useState(linkedRisks);
+  const [view, setView] = useState<EnableView>(linkedView);
   // A threat named by a link from this page (search) is scrolled to once its row has opened.
   const [revealThreat, setRevealThreat] = useState<string | null>(null);
 
   // A link to this page from this page (search, say) changes the URL but not the mounted view:
   // adopt what it names. Our own replaceState echoes back here too, but matches the state already.
-  const linkKey = `${linkedTab}|${linkedTool}|${linkedCloud}|${linkedHost}|${linkedStackKey}|${linkedThreat}|${linkedRisks}`;
+  const linkKey = `${linkedTab}|${linkedTool}|${linkedCloud}|${linkedHost}|${linkedStackKey}|${linkedThreat}|${linkedRisks}|${linkedView}`;
   const [seenKey, setSeenKey] = useState(linkKey);
   if (linkKey !== seenKey) {
     setSeenKey(linkKey);
@@ -92,6 +97,7 @@ export function PatternPage({
       setRevealThreat(linkedThreat);
     }
     if (linkedRisks !== showRisks) setShowRisks(linkedRisks);
+    if (linkedView !== view) setView(linkedView);
   }
   useEffect(() => {
     if (!revealThreat) return;
@@ -129,7 +135,9 @@ export function PatternPage({
       }
       setArrived(true);
       const threatRow = !control && linkedTab === "threats" && linkedThreat ? `threat-${linkedThreat}` : null;
-      const target = control ? `control-${control}` : threatRow ?? (linkedToolOnly ? "tools" : linkedTab || linkedCloud ? "pattern-drawing" : null);
+      // A product named on the checklist is its picker, at the top of the checklist.
+      const tools = view === "checklist" && checklistKind(archetype.id) ? "enable-checklist" : "tools";
+      const target = control ? `control-${control}` : threatRow ?? (linkedToolOnly ? tools : linkedTab || linkedCloud ? "pattern-drawing" : null);
       // A further frame, so the opened row has been painted before it is measured.
       if (target) requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView({ block: control || threatRow ? "center" : "start" }));
     });
@@ -153,9 +161,11 @@ export function PatternPage({
     // this page's state, so leaving it out would fold the step the reader just opened.
     if (tab === "enable" && selected) query.set("tool", selected.tool);
     if (showRisks) query.set("risks", "1");
+    // The checklist is the default where it is offered, so only the other view is named.
+    if (tab === "enable" && checklistKind(archetype.id) && view === "controls") query.set("view", "controls");
     const open = tab === "enable" && highlight?.kind === "mitigation" ? `#control-${highlight.id}` : "";
     window.history.replaceState(null, "", `${window.location.pathname}${query.size ? `?${query}` : ""}${open}`);
-  }, [arrived, elsewhere, tab, selected, highlight, cloud, host, stack, threat, showRisks]);
+  }, [arrived, elsewhere, tab, selected, highlight, cloud, host, stack, threat, showRisks, view, archetype.id]);
 
   const onWalk = (i: number | null) => {
     setWalkIndex(i);
@@ -239,6 +249,8 @@ export function PatternPage({
           showRisks={showRisks}
           onShowRisks={setShowRisks}
           feed={feed}
+          view={view}
+          onView={setView}
         />
       </div>
     </>
