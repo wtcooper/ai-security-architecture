@@ -84,7 +84,7 @@ On each of the 20 patterns:
 ## Neutrality pass, 2026-11-24
 
 The owner asked that the site stop forcing technologies and designs where an organisation
-chooses (rules in `NEUTRALITY.md`). Three inventories, five research passes (each checked by a
+chooses. Three inventories, five research passes (each checked by a
 second reader where it set product facts) and a set of fixes followed:
 
 - **Base patterns:** 80 of 82 opinionated items reworded (designs as outcomes with options,

@@ -29,8 +29,8 @@ architectures with their surface).
 
 ## Why the rules are strict
 
-- **Neutral.** Present a product as one option among those an organisation chooses from, never as
-  the implementation; settings that belong to one product say so. See `docs/NEUTRALITY.md`.
+- **Product-specific settings say so.** A setting that belongs to one product names it
+  (`product`).
 
 - **Dated and sourced.** Product configuration ages in weeks. Every entity carries `asOf`, every
   control row `verified`, and every step a URL you fetched today. `npm run audit` flags entries

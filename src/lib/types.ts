@@ -1059,7 +1059,7 @@ export interface CloudBinding {
   options?: TechOption[];
   /**
    * The option a security architect should default to for this box on this platform, by its exact
-   * `name` among `options` (the owner's decision of 2026-12-02, docs/NEUTRALITY.md). On a named
+   * `name` among `options` (the owner's decision of 2026-12-02). On a named
    * cloud usually the bound service; on a platform with a recommended pack, that pack's product for
    * the box. The other options stay one click away. Authored with `recommendedWhy`.
    */

@@ -401,9 +401,8 @@ packs:
 # "If you use …"; choosing a pack without that product hides it.
 ```
 
-Follow `docs/NEUTRALITY.md`: name roles and offer options where the organisation chooses; a
-pick of ours is never the default; a design is an outcome with options, not a rule; every flow
-that happens in any design stays drawn.
+Where the organisation chooses, name the role, recommend one option with its reason and list the
+others; a design is an outcome, and every flow that happens in any design stays drawn.
 
 - Every pinned control needs at least one listed setting whose `mitigations` names it; where no
   product setting provides the control, the row is `setVia: [code]` and says what to build.

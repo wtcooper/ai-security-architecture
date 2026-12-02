@@ -58,7 +58,7 @@ export function checkPacks(where: string, packs: TechPack[] | undefined, fail: (
     }
     if (!p.sources?.length) fail(`${at}: needs the pages it rests on`);
     for (const u of p.sources ?? []) if (!HTTPS.test(u)) fail(`${at}: a source must be an https address`);
-    // The recommended pack (docs/NEUTRALITY.md, 2026-12-02): one platform pack at most, with its reason.
+    // The recommended pack (the owner's decision of 2026-12-02): one platform pack at most, with its reason.
     const rec: unknown = (p as { recommended?: unknown }).recommended;
     if (rec !== undefined && rec !== true) fail(`${at}: recommended is true or left out`);
     if (rec === true && p.scope !== "platform") fail(`${at}: only a platform pack is recommended; an add-on replaces some boxes of one`);
@@ -112,7 +112,7 @@ function checkOptions(at: string, b: CloudBinding, packIds: Set<string>, control
 }
 
 /**
- * A box's recommended option (docs/NEUTRALITY.md, 2026-12-02): one of its own options by exact
+ * A box's recommended option (the owner's decision of 2026-12-02): one of its own options by exact
  * name, with the security reason in at most 140 characters; on a platform with a recommended pack,
  * that pack's product wherever the pack fills the box. A control-plane box (governance) is played by
  * several products at once, so it names none: the recommended pack's products fill it.

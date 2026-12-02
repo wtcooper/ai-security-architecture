@@ -119,8 +119,8 @@ A pattern is not complete with its drawing alone. In the same change:
    that starts elsewhere) as `shape:` changes the drawing applies; a default that leaves a gap as
    a settings row whose default states it; a limit, edition or preview as a `watch` note on that
    product; a design choice as `options` on the box (and `packs` where products are documented
-   to work together). Follow `docs/NEUTRALITY.md`: name roles and offer options where the
-   organisation chooses, state controls as outcomes, keep every flow that happens in any design.
+   to work together). Name the role, recommend one option per box with its reason and list the
+   others; state controls as outcomes; keep every flow that happens in any design.
    Then `alsoNeeded` (identity, network,
    keys, secrets, registry, logging and ingress services that are not boxes) and `quickstart`
    (the vendor's own starting point). Do not write commands that create or change anything; a
