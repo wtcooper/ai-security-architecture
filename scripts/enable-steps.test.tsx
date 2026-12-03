@@ -384,6 +384,44 @@ test("data/implement: every entry is a row of its product, and the README's rule
   assert.match(said, /url is the https/);
   assert.match(said, /twelve-digit account id/);
   assert.match(said, /has no setting notARow/);
+
+  // A well-known GUID's last group (a built-in role id) is not an account id; one inside an ARN is.
+  await writeFile(
+    join(root, "data", "implement", "cloudAws.yaml"),
+    [
+      "product: cloudAws",
+      "settings:",
+      `  ${aws1}:`,
+      '    verified: "2026-12-03"',
+      "    code:",
+      "      - lang: cli",
+      "        label: Role",
+      "        url: https://example.com/reference",
+      "        text: |",
+      '          --role-definition-id "00000000-0000-0000-0000-000000000002"',
+    ].join("\n"),
+  );
+  const guid: string[] = [];
+  await loadImplementations(root, { rows: (id) => rows.get(id) as never, fail: (m) => guid.push(m) });
+  assert.deepEqual(guid, [], "a GUID passes");
+  await writeFile(
+    join(root, "data", "implement", "cloudAws.yaml"),
+    [
+      "product: cloudAws",
+      "settings:",
+      `  ${aws1}:`,
+      '    verified: "2026-12-03"',
+      "    code:",
+      "      - lang: json",
+      "        label: Policy",
+      "        url: https://example.com/reference",
+      "        text: |",
+      '          { "Principal": { "AWS": "arn:aws:iam::123456789012:role/x" } }',
+    ].join("\n"),
+  );
+  const arn: string[] = [];
+  await loadImplementations(root, { rows: (id) => rows.get(id) as never, fail: (m) => arn.push(m) });
+  assert.match(arn.join("\n"), /twelve-digit account id/, "an account id in an ARN fails");
 });
 
 // --- Nothing else -------------------------------------------------------------------------------------

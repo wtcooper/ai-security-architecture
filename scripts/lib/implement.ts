@@ -16,11 +16,15 @@ const NOTE_MAX = 280;
 const LABEL_MAX = 60;
 /** Words that make a step advice rather than a click (README rule 3). */
 const ADVICE = /\b(consider|as appropriate|if needed|where possible)\b/i;
-/** What must never be in a published block (README rule 4): an AWS key id, an API key, a twelve-digit account id, a private key. */
+/**
+ * What must never be in a published block (README rule 4): an AWS key id, an API key, a twelve-digit
+ * account id, a private key. Twelve digits that end a GUID (a built-in role or policy id such as
+ * 00000000-0000-0000-0000-000000000002) are a published identifier, not an account.
+ */
 const SECRETS: [RegExp, string][] = [
   [/\bAKIA[0-9A-Z]{16}\b/, "an AWS access key id"],
   [/\bsk-(ant-)?[A-Za-z0-9_-]{20,}/, "an API key"],
-  [/(?<![\d<])\d{12}(?![\d>])/, "a twelve-digit account id"],
+  [/(?<![\d<])(?<![0-9a-fA-F]{4}-)\d{12}(?![\d>])/, "a twelve-digit account id"],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "a private key"],
 ];
 const ENTRY_KEYS = new Set(["verified", "steps", "code", "note"]);
