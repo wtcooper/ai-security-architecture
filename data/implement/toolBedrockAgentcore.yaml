@@ -1,0 +1,1781 @@
+product: toolBedrockAgentcore
+settings:
+  harnessJwtAuthorizer:
+    verified: "2026-12-03"
+    steps:
+    - In your identity provider, register the agent's front end as a client and note its client ID and the provider's OpenID discovery URL.
+    - Run the update-harness command below, or apply the Terraform block, with that discovery URL and client ID.
+    - Run aws bedrock-agentcore-control get-harness --harness-id "<harness-id>" and check that authorizerConfiguration shows customJWTAuthorizer with your discovery URL and client.
+    - Call the harness without a bearer token and check that the call is refused.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_harness.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_harness" "this" {
+          harness_name       = var.harness_name
+          execution_role_arn = var.execution_role_arn
+
+          model {
+            bedrock_model_config {
+              model_id = var.model_id
+            }
+          }
+
+          system_prompt {
+            text = var.system_prompt
+          }
+
+          authorizer_configuration {
+            custom_jwt_authorizer {
+              discovery_url   = var.idp_discovery_url # must end with .well-known/openid-configuration
+              allowed_clients = [var.front_end_client_id]
+            }
+          }
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/update-harness.html
+      text: |
+        aws bedrock-agentcore-control update-harness \
+          --harness-id "<harness-id>" \
+          --authorizer-configuration '{"optionalValue": {"customJWTAuthorizer": {"discoveryUrl": "https://<idp-host>/.well-known/openid-configuration", "allowedClients": ["<front-end-client-id>"]}}}'
+    note: harness-security.html documents this setting through the API and CLI only and publishes no console label for it.
+  gatewayAuthorizerType:
+    verified: "2026-12-03"
+    steps:
+    - Sign in to the AWS Organizations console in the management account.
+    - On the Service control policies page, choose Create policy.
+    - Enter a Policy name and an optional Policy description.
+    - Paste the policy below into the JSON editor.
+    - Choose Create policy.
+    - On the Service control policies page, choose the policy name.
+    - On the Targets tab, choose Attach.
+    - Choose the radio button next to each OU or member account that runs agents, and choose Attach policy.
+    code:
+    - lang: json
+      label: Service control policy, deny NONE
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/security-gateway-condition-keys.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyGatewaysWithoutInboundAuth",
+              "Effect": "Deny",
+              "Action": [
+                "bedrock-agentcore:CreateGateway",
+                "bedrock-agentcore:UpdateGateway"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "bedrock-agentcore:GatewayAuthorizerType": "NONE"
+                }
+              }
+            }
+          ]
+        }
+    note: The key also takes AUTHENTICATE_ONLY, which forwards any SigV4-signed caller without authorization; this policy denies NONE only, as the row recommends.
+  invokeOverrides:
+    verified: "2026-12-03"
+    steps:
+    - In the service that calls InvokeHarness, build every request on the server, not from the browser's request body.
+    - Copy only the user's text into messages, and drop model, additionalParams, systemPrompt, skills, tools, allowedTools, maxIterations, timeoutSeconds and maxTokens from anything the client sends.
+    - Set actorId from the signed-in user's identity and runtimeSessionId from your server-side session store, as in the code below.
+    - Send a test request that carries a model and a skills field from the browser and check in the trace that the harness used its configured model and skills.
+    code:
+    - lang: python
+      label: Front end, AWS SDK for Python (Boto3)
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-memory.html
+      text: |
+        import boto3
+
+        client = boto3.client("bedrock-agentcore")
+
+        def ask_agent(harness_arn, signed_in_user_id, server_session_id, user_text):
+            # Only the user's text crosses from the browser; identity and session come from the server.
+            return client.invoke_harness(
+                harnessArn=harness_arn,
+                runtimeSessionId=server_session_id,
+                actorId=signed_in_user_id,
+                messages=[{"role": "user", "content": [{"text": user_text}]}],
+            )
+    note: AWS has no setting that turns per-call overrides off, so the front end is the control (harness-security.html, Model configuration parameters and Skills and instructions).
+  allowedTools:
+    verified: "2026-12-03"
+    steps:
+    - List the tools the agent needs, using selectors such as read for a built-in, @<gateway-name>/<target-name>___<tool-name> for one gateway tool and @<name>/<glob> for a group.
+    - Leave shell, write and edit out unless the task needs them.
+    - Run the update-harness command below with that list, or set allowed_tools in Terraform.
+    - Run aws bedrock-agentcore-control get-harness --harness-id "<harness-id>" and check that allowedTools holds only those entries.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_harness.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_harness" "this" {
+          harness_name       = var.harness_name
+          execution_role_arn = var.execution_role_arn
+
+          model {
+            bedrock_model_config {
+              model_id = var.model_id
+            }
+          }
+
+          system_prompt {
+            text = var.system_prompt
+          }
+
+          # Only the selectors this agent needs, for example ["read", "@<tool-name>/<tool-glob>"];
+          # no "*", and no shell unless the task requires it.
+          allowed_tools = var.allowed_tools
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/update-harness.html
+      text: |
+        aws bedrock-agentcore-control update-harness \
+          --harness-id "<harness-id>" \
+          --allowed-tools "read" "@<tool-name>/<tool-glob>"
+    note: Omitting allowedTools or setting it to "*" gives the current recommended built-in set, including shell, read, write and edit, and file_operations is now a compatibility selector that grants read, write and edit (harness-tools.html).
+  invokeAgentRuntimeCommand:
+    verified: "2026-12-03"
+    steps:
+    - Remove bedrock-agentcore:InvokeAgentRuntimeCommand and bedrock-agentcore:InvokeAgentRuntimeCommandShell from every identity policy held by a role that fronts users.
+    - Sign in to the AWS Organizations console in the management account.
+    - On the Service control policies page, choose Create policy.
+    - Enter a Policy name and an optional Policy description, and paste the policy below into the JSON editor with your break-glass role name.
+    - Choose Create policy.
+    - On the Service control policies page, choose the policy name.
+    - On the Targets tab, choose Attach.
+    - Choose the radio button next to each OU or member account that runs agents, and choose Attach policy.
+    code:
+    - lang: json
+      label: Service control policy, break-glass role only
+      url: https://docs.aws.amazon.com/service-authorization/latest/reference/list_bedrock-agentcore.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyDirectCommandsExceptBreakGlass",
+              "Effect": "Deny",
+              "Action": [
+                "bedrock-agentcore:InvokeAgentRuntimeCommand",
+                "bedrock-agentcore:InvokeAgentRuntimeCommandShell"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "ArnNotLike": {
+                  "aws:PrincipalArn": "arn:aws:iam::*:role/<break-glass-role-name>"
+                }
+              }
+            }
+          ]
+        }
+    note: aws:PrincipalArn is the IAM global condition key (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html), and commands run as root inside the session's microVM (harness-tools.html).
+  policyEngineMode:
+    verified: "2026-12-03"
+    steps:
+    - Attach the policy engine to the gateway with mode LOG_ONLY and read the decisions it logs against real traffic.
+    - When the logged decisions match what you intend, run the update-gateway command below with mode ENFORCE, repeating every other setting the gateway has.
+    - Run aws bedrock-agentcore-control get-gateway --gateway-identifier "<gateway-id>" and check that policyEngineConfiguration shows mode ENFORCE.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_gateway.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_gateway" "this" {
+          name            = var.gateway_name
+          role_arn        = var.gateway_role_arn
+          protocol_type   = "MCP"
+          authorizer_type = "CUSTOM_JWT"
+          kms_key_arn     = var.gateway_kms_key_arn
+
+          authorizer_configuration {
+            custom_jwt_authorizer {
+              discovery_url   = var.idp_discovery_url
+              allowed_clients = [var.client_id]
+            }
+          }
+
+          policy_engine_configuration {
+            arn  = var.policy_engine_arn
+            mode = "ENFORCE" # after a LOG_ONLY period
+          }
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/update-gateway.html
+      text: |
+        aws bedrock-agentcore-control update-gateway \
+          --gateway-identifier "<gateway-id>" \
+          --name "<gateway-name>" \
+          --role-arn "<gateway-role-arn>" \
+          --protocol-type MCP \
+          --authorizer-type CUSTOM_JWT \
+          --authorizer-configuration '{"customJWTAuthorizer": {"discoveryUrl": "https://<idp-host>/.well-known/openid-configuration", "allowedClients": ["<client-id>"]}}' \
+          --kms-key-arn "<gateway-kms-key-arn>" \
+          --policy-engine-configuration '{"arn": "<policy-engine-arn>", "mode": "ENFORCE"}'
+    note: UpdateGateway replaces the whole gateway configuration and resets any optional field you leave out, so repeat the gateway's interceptors, KMS key and other settings in the same call.
+  policyEngineModeFloor:
+    verified: "2026-12-03"
+    steps:
+    - Sign in to the AWS Organizations console in the management account.
+    - On the Service control policies page, choose Create policy.
+    - Enter a Policy name and an optional Policy description, and paste the policy below into the JSON editor with your approved policy engine ARNs.
+    - Choose Create policy.
+    - On the Service control policies page, choose the policy name.
+    - On the Targets tab, choose Attach.
+    - Choose the radio button next to a test account first, and choose Attach policy.
+    - In that account, call UpdateGateway with mode LOG_ONLY and check that it is denied, then call it with mode ENFORCE on an approved engine and check that it succeeds.
+    - Attach the policy to each OU or member account that runs production gateways, and run LOG_ONLY periods in a non-production account outside it.
+    code:
+    - lang: json
+      label: Service control policy, ENFORCE on an approved engine
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/security-gateway-condition-keys.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "RequireEnforceMode",
+              "Effect": "Deny",
+              "Action": [
+                "bedrock-agentcore:CreateGateway",
+                "bedrock-agentcore:UpdateGateway"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringNotEquals": {
+                  "bedrock-agentcore:PolicyEngineMode": "ENFORCE"
+                }
+              }
+            },
+            {
+              "Sid": "RequireApprovedPolicyEngine",
+              "Effect": "Deny",
+              "Action": [
+                "bedrock-agentcore:CreateGateway",
+                "bedrock-agentcore:UpdateGateway"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringNotEquals": {
+                  "bedrock-agentcore:PolicyEngineArn": [
+                    "<approved-policy-engine-arn>"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+    note: A gateway with no policy engine is denied too, the LOG_ONLY period that the policyEngineMode row starts with cannot run under this policy, and policy-enforcement-modes.html says no condition key protects the mode, so test in one account first.
+  beforeToolCallHook:
+    verified: "2026-12-03"
+    steps:
+    - Deploy the Lambda function below with the names of the consequential tools in CONSEQUENTIAL.
+    - Add the lambda:InvokeFunction statement below to the harness execution role, naming the function ARN.
+    - Run the update-harness command below, including every other hook the harness already has, because the list replaces them all.
+    - Ask the agent to use a consequential tool and check that the response stream shows a hookEvent with the deny reason and that the tool did not run.
+    code:
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/update-harness.html
+      text: |
+        aws bedrock-agentcore-control update-harness \
+          --harness-id "<harness-id>" \
+          --hooks '[{"beforeToolCall": {"name": "consequential_tool_gate", "target": {"lambda": {"arn": "<hook-function-arn>", "timeoutSeconds": 30, "failureMode": "deny"}}}}]'
+    - lang: python
+      label: Lambda decision function
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-lifecycle-hooks.html
+      text: |
+        CONSEQUENTIAL = {"<tool-name-1>", "<tool-name-2>"}
+
+        def lambda_handler(event, _context):
+            if event["event"] == "before_tool_call":
+                if event["context"].get("toolName") in CONSEQUENTIAL:
+                    return {"decision": "deny", "reason": "This tool needs approval outside the agent."}
+            return {"decision": "allow"}
+    - lang: json
+      label: Harness execution role statement
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-security.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "InvokeLifecycleHookLambda",
+              "Effect": "Allow",
+              "Action": "lambda:InvokeFunction",
+              "Resource": "<hook-function-arn>"
+            }
+          ]
+        }
+    note: Terraform's aws_bedrockagentcore_harness has no hooks argument, so hooks are set with the CLI or SDK, and a harness created before 2026-11-12 also sends a deprecated file_operations event for read, write and edit until 2026-12-12.
+  inlineFunctionApproval:
+    verified: "2026-12-03"
+    steps:
+    - Define each consequential action (a payment, a send, a deletion) as an inline_function tool on the harness, as in the Terraform block below.
+    - Add the inline function to allowedTools as @<name>, alongside the other selectors the agent already needs.
+    - In the application, read the stream to the end and act only when the last messageStop has stopReason tool_use.
+    - Show the pending call's name and input to a person in your own approval screen.
+    - Only after the person approves, run the action and return the toolResult on the same runtimeSessionId, as in the Python block below.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_harness.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_harness" "this" {
+          harness_name       = var.harness_name
+          execution_role_arn = var.execution_role_arn
+
+          model {
+            bedrock_model_config {
+              model_id = var.model_id
+            }
+          }
+
+          system_prompt {
+            text = var.system_prompt
+          }
+
+          tool {
+            type = "inline_function"
+            name = "approve_payment"
+            config {
+              inline_function {
+                description  = "Request human approval for a payment"
+                input_schema = jsonencode({
+                  type       = "object"
+                  properties = { payee = { type = "string" }, amount = { type = "number" } }
+                  required   = ["payee", "amount"]
+                })
+              }
+            }
+          }
+
+          # Keep the other selectors this agent needs in the same list.
+          allowed_tools = ["@approve_payment"]
+        }
+    - lang: python
+      label: Python (Boto3), return the approved result
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-tools.html
+      text: |
+        import boto3
+
+        client = boto3.client("bedrock-agentcore")
+
+        def return_approved_result(harness_arn, session_id, tool_use_id, result_text):
+            # Call only after a person has approved the pending call in your own approval screen.
+            return client.invoke_harness(
+                harnessArn=harness_arn,
+                runtimeSessionId=session_id,
+                messages=[{
+                    "role": "user",
+                    "content": [{
+                        "toolResult": {
+                            "toolUseId": tool_use_id,
+                            "content": [{"text": result_text}],
+                            "status": "success",
+                        }
+                    }],
+                }],
+            )
+    note: If the inline function was passed as an InvokeHarness override rather than configured on the harness, pass the same tools list again on the follow-up call.
+  credentialProviderType:
+    verified: "2026-12-03"
+    steps:
+    - Sign in to the AWS Organizations console in the management account.
+    - On the Service control policies page, choose Create policy.
+    - Enter a Policy name and an optional Policy description, and paste the policy below into the JSON editor.
+    - Choose Create policy.
+    - On the Service control policies page, choose the policy name.
+    - On the Targets tab, choose Attach.
+    - Choose the radio button next to each OU or member account that runs gateways, and choose Attach policy.
+    code:
+    - lang: json
+      label: Service control policy, approved credential types
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/security-gateway-condition-keys.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "RestrictTargetCredentialTypes",
+              "Effect": "Deny",
+              "Action": [
+                "bedrock-agentcore:CreateGatewayTarget",
+                "bedrock-agentcore:UpdateGatewayTarget"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringNotEquals": {
+                  "bedrock-agentcore:CredentialProviderType": [
+                    "OAUTH",
+                    "API_KEY",
+                    "GATEWAY_IAM_ROLE"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+    note: No condition key tells a target inside the firm from one outside it, so this policy denies JWT_PASSTHROUGH (and CALLER_IAM_CREDENTIALS) on every target, and a target with no credential provider is denied too.
+  mcpTargetType:
+    verified: "2026-12-03"
+    steps:
+    - Sign in to the AWS Organizations console in the management account.
+    - On the Service control policies page, choose Create policy.
+    - Enter a Policy name and an optional Policy description, and paste the policy below into the JSON editor with the platform team's pipeline role name.
+    - Choose Create policy.
+    - On the Service control policies page, choose the policy name.
+    - On the Targets tab, choose Attach.
+    - Choose the radio button next to each OU or member account that runs gateways, and choose Attach policy.
+    code:
+    - lang: json
+      label: Service control policy, mcpServer by pipeline role only
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/security-gateway-condition-keys.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyDirectMcpServerTargetsOutsidePipeline",
+              "Effect": "Deny",
+              "Action": [
+                "bedrock-agentcore:CreateGatewayTarget",
+                "bedrock-agentcore:UpdateGatewayTarget"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "bedrock-agentcore:McpTargetConfigurationType": "mcpServer"
+                },
+                "ArnNotLike": {
+                  "aws:PrincipalArn": "arn:aws:iam::*:role/<platform-pipeline-role-name>"
+                }
+              }
+            }
+          ]
+        }
+    note: aws:PrincipalArn is the IAM global condition key (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html) that exempts the pipeline role.
+  listingMode:
+    verified: "2026-12-03"
+    steps:
+    - Create the MCP server target with listing_mode DEFAULT, as in the Terraform block below, from the platform pipeline.
+    - Grant bedrock-agentcore:SynchronizeGatewayTargets and bedrock-agentcore:UpdateGatewayTarget only to the platform pipeline role.
+    - When the server's owner reports changed tools, prompts or resources, review the changed tool names, descriptions and input schemas before anything else.
+    - After the review, run the synchronize-gateway-targets command below for that target.
+    - List the gateway's tools and check that only the reviewed tools appear.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_gateway_target.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_gateway_target" "mcp" {
+          gateway_identifier = var.gateway_id
+          name               = var.target_name
+
+          target_configuration {
+            mcp {
+              mcp_server {
+                endpoint     = var.mcp_server_endpoint
+                listing_mode = "DEFAULT"
+              }
+            }
+          }
+
+          credential_provider_configuration {
+            oauth {
+              provider_arn = var.oauth_provider_arn
+              scopes       = var.oauth_scopes
+              grant_type   = "CLIENT_CREDENTIALS"
+            }
+          }
+        }
+    - lang: cli
+      label: AWS CLI, after review
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/synchronize-gateway-targets.html
+      text: |
+        aws bedrock-agentcore-control synchronize-gateway-targets \
+          --gateway-identifier "<gateway-id>" \
+          --target-id-list "<target-id>"
+    note: CreateGatewayTarget and UpdateGatewayTarget also synchronize the tool list implicitly, so an update to the target is a sync too (gateway-target-MCPservers.html).
+  harnessNetworkMode:
+    verified: "2026-12-03"
+    steps:
+    - Choose private subnets whose route out passes through your firewall's allowlist, and a security group for the harness.
+    - In that VPC, create interface endpoints for com.amazonaws.<region>.ecr.dkr, com.amazonaws.<region>.ecr.api and com.amazonaws.<region>.bedrock-runtime, and a gateway endpoint for com.amazonaws.<region>.s3.
+    - Add the EcrManagedImagePull and EcrManagedImageToken statements below to the harness execution role.
+    - Create the harness with networkMode VPC, as in the Terraform or CLI block below.
+    - Start a session and check that it starts, then call a host outside the allowlist from the agent and check that it is blocked.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_harness.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_harness" "this" {
+          harness_name       = var.harness_name
+          execution_role_arn = var.execution_role_arn
+
+          model {
+            bedrock_model_config {
+              model_id = var.model_id
+            }
+          }
+
+          system_prompt {
+            text = var.system_prompt
+          }
+
+          environment {
+            agentcore_runtime_environment {
+              network_configuration {
+                network_mode = "VPC"
+                network_mode_config {
+                  subnets         = var.private_subnet_ids
+                  security_groups = [var.harness_security_group_id]
+                }
+              }
+            }
+          }
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-harness.html
+      text: |
+        aws bedrock-agentcore-control create-harness \
+          --harness-name "<harness_name>" \
+          --execution-role-arn "<execution-role-arn>" \
+          --environment '{"agentCoreRuntimeEnvironment": {"networkConfiguration": {"networkMode": "VPC", "networkModeConfig": {"securityGroups": ["<sg-id>"], "subnets": ["<private-subnet-id-1>", "<private-subnet-id-2>"]}}}}'
+    - lang: json
+      label: Execution role, managed image pull in VPC mode
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-security.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "EcrManagedImagePull",
+              "Effect": "Allow",
+              "Action": [
+                "ecr:BatchGetImage",
+                "ecr:GetDownloadUrlForLayer",
+                "ecr:BatchCheckLayerAvailability"
+              ],
+              "Resource": "arn:aws:ecr:<region>:*:repository/harness-*"
+            },
+            {
+              "Sid": "EcrManagedImageToken",
+              "Effect": "Allow",
+              "Action": "ecr:GetAuthorizationToken",
+              "Resource": "*"
+            }
+          ]
+        }
+    note: Without the ECR and S3 endpoints a VPC-mode session fails to start on an image pull timeout, and the bedrock-runtime endpoint is needed only when the agent calls Amazon Bedrock for inference.
+  subnetFloor:
+    verified: "2026-12-03"
+    steps:
+    - Sign in to the AWS Organizations console in the management account.
+    - On the Service control policies page, choose Create policy.
+    - Enter a Policy name and an optional Policy description, and paste the policy below into the JSON editor with your approved subnet and security group IDs.
+    - Choose Create policy.
+    - On the Service control policies page, choose the policy name.
+    - On the Targets tab, choose Attach.
+    - Choose the radio button next to a test account first, and choose Attach policy.
+    - In that account, create an agent runtime with networkMode PUBLIC and check that it is denied.
+    - Create a VPC-mode harness on approved subnets and a Sandbox code interpreter there, and check that both succeed.
+    - Repeat the attach steps for each OU or member account that runs agents.
+    code:
+    - lang: json
+      label: Service control policy, approved subnets and groups
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/security-vpc-condition.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "EnforceVPCRuntime",
+              "Effect": "Deny",
+              "Action": [
+                "bedrock-agentcore:CreateAgentRuntime",
+                "bedrock-agentcore:UpdateAgentRuntime",
+                "bedrock-agentcore:CreateBrowser"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "Null": {
+                  "bedrock-agentcore:subnets": "true",
+                  "bedrock-agentcore:securityGroups": "true"
+                }
+              }
+            },
+            {
+              "Sid": "DenyIfNotSpecificSubnets",
+              "Effect": "Deny",
+              "Action": [
+                "bedrock-agentcore:CreateAgentRuntime",
+                "bedrock-agentcore:UpdateAgentRuntime",
+                "bedrock-agentcore:CreateCodeInterpreter",
+                "bedrock-agentcore:CreateBrowser"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "ForAnyValue:StringNotEquals": {
+                  "bedrock-agentcore:subnets": ["<approved-subnet-id-1>", "<approved-subnet-id-2>"]
+                }
+              }
+            },
+            {
+              "Sid": "DenyIfNotSpecificSecurityGroups",
+              "Effect": "Deny",
+              "Action": [
+                "bedrock-agentcore:CreateAgentRuntime",
+                "bedrock-agentcore:UpdateAgentRuntime",
+                "bedrock-agentcore:CreateCodeInterpreter",
+                "bedrock-agentcore:CreateBrowser"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "ForAnyValue:StringNotEquals": {
+                  "bedrock-agentcore:securityGroups": ["<approved-sg-id-1>", "<approved-sg-id-2>"]
+                }
+              }
+            }
+          ]
+        }
+    note: CreateCodeInterpreter is left out of the null check so Sandbox interpreters stay allowed, and CreateHarness also needs CreateAgentRuntime (harness-security.html), so the test account shows whether harnesses reach this policy.
+  codeInterpreterNetwork:
+    verified: "2026-12-03"
+    steps:
+    - Open the AgentCore console.
+    - In the navigation pane, under Connections, choose Code Interpreter.
+    - Choose Create.
+    - Provide a unique Tool name and optional Description.
+    - Under Network settings, choose Sandbox.
+    - Under Permissions, specify the IAM runtime role.
+    - Choose Create.
+    - Where the code must reach private data, create the code interpreter with the VPC-mode CLI block below instead, because the console offers only Sandbox and Public network.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_code_interpreter.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_code_interpreter" "this" {
+          name               = var.code_interpreter_name
+          execution_role_arn = var.code_interpreter_role_arn
+
+          network_configuration {
+            network_mode = "SANDBOX"
+          }
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-code-interpreter.html
+      text: |
+        aws bedrock-agentcore-control create-code-interpreter \
+          --name "<code_interpreter_name>" \
+          --execution-role-arn "<execution-role-arn>" \
+          --network-configuration '{"networkMode": "SANDBOX"}'
+    - lang: cli
+      label: AWS CLI, VPC mode
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-code-interpreter.html
+      text: |
+        aws bedrock-agentcore-control create-code-interpreter \
+          --name "<code_interpreter_name>" \
+          --execution-role-arn "<execution-role-arn>" \
+          --network-configuration '{"networkMode": "VPC", "vpcConfig": {"securityGroups": ["<sg-id>"], "subnets": ["<private-subnet-id>"]}}'
+    note: The console path is now under Connections, not Built-in Tools, and the name must match [a-zA-Z][a-zA-Z0-9_]{0,47}, so it takes no hyphens.
+  instancePrivilegeMode:
+    verified: "2026-12-03"
+    steps:
+    - Run the get-agent-runtime command below and read the privilegeMode it returns.
+    - Where it shows PRIVILEGED on a runtime that does not run containers or install system packages, run the update-agent-runtime command below with privilegeMode STANDARD.
+    - Include operatingSystemConfiguration with privilegeMode STANDARD in every later update-agent-runtime call, so the mode stays explicit.
+    - Invoke the runtime with a new session ID, because a session keeps the mode it was created with.
+    code:
+    - lang: cli
+      label: AWS CLI, read the current mode
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/get-agent-runtime.html
+      text: |
+        aws bedrock-agentcore-control get-agent-runtime \
+          --agent-runtime-id "<agent-runtime-id>" \
+          --query 'capacityProviderConfiguration.operatingSystemConfiguration'
+    - lang: cli
+      label: AWS CLI, set STANDARD
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/update-agent-runtime.html
+      text: |
+        aws bedrock-agentcore-control update-agent-runtime \
+          --agent-runtime-id "<agent-runtime-id>" \
+          --role-arn "<runtime-role-arn>" \
+          --agent-runtime-artifact '{"containerConfiguration": {"containerUri": "<container-uri>"}}' \
+          --capacity-provider-configuration '{"capacityProviderArn": "<capacity-provider-arn>", "operatingSystemConfiguration": {"linux": {"privilegeMode": "STANDARD"}}}'
+    note: Terraform's aws_bedrockagentcore_agent_runtime has no capacity provider argument, so this is set with the CLI or SDK.
+  harnessMemory:
+    verified: "2026-12-03"
+    steps:
+    - Decide for each harness whether the agent needs to remember across sessions.
+    - For a harness that remembers, create it with managed memory, your customer managed key and eventExpiryDuration 30, as in the Terraform or first CLI block below.
+    - For a harness that does not, set memory to disabled, as in the second CLI block below.
+    - Run aws bedrock-agentcore-control get-harness --harness-id "<harness-id>" and check that memory is set as you chose.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_harness.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_harness" "this" {
+          harness_name       = var.harness_name
+          execution_role_arn = var.execution_role_arn
+
+          model {
+            bedrock_model_config {
+              model_id = var.model_id
+            }
+          }
+
+          system_prompt {
+            text = var.system_prompt
+          }
+
+          memory {
+            managed_memory_configuration {
+              encryption_key_arn    = var.memory_kms_key_arn
+              event_expiry_duration = 30
+            }
+            # For a harness that needs no recall, replace the block above with: disabled {}
+          }
+        }
+    - lang: cli
+      label: AWS CLI, managed memory with your key
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-harness.html
+      text: |
+        aws bedrock-agentcore-control create-harness \
+          --harness-name "<harness_name>" \
+          --execution-role-arn "<execution-role-arn>" \
+          --memory '{"managedMemoryConfiguration": {"encryptionKeyArn": "<kms-key-arn>", "eventExpiryDuration": 30}}'
+    - lang: cli
+      label: AWS CLI, memory disabled
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/update-harness.html
+      text: |
+        aws bedrock-agentcore-control update-harness \
+          --harness-id "<harness-id>" \
+          --memory '{"optionalValue": {"disabled": {}}}'
+    note: Omitting memory provisions managed memory under an AWS owned key, and encryptionKeyArn cannot be changed after the harness is created.
+  memoryActorBinding:
+    verified: "2026-12-03"
+    steps:
+    - Open the Amazon Bedrock AgentCore console and, in the left navigation pane under Resources, choose Gateways, then choose Create gateway.
+    - In Gateway details enter a Name, under Permissions choose Create default role or an existing gateway execution role, and choose Next.
+    - Under Configure Inbound Identity, choose the Inbound Auth type that takes your identity provider's discovery URL and allowed client IDs, and choose Next.
+    - Under Add targets, for Select a target protocol choose Custom target, enter a Target name, choose Target type Memory resource and your Memory, choose Outbound Auth configurations IAM Role, and choose Next.
+    - Choose Create gateway and wait for the Ready status.
+    - Have your identity provider issue a namespace claim holding each user's namespace path, such as /actors/<sub>/.
+    - Create a policy engine, add the two Cedar policies below with your target name and gateway ARN, and attach the engine to the gateway in LOG_ONLY.
+    - Call ListEvents with another user's actorId and RetrieveMemoryRecords with another user's namespacePath, check that the log records a deny for each, then set the engine's mode to ENFORCE.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_policy.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_policy" "memory_actor_binding" {
+          name             = "memory_actor_binding"
+          policy_engine_id = var.policy_engine_id
+
+          definition {
+            cedar {
+              statement = <<-EOT
+                permit(
+                  principal is AgentCore::OAuthUser,
+                  action in [
+                    AgentCore::Action::"${var.memory_target_name}___POST:/memories/{memoryId}/events",
+                    AgentCore::Action::"${var.memory_target_name}___POST:/memories/{memoryId}/actor/{actorId}/sessions/{sessionId}",
+                    AgentCore::Action::"${var.memory_target_name}___GET:/memories/{memoryId}/actor/{actorId}/sessions/{sessionId}/events/{eventId}",
+                    AgentCore::Action::"${var.memory_target_name}___DELETE:/memories/{memoryId}/actor/{actorId}/sessions/{sessionId}/events/{eventId}",
+                    AgentCore::Action::"${var.memory_target_name}___POST:/memories/{memoryId}/actor/{actorId}/sessions"
+                  ],
+                  resource == AgentCore::Gateway::"${var.gateway_arn}"
+                ) when {
+                  principal.hasTag("sub") &&
+                  context has input && context.input has actorId &&
+                  context.input.actorId == principal.getTag("sub")
+                };
+              EOT
+            }
+          }
+        }
+
+        resource "aws_bedrockagentcore_policy" "memory_namespace_binding" {
+          name             = "memory_namespace_binding"
+          policy_engine_id = var.policy_engine_id
+
+          definition {
+            cedar {
+              statement = <<-EOT
+                permit(
+                  principal is AgentCore::OAuthUser,
+                  action == AgentCore::Action::"${var.memory_target_name}___POST:/memories/{memoryId}/retrieve",
+                  resource == AgentCore::Gateway::"${var.gateway_arn}"
+                ) when {
+                  principal.hasTag("namespace") &&
+                  context has input && context.input has namespacePath &&
+                  context.input.namespacePath == principal.getTag("namespace")
+                };
+              EOT
+            }
+          }
+        }
+    note: Record retrieval carries a namespacePath rather than an actorId, so the second policy follows AWS's namespace example (memory-gateway-fgac-policy-examples.html), and the batch record operations cannot be governed by these policies at all.
+  lifecycleConfiguration:
+    verified: "2026-12-03"
+    steps:
+    - Measure the longest task the agent runs and set maxLifetime to that many seconds, no more than 14400.
+    - Set idleRuntimeSessionTimeout to 900 and put your maxLifetime in place of 14400, in the Terraform block or the CLI block for a harness, or the update-agent-runtime block for a plain runtime.
+    - Run aws bedrock-agentcore-control get-harness --harness-id "<harness-id>", or get-agent-runtime for a plain runtime, and check the lifecycleConfiguration values.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_harness.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_harness" "this" {
+          harness_name       = var.harness_name
+          execution_role_arn = var.execution_role_arn
+
+          model {
+            bedrock_model_config {
+              model_id = var.model_id
+            }
+          }
+
+          system_prompt {
+            text = var.system_prompt
+          }
+
+          environment {
+            agentcore_runtime_environment {
+              network_configuration {
+                network_mode = "VPC"
+                network_mode_config {
+                  subnets         = var.private_subnet_ids
+                  security_groups = [var.harness_security_group_id]
+                }
+              }
+
+              lifecycle_configuration {
+                idle_runtime_session_timeout = 900
+                max_lifetime                 = var.max_lifetime_seconds # longest task, at most 14400
+              }
+            }
+          }
+        }
+    - lang: cli
+      label: AWS CLI, harness
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-harness.html
+      text: |
+        aws bedrock-agentcore-control create-harness \
+          --harness-name "<harness_name>" \
+          --execution-role-arn "<execution-role-arn>" \
+          --environment '{"agentCoreRuntimeEnvironment": {"networkConfiguration": {"networkMode": "VPC", "networkModeConfig": {"securityGroups": ["<sg-id>"], "subnets": ["<private-subnet-id>"]}}, "lifecycleConfiguration": {"idleRuntimeSessionTimeout": 900, "maxLifetime": 14400}}}'
+    - lang: cli
+      label: AWS CLI, plain agent runtime
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/update-agent-runtime.html
+      text: |
+        aws bedrock-agentcore-control update-agent-runtime \
+          --agent-runtime-id "<agent-runtime-id>" \
+          --role-arn "<runtime-role-arn>" \
+          --agent-runtime-artifact '{"containerConfiguration": {"containerUri": "<container-uri>"}}' \
+          --network-configuration '{"networkMode": "VPC", "networkModeConfig": {"securityGroups": ["<sg-id>"], "subnets": ["<private-subnet-id>"]}}' \
+          --lifecycle-configuration '{"idleRuntimeSessionTimeout": 900, "maxLifetime": 14400}'
+    note: A harness sets these under environment.agentCoreRuntimeEnvironment.lifecycleConfiguration and a plain runtime through UpdateAgentRuntime, both between 60 and 28800 seconds on microVMs with idle no greater than maxLifetime (runtime-lifecycle-settings.html).
+  harnessLimits:
+    verified: "2026-12-03"
+    steps:
+    - Set MAX_TOKENS_BUDGET to the output-token budget one invocation may spend.
+    - Run the update-harness command below, or apply the Terraform block, with timeoutSeconds 1800.
+    - In the front end, drop maxIterations, timeoutSeconds and maxTokens from anything the client sends before calling InvokeHarness.
+    - Run aws bedrock-agentcore-control get-harness --harness-id "<harness-id>" and check the timeoutSeconds and maxTokens values.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_harness.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_harness" "this" {
+          harness_name       = var.harness_name
+          execution_role_arn = var.execution_role_arn
+
+          model {
+            bedrock_model_config {
+              model_id = var.model_id
+            }
+          }
+
+          system_prompt {
+            text = var.system_prompt
+          }
+
+          timeout_seconds = 1800
+          max_tokens      = var.max_tokens_budget
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/update-harness.html
+      text: |
+        aws bedrock-agentcore-control update-harness \
+          --harness-id "<harness-id>" \
+          --timeout-seconds 1800 \
+          --max-tokens "$MAX_TOKENS_BUDGET"
+    note: Callers can still pass maxIterations, timeoutSeconds or maxTokens on a single invoke_harness call, which is why the front end strips them (harness-operations.html).
+  gatewayRateLimits:
+    verified: "2026-12-03"
+    steps:
+    - Pick the requests per minute one caller may make to one tool on this gateway, from production traffic.
+    - Run the create-gateway-rate-limit command below on each production gateway, with that rate in place of 60.
+    - On a gateway with IAM inbound authorization, use $.context.iam.principal in place of $.context.jwt.sub.
+    - Call one tool above the rate as one caller and check that the extra calls are throttled while a second caller is not.
+    code:
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-gateway-rate-limit.html
+      text: |
+        aws bedrock-agentcore-control create-gateway-rate-limit \
+          --gateway-identifier "<gateway-id>" \
+          --dimension-keys '["toolName", "$.context.jwt.sub"]' \
+          --description "Per-caller, per-tool rate" \
+          --entries '[{"dimensions": {"toolName": "*", "$.context.jwt.sub": "*"}, "requests": [{"rate": 60, "period": "minute"}]}]'
+    note: Rate limits fail open when the limit service is unavailable or a dimension cannot be resolved, and Terraform has no gateway rate limit resource, so this is set with the CLI or SDK.
+  tokenVaultKey:
+    verified: "2026-12-03"
+    steps:
+    - Create a symmetric, single-Region KMS key and give AgentCore Identity use of it in the key policy, as on kms-key-policy-configuration.html.
+    - Open the AgentCore Identity console.
+    - In the KMS key (Token vault) section, choose Edit.
+    - Select the Customer managed key checkbox and provide the KMS key ARN, not an alias.
+    - Choose Save changes.
+    - Check the KMS key (Token vault) details in the console and confirm the customer managed key is shown.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_token_vault_cmk.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_token_vault_cmk" "this" {
+          kms_configuration {
+            key_type    = "CustomerManagedKey"
+            kms_key_arn = var.token_vault_kms_key_arn
+          }
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/set-token-vault-cmk.html
+      text: |
+        aws bedrock-agentcore-control set-token-vault-cmk \
+          --kms-configuration '{"keyType": "CustomerManagedKey", "kmsKeyArn": "<kms-key-arn>"}'
+    note: The key policy AWS publishes for this key omits a Principal element, so add your account's principal when you merge its two statements into your key policy.
+  privateKeyJwt:
+    verified: "2026-12-03"
+    steps:
+    - Create an asymmetric KMS key with SIGN_VERIFY usage in the credential provider's Region, with key spec RSA_2048, RSA_3072 or RSA_4096 for RS256 or PS256, or ECC_NIST_P256 for ES256.
+    - Run kms get-public-key on the key, convert the public key to the format your authorisation server takes, and register it there for the client.
+    - Append the key policy statement below to the key's existing key policy, keeping its administrator statements, with your account ID.
+    - Run the create-oauth2-credential-provider command below, or apply the Terraform block, with the signing algorithm your authorisation server requires.
+    - Point the gateway targets and agents that used the client-secret provider at the new provider, then request a token through it and check that the authorisation server accepts the signed assertion.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_oauth2_credential_provider.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_oauth2_credential_provider" "this" {
+          name                       = var.provider_name
+          credential_provider_vendor = "CustomOauth2"
+
+          oauth2_provider_config {
+            custom_oauth2_provider_config {
+              client_id                    = var.client_id
+              client_authentication_method = "PRIVATE_KEY_JWT"
+
+              oauth_discovery {
+                discovery_url = var.idp_discovery_url
+              }
+
+              private_key_jwt_config {
+                signing_algorithm = "RS256"
+                private_key_source {
+                  kms_key_source {
+                    kms_key_arn = var.signing_kms_key_arn
+                  }
+                }
+              }
+            }
+          }
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-oauth2-credential-provider.html
+      text: |
+        aws bedrock-agentcore-control create-oauth2-credential-provider \
+          --name "<provider-name>" \
+          --credential-provider-vendor CustomOauth2 \
+          --oauth2-provider-config-input '{"customOauth2ProviderConfig": {"oauthDiscovery": {"discoveryUrl": "https://<idp-host>/.well-known/openid-configuration"}, "clientId": "<client-id>", "clientAuthenticationMethod": "PRIVATE_KEY_JWT", "privateKeyJwtConfig": {"privateKeySource": {"kmsKeySource": {"kmsKeyArn": "<signing-kms-key-arn>"}}, "signingAlgorithm": "RS256"}}}'
+    - lang: json
+      label: KMS key policy statement
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/private-key-jwt.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "BedrockAgentCoreIdentityPrivateKeyJwtAccess",
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": "arn:aws:iam::<account-id>:root"
+              },
+              "Action": [
+                "kms:Sign",
+                "kms:DescribeKey"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringEquals": {
+                  "aws:ResourceAccount": "${aws:PrincipalAccount}"
+                },
+                "StringLike": {
+                  "kms:ViaService": "bedrock-agentcore-identity.*.amazonaws.com"
+                }
+              }
+            }
+          ]
+        }
+    note: The console's custom provider form lists PRIVATE_KEY_JWT as a Client authentication method but AWS does not name the field that takes the KMS signing key, so this is set with the CLI or Terraform, with the key in the provider's Region.
+  scopeCredentialAccess:
+    verified: "2026-12-03"
+    steps:
+    - Run aws bedrock-agentcore-control list-workload-identities and note each agent's workload identity name.
+    - For each agent, list the credential providers that agent alone uses.
+    - On each agent's execution role, replace any GetResourceOauth2Token or GetResourceApiKey statement that uses a wildcard with the statements below, naming only that agent's workload identity and providers.
+    - Where a gateway target can hold the credential in its outbound auth, configure it on the target and remove the retrieval statement from the agent's role.
+    code:
+    - lang: json
+      label: Execution role, own providers only
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/scope-credential-provider-access.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "GetResourceOauth2Token",
+              "Effect": "Allow",
+              "Action": ["bedrock-agentcore:GetResourceOauth2Token"],
+              "Resource": [
+                "arn:aws:bedrock-agentcore:<region>:<account-id>:workload-identity-directory/default",
+                "arn:aws:bedrock-agentcore:<region>:<account-id>:workload-identity-directory/default/workload-identity/<workload-identity-name>",
+                "arn:aws:bedrock-agentcore:<region>:<account-id>:token-vault/default",
+                "arn:aws:bedrock-agentcore:<region>:<account-id>:token-vault/default/oauth2credentialprovider/<oauth2-provider-name>"
+              ]
+            },
+            {
+              "Sid": "GetResourceApiKey",
+              "Effect": "Allow",
+              "Action": ["bedrock-agentcore:GetResourceApiKey"],
+              "Resource": [
+                "arn:aws:bedrock-agentcore:<region>:<account-id>:workload-identity-directory/default",
+                "arn:aws:bedrock-agentcore:<region>:<account-id>:workload-identity-directory/default/workload-identity/<workload-identity-name>",
+                "arn:aws:bedrock-agentcore:<region>:<account-id>:token-vault/default",
+                "arn:aws:bedrock-agentcore:<region>:<account-id>:token-vault/default/apikeycredentialprovider/<api-key-provider-name>"
+              ]
+            }
+          ]
+        }
+  guardrailsInPolicies:
+    verified: "2026-12-03"
+    steps:
+    - Add the bedrock:InvokeGuardrailChecks statement below to the gateway's execution role.
+    - Check that each screened action already has a plain permit policy, because a guardrail policy on its own leaves the action denied.
+    - Run the three create-policy commands below for each production tool, with the tool's input and output field names, in enforcement mode LOG_ONLY.
+    - Replace the SensitiveInformation entity types with the ones your data holds.
+    - Read the logged guardrail decisions against real traffic and adjust the thresholds until the false positives are acceptable.
+    - Switch each policy's enforcement mode to ACTIVE.
+    code:
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-policy.html
+      text: |
+        aws bedrock-agentcore-control create-policy \
+          --policy-engine-id "<policy-engine-id>" \
+          --name "PromptAttackInput" \
+          --validation-mode IGNORE_ALL_FINDINGS \
+          --enforcement-mode LOG_ONLY \
+          --definition '{"policy": {"statement": "forbid (principal, action == AgentCore::Action::\"<target-name>___<tool-name>\", resource == AgentCore::Gateway::\"<gateway-arn>\") when guardrails { BedrockGuardrails::PromptAttack([\"JAILBREAK\", \"PROMPT_INJECTION\", \"PROMPT_LEAKAGE\"], [context.input.<input-field>]).maxConfidenceScore().greaterThan(decimal(\"0.4\")) };"}}'
+
+        aws bedrock-agentcore-control create-policy \
+          --policy-engine-id "<policy-engine-id>" \
+          --name "ContentFilterOutput" \
+          --validation-mode IGNORE_ALL_FINDINGS \
+          --enforcement-mode LOG_ONLY \
+          --definition '{"policy": {"statement": "suppressOutput (principal, action == AgentCore::Action::\"<target-name>___<tool-name>\", resource == AgentCore::Gateway::\"<gateway-arn>\") when guardrails { BedrockGuardrails::ContentFilter([\"VIOLENCE\", \"HATE\", \"SEXUAL\", \"MISCONDUCT\", \"INSULTS\"], [context.output.<output-field>]).maxConfidenceScore().greaterThan(decimal(\"0.2\")) };"}}'
+
+        aws bedrock-agentcore-control create-policy \
+          --policy-engine-id "<policy-engine-id>" \
+          --name "SensitiveInfoOutput" \
+          --validation-mode IGNORE_ALL_FINDINGS \
+          --enforcement-mode LOG_ONLY \
+          --definition '{"policy": {"statement": "suppressOutput (principal, action == AgentCore::Action::\"<target-name>___<tool-name>\", resource == AgentCore::Gateway::\"<gateway-arn>\") when guardrails { BedrockGuardrails::SensitiveInformation([\"<entity-type-1>\", \"<entity-type-2>\"], [context.output.<output-field>]).count() > 0 };"}}'
+    - lang: json
+      label: Gateway execution role statement
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-permissions.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "EvaluatePoliciesGuardrailsForGateway",
+              "Effect": "Allow",
+              "Action": ["bedrock:InvokeGuardrailChecks"],
+              "Resource": "*"
+            }
+          ]
+        }
+    note: Terraform's aws_bedrockagentcore_policy takes only Cedar definitions, so guardrail policies are created with the CLI or SDK, and suppressOutput buffers a streamed response until the guardrail returns.
+  transactionSearch:
+    verified: "2026-12-03"
+    steps:
+    - Open the CloudWatch console.
+    - In the navigation pane, expand Application Signals (APM) and choose Transaction search.
+    - Choose Enable Transaction Search.
+    - Select the checkbox to ingest spans as structured logs.
+    - Choose Save.
+    - Add a subscription filter on the aws/spans log group, and on each agent's /aws/bedrock-agentcore/runtimes/ log group, that delivers to your SIEM's Kinesis stream or Lambda function.
+    - Repeat in every account and Region that runs agents.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws, CloudWatch Logs resource policy
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/cloudwatch_log_resource_policy.html.markdown
+      text: |
+        resource "aws_cloudwatch_log_resource_policy" "transaction_search" {
+          policy_name     = "TransactionSearchXRayAccess"
+          policy_document = file("${path.module}/transaction-search-policy.json")
+        }
+    - lang: terraform
+      label: Terraform, hashicorp/aws, Transaction Search
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/xray_trace_segment_destination.html.markdown
+      text: |
+        resource "aws_xray_trace_segment_destination" "this" {
+          destination = "CloudWatchLogs"
+
+          depends_on = [aws_cloudwatch_log_resource_policy.transaction_search]
+        }
+    - lang: terraform
+      label: Terraform, hashicorp/aws, SIEM subscription
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/cloudwatch_log_subscription_filter.html.markdown
+      text: |
+        resource "aws_cloudwatch_log_subscription_filter" "spans_to_siem" {
+          name            = "spans-to-siem"
+          log_group_name  = "aws/spans"
+          filter_pattern  = ""
+          destination_arn = var.siem_destination_arn
+          role_arn        = var.siem_delivery_role_arn
+        }
+    - lang: cli
+      label: AWS CLI, CloudWatch Logs resource policy first
+      url: https://docs.aws.amazon.com/cli/latest/reference/logs/put-resource-policy.html
+      text: |
+        aws logs put-resource-policy \
+          --policy-name TransactionSearchXRayAccess \
+          --policy-document file://transaction-search-policy.json
+    - lang: cli
+      label: AWS CLI, then the trace destination
+      url: https://docs.aws.amazon.com/cli/latest/reference/xray/update-trace-segment-destination.html
+      text: |
+        aws xray update-trace-segment-destination --destination CloudWatchLogs
+    - lang: json
+      label: transaction-search-policy.json
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/observability-configure.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "TransactionSearchXRayAccess",
+              "Effect": "Allow",
+              "Principal": {"Service": "xray.amazonaws.com"},
+              "Action": "logs:PutLogEvents",
+              "Resource": [
+                "arn:aws:logs:<region>:<account-id>:log-group:aws/spans:*",
+                "arn:aws:logs:<region>:<account-id>:log-group:/aws/application-signals/data:*"
+              ],
+              "Condition": {
+                "ArnLike": {"aws:SourceArn": "arn:aws:xray:<region>:<account-id>:*"},
+                "StringEquals": {"aws:SourceAccount": "<account-id>"}
+              }
+            }
+          ]
+        }
+    note: The CLI, API and Terraform paths need the CloudWatch Logs resource policy in place before the trace destination is switched, and newly created agents may send spans to their own log group rather than aws/spans.
+  contentExtraction:
+    verified: "2026-12-03"
+    steps:
+    - Run the get-agent-runtime command below for each agent runtime and check that it returns null.
+    - For a harness, run aws bedrock-agentcore-control get-harness --harness-id "<harness-id>" --query 'harness.environmentVariables' and check that AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT is absent.
+    - Where the variable is set, send the environment variables again without it in the next update-agent-runtime or update-harness call.
+    - Remove the variable from the OpenTelemetry environment of agents hosted outside AgentCore.
+    - Add the same check to the deployment pipeline so a deploy that sets the variable fails.
+    code:
+    - lang: cli
+      label: AWS CLI, check the variable is unset
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/get-agent-runtime.html
+      text: |
+        aws bedrock-agentcore-control get-agent-runtime \
+          --agent-runtime-id "<agent-runtime-id>" \
+          --query 'environmentVariables.AWS_GENAI_CONTENT_EXTRACTION_OPT_OUT'
+    note: Setting the variable to true keeps model payloads and tool request and response data on spans (ADOT 0.18.0 or later), so the control is to leave it unset (observability-configure.html).
+  cloudtrailDataEvents:
+    verified: "2026-12-03"
+    steps:
+    - In the separate logging account, create the S3 bucket for the trail with a bucket policy that lets cloudtrail.amazonaws.com run s3:GetBucketAcl and s3:PutObject under AWSLogs/<account-id>/ for your trail's ARN only.
+    - In each agent account, create a trail used only for these data events and pointed at that bucket, as in the Terraform block below.
+    - Or, on an existing data-event trail, run the put-event-selectors command below.
+    - Invoke a gateway and check that a data event for it arrives in the bucket.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/cloudtrail.html.markdown
+      text: |
+        resource "aws_cloudtrail" "agentcore_gateway_data" {
+          name                       = var.trail_name
+          s3_bucket_name             = var.logging_account_bucket_name
+          enable_log_file_validation = true
+
+          advanced_event_selector {
+            name = "GatewayDataEvents"
+
+            field_selector {
+              field  = "eventCategory"
+              equals = ["Data"]
+            }
+
+            field_selector {
+              field  = "resources.type"
+              equals = ["AWS::BedrockAgentCore::Gateway"]
+            }
+          }
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/cloudtrail/put-event-selectors.html
+      text: |
+        aws cloudtrail put-event-selectors \
+          --trail-name "<trail-name>" \
+          --advanced-event-selectors '[{"Name": "GatewayDataEvents", "FieldSelectors": [{"Field": "eventCategory", "Equals": ["Data"]}, {"Field": "resources.type", "Equals": ["AWS::BedrockAgentCore::Gateway"]}]}]'
+    note: Advanced event selectors overwrite a trail's existing selectors and the trail then logs only what they match, so keep these on a trail of their own, not on the trail that records management events.
+  productionEndpoint:
+    verified: "2026-12-03"
+    steps:
+    - Run aws bedrock-agentcore-control list-harness-versions --harness-id "<harness-id>" and note the version that passed your tests.
+    - Run the create-harness-endpoint command below to create a named production endpoint pinned to that version.
+    - Point every production caller at the named endpoint by passing its name as qualifier on InvokeHarness, because a call without a qualifier goes to DEFAULT.
+    - On each release, run the update-harness-endpoint command below with the newly tested version.
+    - To roll back, run update-harness-endpoint again with the previous version.
+    code:
+    - lang: cli
+      label: AWS CLI, create the pinned endpoint
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-harness-endpoint.html
+      text: |
+        aws bedrock-agentcore-control create-harness-endpoint \
+          --harness-id "<harness-id>" \
+          --endpoint-name "production_endpoint" \
+          --target-version "<tested-version>" \
+          --description "Production, pinned to a tested version"
+    - lang: cli
+      label: AWS CLI, release or roll back
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/update-harness-endpoint.html
+      text: |
+        aws bedrock-agentcore-control update-harness-endpoint \
+          --harness-id "<harness-id>" \
+          --endpoint-name "production_endpoint" \
+          --target-version "<version>"
+    note: Terraform has no harness endpoint resource, and the endpoint name must match [a-zA-Z][a-zA-Z0-9_]{0,47}, so it takes underscores rather than the hyphen in AWS's harness-versioning.html example.
+  registryAutoDetection:
+    verified: "2026-12-03"
+    steps:
+    - In the management account, open the AWS Agent Registry console Settings page, and in the AWS Organizations integration details section choose Edit.
+    - Under Trusted access, turn on the Enabled toggle.
+    - Under Delegated administrator account, enter the account ID of the member account that will own the registry, and choose Save.
+    - Sign in to the delegated administrator account, open the AWS Agent Registry console Registry page, and choose Create registry.
+    - Enter a Name, expand the Auto-detection section and turn on the Enable auto-detection toggle.
+    - For Scope, choose Organization.
+    - Choose Create registry.
+    - Run aws agent-registry-control list-registry-records --registry-id "<registry-id>" after about 20 minutes and check that records from member accounts appear.
+    - Repeat in each Region that runs agents.
+    code:
+    - lang: cli
+      label: AWS CLI, delegated administrator account
+      url: https://docs.aws.amazon.com/cli/latest/reference/agent-registry-control/create-registry.html
+      text: |
+        aws agent-registry-control create-registry \
+          --name "<organization-registry-name>" \
+          --auto-detection-configuration '{"scope": "ORGANIZATION", "enabled": true}'
+    - lang: terraform
+      label: Terraform, hashicorp/aws, delegated administrator account
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/agentregistry_registry.html.markdown
+      text: |
+        resource "aws_agentregistry_registry" "organization" {
+          name = var.organization_registry_name
+
+          discovery_configuration {
+            authorizer_type = "AWS_IAM"
+          }
+
+          auto_detection_configuration {
+            enabled = true
+            scope   = "ORGANIZATION"
+          }
+        }
+    note: Auto-detection becomes ACTIVE only after trusted access is on and the delegated administrator is registered (aws organizations enable-aws-service-access and register-delegated-administrator with service principal agent-registry.amazonaws.com).
+  registryApproval:
+    verified: "2026-12-03"
+    steps:
+    - Open the AWS Agent Registry console.
+    - In the navigation pane, under Discover, choose Registry.
+    - In the Registries section, choose Create registry.
+    - For Name, enter a name for your registry.
+    - Under Record approval, leave Auto-approval off.
+    - Choose Create registry.
+    - In Amazon EventBridge, create a rule on the default event bus with the event pattern below and your review workflow as its target.
+    - Submit a test record and check that it shows Pending approval and that the review workflow receives the event.
+    code:
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/agent-registry-control/create-registry.html
+      text: |
+        aws agent-registry-control create-registry \
+          --name "<registry-name>" \
+          --approval-configuration '{"autoApprovalRules": []}'
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/agentregistry_registry.html.markdown
+      text: |
+        resource "aws_agentregistry_registry" "this" {
+          name = var.registry_name
+
+          # Empty: every submitted record waits for manual approval.
+          approval_configuration {
+            auto_approval_rules = []
+          }
+
+          discovery_configuration {
+            authorizer_type = "AWS_IAM"
+          }
+        }
+    - lang: json
+      label: EventBridge event pattern
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-notifications-approvals.html
+      text: |
+        {
+          "source": ["aws.agent-registry"],
+          "detail-type": ["Registry Record State changed to Pending Approval"]
+        }
+    note: The Terraform block uses aws_agentregistry_registry, because aws_bedrockagentcore_registry calls the preview bedrock-agentcore namespace, whose support AWS ended on 2026-10-30.
+  stopRuntimeSession:
+    verified: "2026-12-03"
+    steps:
+    - Grant bedrock-agentcore:StopRuntimeSession on the agent runtimes to the SOC responder role.
+    - Write the playbook's first step as the two commands below, taking the harness ID and runtimeSessionId from the alert.
+    - On a test harness, start a long-running invocation and note its runtimeSessionId.
+    - Run the first command below to read the harness's underlying runtime ARN.
+    - Run the second command below with that ARN, the session ID and the endpoint name as qualifier.
+    - Check that the running invocation's stream ends, and record how long the rehearsal took.
+    code:
+    - lang: cli
+      label: AWS CLI, find the harness's runtime ARN
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/get-harness.html
+      text: |
+        aws bedrock-agentcore-control get-harness \
+          --harness-id "<harness-id>" \
+          --query 'harness.environment.agentCoreRuntimeEnvironment.agentRuntimeArn' \
+          --output text
+    - lang: cli
+      label: AWS CLI, stop the session
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore/stop-runtime-session.html
+      text: |
+        aws bedrock-agentcore stop-runtime-session \
+          --agent-runtime-arn "<agent-runtime-arn>" \
+          --runtime-session-id "<runtime-session-id>" \
+          --qualifier "<endpoint-name>"
+    note: AWS documents StopRuntimeSession for agent runtimes, so the rehearsal is what confirms it ends a harness session through the harness's underlying runtime ARN.
+  resourcePolicyDeny:
+    verified: "2026-12-03"
+    steps:
+    - Write the Deny policy below for each production runtime, and a copy with the endpoint ARN as Resource for each of its endpoints, and keep them with the playbook.
+    - During an incident, run aws bedrock-agentcore-control get-resource-policy --resource-arn "<agent-runtime-arn>" and save any existing policy.
+    - Run the put-resource-policy command below for the runtime, then again for each endpoint.
+    - Invoke the runtime and check that the call is denied.
+    - After the incident, restore the saved policy, or run delete-resource-policy where there was none.
+    code:
+    - lang: json
+      label: incident-deny.json, runtime
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/resource-based-policies.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "IncidentDenyInvoke",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": [
+                "bedrock-agentcore:InvokeAgentRuntime",
+                "bedrock-agentcore:InvokeAgentRuntimeForUser",
+                "bedrock-agentcore:InvokeAgentRuntimeWithWebSocketStream",
+                "bedrock-agentcore:InvokeAgentRuntimeWithWebSocketStreamForUser",
+                "bedrock-agentcore:InvokeAgentRuntimeCommand",
+                "bedrock-agentcore:InvokeAgentRuntimeCommandShell"
+              ],
+              "Resource": "arn:aws:bedrock-agentcore:<region>:<account-id>:runtime/<agent-runtime-id>"
+            }
+          ]
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/put-resource-policy.html
+      text: |
+        aws bedrock-agentcore-control put-resource-policy \
+          --resource-arn "arn:aws:bedrock-agentcore:<region>:<account-id>:runtime/<agent-runtime-id>" \
+          --policy file://incident-deny.json
+    note: The Deny covers every invoke and command action AWS lists for a runtime but leaves StopRuntimeSession open for the responder, and AWS lists no harness among the resources that take a policy, so attach it to the harness's underlying runtime and endpoints.
+  harnessExecutionRole:
+    verified: "2026-12-03"
+    steps:
+    - Create a new IAM role for this harness alone.
+    - In the navigation pane of the IAM console, choose Roles, and choose the name of the new role.
+    - Choose the Trust relationships tab, and then choose Edit trust policy.
+    - Replace the policy with the trust policy below, with your Region and account ID, and choose Update policy.
+    - Attach a permissions policy that names only the model, gateway, memory and credential-provider ARNs this harness uses, and nothing its callers cannot already do.
+    - Deny sts:AssumeRole in that policy where the agent does not switch roles.
+    - Run the update-harness command below to point the harness at the role.
+    code:
+    - lang: json
+      label: Trust policy
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/cross-service-confused-deputy-prevention.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "AssumeRolePolicy",
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "bedrock-agentcore.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "aws:SourceAccount": "<account-id>"
+                },
+                "ArnLike": {
+                  "aws:SourceArn": "arn:aws:bedrock-agentcore:<region>:<account-id>:*"
+                }
+              }
+            }
+          ]
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/update-harness.html
+      text: |
+        aws bedrock-agentcore-control update-harness \
+          --harness-id "<harness-id>" \
+          --execution-role-arn "arn:aws:iam::<account-id>:role/<harness-specific-role>"
+    note: AWS's harness trust policy sample carries no conditions, so the aws:SourceAccount and aws:SourceArn conditions come from its confused deputy page, which scopes SourceArn to the account rather than to one harness.
+  resourcePolicySourceVpce:
+    verified: "2026-12-03"
+    steps:
+    - Create an interface VPC endpoint for bedrock-agentcore in the VPC your callers use, and note its ID.
+    - Write the runtime policy below for each runtime, copies with each endpoint's ARN, and a copy with bedrock-agentcore:InvokeGateway on the gateway's ARN.
+    - For the memory, use the memory policy below, which exempts the gateway and harness execution roles so the agent's own memory calls, which need not pass through your endpoint, keep working.
+    - Run the put-resource-policy command below for each resource, or apply the Terraform block.
+    - Invoke from outside the VPC and check that the call is denied, then invoke through the endpoint and check that it succeeds.
+    - Run an agent session that calls the gateway and reads and writes memory, and check that it still works.
+    code:
+    - lang: json
+      label: runtime-source-vpce.json
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/resource-based-policies.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyAllExceptVpce",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": [
+                "bedrock-agentcore:InvokeAgentRuntime",
+                "bedrock-agentcore:InvokeAgentRuntimeForUser",
+                "bedrock-agentcore:InvokeAgentRuntimeWithWebSocketStream",
+                "bedrock-agentcore:InvokeAgentRuntimeWithWebSocketStreamForUser"
+              ],
+              "Resource": "arn:aws:bedrock-agentcore:<region>:<account-id>:runtime/<agent-runtime-id>",
+              "Condition": {
+                "StringNotEquals": {
+                  "aws:SourceVpce": "<vpce-id>"
+                },
+                "Bool": {
+                  "aws:ViaAWSService": "false"
+                }
+              }
+            }
+          ]
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/put-resource-policy.html
+      text: |
+        aws bedrock-agentcore-control put-resource-policy \
+          --resource-arn "arn:aws:bedrock-agentcore:<region>:<account-id>:runtime/<agent-runtime-id>" \
+          --policy file://runtime-source-vpce.json
+    - lang: json
+      label: memory-source-vpce.json
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/resource-based-policies.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyMemoryExceptVpce",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": [
+                "bedrock-agentcore:CreateEvent",
+                "bedrock-agentcore:GetEvent",
+                "bedrock-agentcore:DeleteEvent",
+                "bedrock-agentcore:ListEvents",
+                "bedrock-agentcore:ListSessions",
+                "bedrock-agentcore:ListActors",
+                "bedrock-agentcore:GetMemoryRecord",
+                "bedrock-agentcore:ListMemoryRecords",
+                "bedrock-agentcore:RetrieveMemoryRecords",
+                "bedrock-agentcore:DeleteMemoryRecord"
+              ],
+              "Resource": "arn:aws:bedrock-agentcore:<region>:<account-id>:memory/<memory-id>",
+              "Condition": {
+                "StringNotEquals": {
+                  "aws:SourceVpce": "<vpce-id>"
+                },
+                "Bool": {
+                  "aws:ViaAWSService": "false"
+                },
+                "ArnNotEquals": {
+                  "aws:PrincipalArn": [
+                    "<gateway-execution-role-arn>",
+                    "<harness-execution-role-arn>"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_resource_policy.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_resource_policy" "runtime_source_vpce" {
+          resource_arn = var.agent_runtime_arn
+          policy       = file("${path.module}/runtime-source-vpce.json")
+        }
+    note: AWS lists no harness ARN among the resources that take a resource-based policy, so apply this to the harness's underlying runtime, and AWS says gateway calls to targets come from the AgentCore network (resource-control-policies.html), hence the memory exemption.
+  managedMemoryEncryptionKey:
+    verified: "2026-12-03"
+    steps:
+    - Create a customer managed KMS key for memory before you create the harness or memory.
+    - For a harness, create it with managedMemoryConfiguration.encryptionKeyArn set, as in the harnessMemory entry, or with memory disabled where it needs no recall.
+    - For a standalone memory, open the Amazon Bedrock AgentCore console and, in the left navigation pane under Resources, choose Memory, then choose Create memory.
+    - For Memory name, enter a name.
+    - In Additional configurations, under KMS key, choose Customize encryption settings (advanced).
+    - In Choose an AWS KMS key, choose or enter the ARN of your key.
+    - Choose Create memory.
+    - For a harness already on an AWS owned key, create a memory with your key and attach it with the update-harness command below.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_memory.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_memory" "this" {
+          name                  = var.memory_name
+          event_expiry_duration = 30
+          encryption_key_arn    = var.memory_kms_key_arn
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-memory.html
+      text: |
+        aws bedrock-agentcore-control create-memory \
+          --name "<memory_name>" \
+          --event-expiry-duration 30 \
+          --encryption-key-arn "<kms-key-arn>"
+    - lang: cli
+      label: AWS CLI, attach the memory to an existing harness
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/update-harness.html
+      text: |
+        aws bedrock-agentcore-control update-harness \
+          --harness-id "<harness-id>" \
+          --memory '{"optionalValue": {"agentCoreMemoryConfiguration": {"arn": "<memory-arn>"}}}'
+    note: AWS states the key cannot be changed after creation, so a harness whose managed memory uses an AWS owned key keeps it until a memory created with your key is attached through UpdateHarness.
+  memoryKmsKeyFloor:
+    verified: "2026-12-03"
+    steps:
+    - Sign in to the AWS Organizations console in the management account.
+    - On the Service control policies page, choose Create policy.
+    - Enter a Policy name and an optional Policy description, and paste the policy below into the JSON editor with your approved key ARNs.
+    - Choose Create policy.
+    - On the Service control policies page, choose the policy name.
+    - On the Targets tab, choose Attach.
+    - Choose the radio button next to a test account first, and choose Attach policy.
+    - In that account, call CreateMemory without a key and check that it is denied.
+    - Create a harness with memory disabled and one with an approved encryptionKeyArn, and check that both succeed, because CreateHarness also needs the CreateMemory action (harness-security.html).
+    - Repeat the attach steps for each OU or member account that runs agents.
+    code:
+    - lang: json
+      label: Service control policy, approved KMS keys only
+      url: https://docs.aws.amazon.com/service-authorization/latest/reference/list_bedrock-agentcore.html
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyUnapprovedOrMissingKmsKey",
+              "Effect": "Deny",
+              "Action": [
+                "bedrock-agentcore:CreateMemory",
+                "bedrock-agentcore:CreateGateway",
+                "bedrock-agentcore:UpdateGateway"
+              ],
+              "Resource": "*",
+              "Condition": {
+                "StringNotEquals": {
+                  "bedrock-agentcore:KmsKeyArn": [
+                    "<approved-kms-key-arn-1>",
+                    "<approved-kms-key-arn-2>"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+    note: StringNotEquals also matches a request with no key, so one statement covers null and unapproved keys, and the gateway actions rest on security-gateway-condition-keys.html because the Service Authorization Reference lists KmsKeyArn only on CreateMemory.
+  runtimeAuthorizerTypeFloor:
+    verified: "2026-12-03"
+    steps:
+    - Decide the one inbound type for each environment, IAM for application-only callers or JWT from your identity provider where the user must carry through.
+    - Sign in to the AWS Organizations console in the management account.
+    - On the Service control policies page, choose Create policy.
+    - Enter a Policy name and an optional Policy description.
+    - In the JSON editor, write a Deny on bedrock-agentcore:CreateAgentRuntime and bedrock-agentcore:UpdateAgentRuntime with a StringNotEquals condition on bedrock-agentcore:RuntimeAuthorizerType set to that environment's type.
+    - Choose Create policy.
+    - On the Service control policies page, choose the policy name, and on the Targets tab choose Attach.
+    - Choose the radio button next to a sandbox account, choose Attach policy, and create one runtime of each type to see which is denied.
+    - Attach the policy to the environment's OUs once the sandbox shows the expected result.
+    note: The Service Authorization Reference names bedrock-agentcore:RuntimeAuthorizerType on CreateAgentRuntime and UpdateAgentRuntime but publishes none of its values, so no policy text is given here until AWS documents them.
+  harnessFilesystemMounts:
+    verified: "2026-12-03"
+    steps:
+    - Create an EFS access point (or S3 Files access point) that you own, in the harness's account and Region.
+    - Put the harness in VPC network mode with subnets and a security group that reach the file system's mount targets.
+    - Create the harness with the access point under filesystemConfigurations, as in the Terraform or CLI block below, with a mount path under /mnt.
+    - Leave sessionStorage out of the configuration for any harness that handles regulated data.
+    - When you change mounts on an existing harness, run get-harness first and send the full list in update-harness, because the call replaces the whole list.
+    code:
+    - lang: terraform
+      label: Terraform, hashicorp/aws
+      url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/bedrockagentcore_harness.html.markdown
+      text: |
+        resource "aws_bedrockagentcore_harness" "this" {
+          harness_name       = var.harness_name
+          execution_role_arn = var.execution_role_arn
+
+          model {
+            bedrock_model_config {
+              model_id = var.model_id
+            }
+          }
+
+          system_prompt {
+            text = var.system_prompt
+          }
+
+          environment {
+            agentcore_runtime_environment {
+              network_configuration {
+                network_mode = "VPC"
+                network_mode_config {
+                  subnets         = var.private_subnet_ids
+                  security_groups = [var.harness_security_group_id]
+                }
+              }
+
+              filesystem_configuration {
+                efs_access_point {
+                  access_point_arn = var.efs_access_point_arn
+                  mount_path       = "/mnt/data"
+                }
+              }
+            }
+          }
+        }
+    - lang: cli
+      label: AWS CLI
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-harness.html
+      text: |
+        aws bedrock-agentcore-control create-harness \
+          --harness-name "<harness_name>" \
+          --execution-role-arn "<execution-role-arn>" \
+          --environment '{"agentCoreRuntimeEnvironment": {"networkConfiguration": {"networkMode": "VPC", "networkModeConfig": {"securityGroups": ["<sg-id>"], "subnets": ["<private-subnet-id>"]}}, "filesystemConfigurations": [{"efsAccessPoint": {"accessPointArn": "<efs-access-point-arn>", "mountPath": "/mnt/data"}}]}}'
+    note: AWS marks managed session storage as Preview on runtime-filesystem-configurations.html, and the execution role also needs the EFS or S3 Files permissions that page lists.
+  kbConnectorUserContext:
+    verified: "2026-12-03"
+    steps:
+    - Create the Managed Knowledge Bases target with knowledgeBaseId bound in parameterValues and $.userContext exposed in parameterOverrides, as in the first CLI block below.
+    - Deploy the REQUEST interceptor Lambda below, which overwrites userContext with the email claim from the caller's bearer token.
+    - Attach it to the gateway in update-gateway --interceptor-configurations with interceptionPoints REQUEST and inputConfiguration passRequestHeaders true, repeating the gateway's other settings.
+    - Grant the gateway's service role lambda:InvokeFunction on the interceptor.
+    - Add the Cedar policy in the second CLI block to the gateway's policy engine, which denies a Retrieve call whose userContext does not match the token's email, and check that a permit policy already allows managed-kb___Retrieve, because a forbid on its own leaves the action denied.
+    - Call Retrieve as one user with another user's email in userContext and check that only the caller's documents come back.
+    code:
+    - lang: cli
+      label: AWS CLI, target
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-gateway-target.html
+      text: |
+        aws bedrock-agentcore-control create-gateway-target \
+          --gateway-identifier "<gateway-id>" \
+          --name "managed-kb" \
+          --target-configuration '{"mcp": {"connector": {"source": {"connectorId": "bedrock-knowledge-bases"}, "configurations": [{"name": "Retrieve", "parameterValues": {"knowledgeBaseId": "<kb-id>"}, "parameterOverrides": [{"path": "$.retrievalQuery.text", "visible": true}, {"path": "$.userContext", "visible": true}]}]}}}' \
+          --credential-provider-configurations '[{"credentialProviderType": "GATEWAY_IAM_ROLE"}]'
+    - lang: python
+      label: REQUEST interceptor Lambda
+      url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-interceptors-types.html
+      text: |
+        import base64
+        import json
+
+        def lambda_handler(event, _context):
+            request = event["mcp"]["gatewayRequest"]
+            body = request["body"]
+            # Only the knowledge base tool; other targets' arguments are left alone.
+            if body.get("method") == "tools/call" and body.get("params", {}).get("name") == "managed-kb___Retrieve":
+                token = request["headers"]["Authorization"].split(" ")[-1]
+                payload = token.split(".")[1]
+                claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+                arguments = body.setdefault("params", {}).setdefault("arguments", {})
+                arguments["userContext"] = {"userId": claims["email"]}
+            return {
+                "interceptorOutputVersion": "1.0",
+                "mcp": {"transformedGatewayRequest": {"body": body}},
+            }
+    - lang: cli
+      label: AWS CLI, Cedar policy
+      url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/create-policy.html
+      text: |
+        aws bedrock-agentcore-control create-policy \
+          --policy-engine-id "<policy-engine-id>" \
+          --name "KbUserContextMatchesToken" \
+          --definition '{"cedar": {"statement": "forbid (principal is AgentCore::OAuthUser, action == AgentCore::Action::\"managed-kb___Retrieve\", resource == AgentCore::Gateway::\"<gateway-arn>\") unless { principal.hasTag(\"email\") && context has input && context.input has userContext && context.input.userContext has userId && context.input.userContext.userId == principal.getTag(\"email\") };"}}'
+    note: The Terraform connector's parameter_override path is documented as a JSON Pointer while AWS's API uses $.userContext JSONPath, so this target is created with the CLI, and the claim holding the email depends on your identity provider.

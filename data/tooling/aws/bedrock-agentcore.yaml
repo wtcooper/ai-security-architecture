@@ -834,11 +834,11 @@ tools:
         where: SCP or IAM policy › Deny CreateGateway / UpdateGateway unless the key is CUSTOM_JWT or AWS_IAM
         setVia: [cloudPolicy]
         area: identity
-        recommended: Deny NONE in every member account
+        recommended: "Deny NONE and AUTHENTICATE_ONLY in every member account"
         why: No one can create a gateway with No Authorization that forwards any caller, signed or not, to its tools.
         mitigations: [D3-APA]
         url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/security-gateway-condition-keys.html
-        verified: "2026-10-30"
+        verified: "2026-12-03"
       - id: invokeOverrides
         name: InvokeHarness overrides (model, additionalParams, skills, allowedTools)
         where: The application that calls InvokeHarness › forward only the user's message
@@ -856,13 +856,13 @@ tools:
         where: CreateHarness / UpdateHarness › allowedTools
         setVia: [apiCli]
         area: tools
-        default: All tools, including the built-in shell and file_operations
-        recommended: The named entries the agent needs (for example "@builtin/file_operations", "@crm/read_*"); shell only where the task requires it
+        default: "The current recommended built-in set, including shell, read, write and edit"
+        recommended: "The named entries the agent needs (for example \"read\", \"@crm/read_*\"); shell only where the task requires it"
         value: "Only the named tools the agent needs"
         why: The model can select only the tools listed, so a prompt injection cannot reach a shell the use case never needed.
         mitigations: [AML.M0028]
         url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-tools.html
-        verified: "2026-10-30"
+        verified: "2026-12-03"
       - id: invokeAgentRuntimeCommand
         name: bedrock-agentcore:InvokeAgentRuntimeCommand
         where: IAM identity policies and SCP
@@ -889,11 +889,11 @@ tools:
         where: SCP › Deny CreateGateway / UpdateGateway unless the key is ENFORCE (with bedrock-agentcore:PolicyEngineArn on the approved engine)
         setVia: [cloudPolicy]
         area: tools
-        recommended: ENFORCE required in every member account
+        recommended: "ENFORCE required in every production member account; LOG_ONLY periods run outside it"
         why: A builder cannot drop a gateway to LOG_ONLY or detach its engine; the enforcement-modes page says no key protects the mode, so test that the SCP refuses it.
         mitigations: [cap-agent-action-policy-enforcement]
         url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/security-gateway-condition-keys.html
-        verified: "2026-10-30"
+        verified: "2026-12-03"
       - id: beforeToolCallHook
         name: before_tool_call › failureMode
         where: CreateHarness / UpdateHarness › lifecycle hooks › before_tool_call (Lambda target)
@@ -964,24 +964,24 @@ tools:
         verified: "2026-10-30"
       - id: subnetFloor
         name: bedrock-agentcore:subnets / bedrock-agentcore:securityGroups
-        where: SCP › Deny CreateAgentRuntime, UpdateAgentRuntime, CreateCodeInterpreter, CreateBrowser when null or not approved
+        where: "SCP › Deny CreateAgentRuntime, UpdateAgentRuntime and CreateBrowser when null or not approved; CreateCodeInterpreter when not approved"
         setVia: [cloudPolicy]
         area: network
         recommended: Approved subnets and security groups required in every member account
         why: A builder cannot launch a runtime, code interpreter or browser on the public network; CreateHarness is not among the documented operations, so check harnesses separately.
         mitigations: [cap-agent-egress-control]
         url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/security-vpc-condition.html
-        verified: "2026-10-30"
+        verified: "2026-12-03"
       - id: codeInterpreterNetwork
         name: Network settings (Code Interpreter)
-        where: AgentCore console › Built-in Tools › Code Interpreter › Create › Network settings
+        where: "AgentCore console › Connections › Code Interpreter › Create › Network settings; VPC through the API or CLI only"
         setVia: [adminConsole, apiCli]
         area: network
         recommended: Sandbox, or VPC where the code must reach private data
         why: Model-written code runs with limited external network access instead of on the public internet.
         mitigations: [cap-agent-egress-control, D3-EI]
         url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/code-interpreter-create.html
-        verified: "2026-10-30"
+        verified: "2026-12-03"
       - id: instancePrivilegeMode
         name: privilegeMode (runtime instances)
         where: CreateAgentRuntime / UpdateAgentRuntime › capacityProviderConfiguration.operatingSystemConfiguration.linux.privilegeMode
@@ -1012,15 +1012,15 @@ tools:
         where: AgentCore Gateway › Memory connector target › Cedar policy on actorId
         setVia: [apiCli]
         area: data
-        recommended: Event and record access permitted only when the request's actorId equals the token's sub
+        recommended: "Event access permitted only when the request's actorId equals the token's sub, and record access only when namespacePath equals the caller's namespace claim"
         value: "Only when actorId equals the token's sub"
         why: One user's agent cannot read or write another user's memories by passing their actorId.
         mitigations: [AML.M0031]
         url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/memory-gateway-fgac.html
-        verified: "2026-10-30"
+        verified: "2026-12-03"
       - id: lifecycleConfiguration
         name: lifecycleConfiguration › idleRuntimeSessionTimeout / maxLifetime
-        where: CreateAgentRuntime / UpdateAgentRuntime (harness lifecycle limits)
+        where: "CreateAgentRuntime / UpdateAgentRuntime › lifecycleConfiguration; for a harness, CreateHarness / UpdateHarness › environment.agentCoreRuntimeEnvironment.lifecycleConfiguration"
         setVia: [apiCli]
         area: tools
         default: 900 s idle, 28800 s (8 hours) maximum
@@ -1029,7 +1029,7 @@ tools:
         why: A session, and the credentials in it, is reclaimed soon after its work ends instead of living for eight hours.
         mitigations: [AML.M0036, D3-EI]
         url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-lifecycle-settings.html
-        verified: "2026-10-30"
+        verified: "2026-12-03"
       - id: harnessLimits
         name: maxIterations / timeoutSeconds / maxTokens
         where: CreateHarness / UpdateHarness › limits
@@ -1159,8 +1159,8 @@ tools:
         value: "Manual approval"
         why: A record is discoverable only after a curator approves it, and a detected change returns it to Draft.
         mitigations: [cap-agent-tool-registry]
-        url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-organizations.html
-        verified: "2026-10-30"
+        url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-create-manage.html
+        verified: "2026-12-03"
       - id: stopRuntimeSession
         name: StopRuntimeSession
         where: bedrock-agentcore API › StopRuntimeSession (runtime ARN, qualifier, runtimeSessionId)
@@ -1229,8 +1229,8 @@ tools:
         value: "Deny CreateMemory without an approved key"
         why: "A memory or gateway without your key is refused when it is created, which is the only moment the key can be set on a memory."
         mitigations: [AML.M0012, D3-ACH]
-        url: https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonbedrockagentcore.html
-        verified: "2026-11-18"
+        url: https://docs.aws.amazon.com/service-authorization/latest/reference/list_bedrock-agentcore.html
+        verified: "2026-12-03"
       - id: runtimeAuthorizerTypeFloor
         name: "bedrock-agentcore:RuntimeAuthorizerType"
         where: "SCP or IAM policy › Deny CreateAgentRuntime and UpdateAgentRuntime unless the key matches the authoriser type in your baseline"
@@ -1241,8 +1241,8 @@ tools:
         value: "One inbound type per environment"
         why: "Each runtime takes one inbound authoriser type. Fixing it in policy stops a builder choosing the type that your network and identity controls do not cover."
         mitigations: [D3-ACH, D3-APA]
-        url: https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonbedrockagentcore.html
-        verified: "2026-11-18"
+        url: https://docs.aws.amazon.com/service-authorization/latest/reference/list_bedrock-agentcore.html
+        verified: "2026-12-03"
       - id: harnessFilesystemMounts
         name: "filesystemConfigurations (efsAccessPoint, s3FilesAccessPoint, sessionStorage)"
         where: "CreateHarness / UpdateHarness › environment › agentCoreRuntimeEnvironment.filesystemConfigurations"
