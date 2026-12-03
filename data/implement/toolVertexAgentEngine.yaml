@@ -1,0 +1,1851 @@
+product: toolVertexAgentEngine
+settings:
+  agentIdentity:
+    verified: "2026-12-03"
+    steps:
+      - "Create the Agent Platform client with http_options api_version v1beta1, as Google's agent identity page does."
+      - "In the config passed to client.runtimes.create, set identity_type to types.IdentityType.AGENT_IDENTITY and leave service_account unset."
+      - "Create the agent and record spec.effective_identity from the response."
+      - "Add the agent code with client.runtimes.update, or deploy it in the same create call."
+      - "Grant the agent's roles to principal:// followed by that effective identity, not to the shared service agent."
+      - "In the Google Cloud console, go to the Agent Platform Deployments page and check the Identity column shows the agent's principal."
+      - "For an agent created without it, create a new instance with AGENT_IDENTITY, grant its roles and move callers to it, because identity_type cannot be patched onto an existing engine."
+    code:
+      - lang: python
+        label: Agent Platform SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/agent-identity
+        text: |
+          import agentplatform
+          from agentplatform import types
+
+          client = agentplatform.Client(
+              project="<project-id>",
+              location="<region>",
+              http_options=dict(api_version="v1beta1"),
+          )
+
+          remote_app = client.runtimes.create(
+              config={
+                  "display_name": "<agent-name>",
+                  "identity_type": types.IdentityType.AGENT_IDENTITY,
+              },
+          )
+          print(remote_app.api_resource.spec.effective_identity)
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/vertex_ai_reasoning_engine.html.markdown
+        text: |
+          resource "google_vertex_ai_reasoning_engine" "agent" {
+            display_name = var.display_name
+            region       = var.region
+
+            spec {
+              # AGENT_IDENTITY requires service_account to be left unset
+              identity_type = "AGENT_IDENTITY"
+            }
+          }
+    note: "Without identity_type the agent runs as the project's shared AI Platform Reasoning Engine Service Agent or a custom service account; each agent identity gets roles/aiplatform.agentDefaultAccess and roles/aiplatform.agentContextEditor by default."
+  contextAwareAccessOptOut:
+    verified: "2026-12-03"
+    steps:
+      - "Search every agent's deployment code, Terraform and pipeline variables for GOOGLE_API_PREVENT_AGENT_TOKEN_SHARING_FOR_GCP_SERVICES."
+      - "Delete the variable from env_vars, or the Terraform env block, wherever it appears."
+      - "Redeploy each changed agent through the release pipeline so it runs under the default Context-Aware Access policy."
+      - "Add a pipeline check that fails any deployment whose env_vars contain this variable."
+      - "Record any agent that must keep the opt-out as a named exception with its owner and reason."
+      - "Leave the variable out when copying Google's Agent Gateway runtime deployment samples, which set it."
+    note: "Google documents this variable only as an opt-out set to False at creation, so the recommended state is its absence and there is nothing to apply; with it unset, a token used outside the agent's runtime fails with 401 Context-Aware Access requirements are not met."
+  agentInvokerRole:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Roles page and select the agent's project in the drop-down list."
+      - "Click Create custom role."
+      - "Enter a Title, Description, an ID of agentInvoker and a Role launch stage for the role."
+      - "Click Add Permissions, select aiplatform.reasoningEngines.query and aiplatform.reasoningEngines.get, and click Add Permissions."
+      - "Click Create."
+      - "Bind the role on each agent's own reasoningEngines resource to the front end's service account or the calling agent's principal, with the Terraform block below."
+      - "Go to the IAM page, find each principal that only calls agents and click Edit principal."
+      - "Click Delete next to Agent Platform User or Agent Platform Viewer, then click Save."
+    code:
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/iam/roles/create
+        text: |
+          gcloud iam roles create agentInvoker --project="<project-id>" \
+            --title="Agent invoker" \
+            --permissions=aiplatform.reasoningEngines.query,aiplatform.reasoningEngines.get \
+            --stage=GA
+      - lang: terraform
+        label: Terraform, hashicorp/google (custom role)
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/google_project_iam_custom_role.html.markdown
+        text: |
+          resource "google_project_iam_custom_role" "agent_invoker" {
+            project     = var.project_id
+            role_id     = "agentInvoker"
+            title       = "Agent invoker"
+            permissions = [
+              "aiplatform.reasoningEngines.query",
+              "aiplatform.reasoningEngines.get",
+            ]
+          }
+      - lang: terraform
+        label: Terraform, hashicorp/google (binding on the agent)
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/vertex_ai_reasoning_engine_iam.html.markdown
+        text: |
+          resource "google_vertex_ai_reasoning_engine_iam_member" "invoker" {
+            project          = var.project_id
+            region           = var.region
+            reasoning_engine = var.agent_engine_id
+            role             = google_project_iam_custom_role.agent_invoker.name
+            member           = var.caller_member # e.g. "serviceAccount:<front-end-sa-email>" or the calling agent's principal://
+          }
+    note: "Google's agent identity page binds this role with gcloud beta ai reasoning-engines add-iam-policy-binding, but that command is not in the gcloud reference, so the binding is shown in Terraform only."
+  deployPermissions:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the IAM page and select the agent project."
+      - "Click Grant Access, enter the release pipeline's service account, click Select a role, choose Agent Platform User and click Save."
+      - "Grant Agent Platform User the same way to the group of named administrators, and to no one else."
+      - "Find each other person or group holding Agent Platform User, Aiplatform Editor, Agent Platform Administrator, Agent Platform Express User or Agent Platform Express Admin and click Edit principal."
+      - "Click Delete next to that role, then click Save."
+      - "Give people who call agents the agent invoker custom role on each agent they use and the Memory Bank and Sessions roles conditioned on their own user ID, not a project-wide Agent Platform role."
+      - "Review the IAM page again and record the principals that still hold Agent Platform User in the change record."
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/google_project_iam.html.markdown
+        text: |
+          # Deploy, update and delete: the release pipeline
+          resource "google_project_iam_member" "pipeline_deployer" {
+            project = var.project_id
+            role    = "roles/aiplatform.user"
+            member  = "serviceAccount:${var.pipeline_sa_email}"
+          }
+
+          # and the named administrators, nobody else
+          resource "google_project_iam_member" "admins_deployer" {
+            project = var.project_id
+            role    = "roles/aiplatform.user"
+            member  = "group:${var.agent_admins_group}"
+          }
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/projects/add-iam-policy-binding
+        text: |
+          gcloud projects add-iam-policy-binding "<project-id>" \
+            --member="serviceAccount:<pipeline-sa-email>" \
+            --role="roles/aiplatform.user"
+    note: "Agent Platform User, Aiplatform Editor, Agent Platform Administrator and both Express roles carry aiplatform.reasoningEngines.create, update and delete, and Agent Platform Viewer is no substitute because it reads every session and memory in the project."
+  agentDenyPolicy:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Deny tab on the IAM page."
+      - "Select the organization."
+      - "Click Create deny policy."
+      - "In the Display name field, enter a name such as Deny agent self-management."
+      - "In the Denied principals field, enter principalSet://agents.global.org-<org-id>.system.id.goog/*."
+      - "In the Denied permissions section, add aiplatform.googleapis.com/reasoningEngines.create, reasoningEngines.delete, reasoningEngines.update and reasoningEngines.setIamPolicy."
+      - "Add cloudresourcemanager.googleapis.com/projects.setIamPolicy, folders.setIamPolicy and organizations.setIamPolicy, and iam.googleapis.com/roles.create and roles.update."
+      - "Click Create."
+    code:
+      - lang: json
+        label: Deny policy file (policy.json)
+        url: https://docs.cloud.google.com/iam/docs/deny-access
+        text: |
+          {
+            "displayName": "Deny agent self-management",
+            "rules": [
+              {
+                "denyRule": {
+                  "deniedPrincipals": [
+                    "principalSet://agents.global.org-<org-id>.system.id.goog/*"
+                  ],
+                  "deniedPermissions": [
+                    "aiplatform.googleapis.com/reasoningEngines.create",
+                    "aiplatform.googleapis.com/reasoningEngines.delete",
+                    "aiplatform.googleapis.com/reasoningEngines.update",
+                    "aiplatform.googleapis.com/reasoningEngines.setIamPolicy",
+                    "cloudresourcemanager.googleapis.com/projects.setIamPolicy",
+                    "cloudresourcemanager.googleapis.com/folders.setIamPolicy",
+                    "cloudresourcemanager.googleapis.com/organizations.setIamPolicy",
+                    "iam.googleapis.com/roles.create",
+                    "iam.googleapis.com/roles.update"
+                  ]
+                }
+              }
+            ]
+          }
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/iam/policies/create
+        text: |
+          gcloud iam policies create deny-agent-self-management \
+            --attachment-point="cloudresourcemanager.googleapis.com/organizations/<org-id>" \
+            --kind=denypolicies \
+            --policy-file=policy.json
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/iam_deny_policy.html.markdown
+        text: |
+          resource "google_iam_deny_policy" "agent_self_management" {
+            parent       = urlencode("cloudresourcemanager.googleapis.com/organizations/${var.org_id}")
+            name         = "deny-agent-self-management"
+            display_name = "Deny agent self-management"
+
+            rules {
+              deny_rule {
+                denied_principals = ["principalSet://agents.global.org-${var.org_id}.system.id.goog/*"]
+                denied_permissions = [
+                  "aiplatform.googleapis.com/reasoningEngines.create",
+                  "aiplatform.googleapis.com/reasoningEngines.delete",
+                  "aiplatform.googleapis.com/reasoningEngines.update",
+                  "aiplatform.googleapis.com/reasoningEngines.setIamPolicy",
+                  "cloudresourcemanager.googleapis.com/projects.setIamPolicy",
+                  "cloudresourcemanager.googleapis.com/folders.setIamPolicy",
+                  "cloudresourcemanager.googleapis.com/organizations.setIamPolicy",
+                  "iam.googleapis.com/roles.create",
+                  "iam.googleapis.com/roles.update",
+                ]
+              }
+            }
+          }
+    note: "Needs Deny Admin (roles/iam.denyAdmin) on the organization; every permission listed is in Google's list of permissions supported in deny policies, and changes usually apply within 2 minutes, sometimes 7 or more."
+  principalAccessBoundary:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Principal Access Boundary policies page and select the organization."
+      - "Click Create policy, then click Add boundary rule."
+      - "Enter a Description, enter the agent's own projects under Resources, and click Done."
+      - "In the Policy name section, enter a name, select the Enforcement version and click Create."
+      - "Click the new policy's ID, click the Bindings tab, then click Add binding."
+      - "Enter a Binding ID and, under Target principal set, the agent identities principal set //agents.global.org-<org-id>.system.id.goog/attribute.container/projects/<project-number>."
+      - "Click Test changes and review the Policy Simulator results."
+      - "Click Add."
+      - "Repeat the policy and its binding for each other project that runs agents, listing that project's own resources."
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google (boundary policy)
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/iam_principal_access_boundary_policy.html.markdown
+        text: |
+          resource "google_iam_principal_access_boundary_policy" "agents" {
+            organization                        = var.org_id
+            location                            = "global"
+            principal_access_boundary_policy_id = "agents-own-projects"
+            display_name                        = "Agents: own projects only"
+
+            details {
+              enforcement_version = "latest"
+              rules {
+                description = "Agent identities reach only their own project"
+                resources   = ["//cloudresourcemanager.googleapis.com/projects/${var.project_id}"]
+                effect      = "ALLOW"
+              }
+            }
+          }
+      - lang: terraform
+        label: Terraform, hashicorp/google (binding to agents)
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/iam_projects_policy_binding.html.markdown
+        text: |
+          resource "google_iam_projects_policy_binding" "agents" {
+            project           = var.project_id
+            location          = "global"
+            policy_kind       = "PRINCIPAL_ACCESS_BOUNDARY"
+            policy_binding_id = "agents-own-projects"
+            policy            = "organizations/${var.org_id}/locations/global/principalAccessBoundaryPolicies/${google_iam_principal_access_boundary_policy.agents.principal_access_boundary_policy_id}"
+
+            target {
+              # Agent identities principal set, from Google's Principal Access Boundary overview
+              principal_set = "//agents.global.org-${var.org_id}.system.id.goog/attribute.container/projects/${var.project_number}"
+            }
+          }
+      - lang: cli
+        label: gcloud (boundary policy)
+        url: https://cloud.google.com/sdk/gcloud/reference/iam/principal-access-boundary-policies/create
+        text: |
+          gcloud iam principal-access-boundary-policies create agents-own-projects \
+            --organization="<org-id>" --location=global \
+            --display-name="Agents: own projects only" \
+            --details-rules='[{"description": "Agent identities reach only their own project", "effect": "ALLOW", "resources": ["//cloudresourcemanager.googleapis.com/projects/<project-id>"]}]' \
+            --details-enforcement-version=latest
+      - lang: cli
+        label: gcloud (binding to agents)
+        url: https://cloud.google.com/sdk/gcloud/reference/iam/policy-bindings/create
+        text: |
+          gcloud iam policy-bindings create agents-own-projects \
+            --project="<project-id>" --location=global \
+            --policy="organizations/<org-id>/locations/global/principalAccessBoundaryPolicies/agents-own-projects" \
+            --target-principal-set="//agents.global.org-<org-id>.system.id.goog/attribute.container/projects/<project-number>"
+    note: "The boundary stops the project's agents reaching any project it doesn't list, so the rule names every project holding resources their roles cover, such as a separate data, tool or gateway project."
+  secretEnvVars:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Secret Manager page and click Create secret."
+      - "On the Create secret page, enter the secret's name in the Name field, enter the credential as the secret value and click Create secret."
+      - "Create the agent with identity_type AGENT_IDENTITY and no secret environment variables, then record spec.effective_identity."
+      - "On the Secret Manager page, select the secret's checkbox and click Show Info Panel."
+      - "Click Add Principal, enter principal:// followed by the agent's effective identity in New principals, and select Secret Manager Secret Accessor in the Select a role list."
+      - "Update the agent so env_vars maps each variable to {\"secret\": \"<secret-id>\", \"version\": \"<version>\"} instead of a literal value."
+      - "Delete the literal credential values from deployment code, Terraform env blocks and pipeline variables."
+    code:
+      - lang: python
+        label: Agent Platform SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/deploy-an-agent
+        text: |
+          client.runtimes.update(
+              name="projects/<project-id>/locations/<region>/reasoningEngines/<agent-engine-id>",
+              config={
+                  "env_vars": {
+                      "<ENV_VAR_NAME>": {"secret": "<secret-id>", "version": "<version>"},
+                  },
+              },
+          )
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/secrets/add-iam-policy-binding
+        text: |
+          gcloud secrets add-iam-policy-binding "<secret-id>" \
+            --member="principal://<effective-identity>" \
+            --role="roles/secretmanager.secretAccessor"
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/vertex_ai_reasoning_engine.html.markdown
+        text: |
+          resource "google_vertex_ai_reasoning_engine" "agent" {
+            display_name = var.display_name
+            region       = var.region
+
+            spec {
+              identity_type = "AGENT_IDENTITY"
+
+              # Add secret_env after the agent's principal holds Secret Accessor on the secret
+              deployment_spec {
+                secret_env {
+                  name = "<ENV_VAR_NAME>"
+                  secret_ref {
+                    secret  = "<secret-id>"
+                    version = "<version>"
+                  }
+                }
+              }
+            }
+          }
+    note: "Secrets must live in the agent's own project and are read at container startup; don't grant Secret Accessor to the shared AI Platform Reasoning Engine or Agent Platform service agents, which every agent in the project can use."
+  authManagerProviders:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Agent Registry page."
+      - "Click the name of the agent that calls the tool, then click Identity."
+      - "In the Auth Providers section, click Add auth provider and enter a name and description naming the one tool it serves."
+      - "From the OAuth Type list, select OAuth (3 legged) for a tool that acts for a user, then click Create and continue."
+      - "Click Grant access to give this agent's identity the Agent Identity User role on the provider."
+      - "Copy the callback URL and register it on the tool's OAuth client application."
+      - "In the Auth provider credentials section, enter the Client ID, Client Secret, Token URL and Authorization URL, then click Add provider config."
+      - "Repeat for each other third-party tool, granting each provider only to the agents that call that tool."
+      - "Delete the tool's keys and tokens from the agent's code and environment variables."
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google (3-legged provider)
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/agent_identity_auth_provider.html.markdown
+        text: |
+          resource "google_agent_identity_auth_provider" "tool" {
+            project          = var.project_id
+            location         = var.region
+            auth_provider_id = "<tool-name>-3lo"
+            description      = "3-legged OAuth for <tool-name>"
+
+            auth_provider_type_params {
+              three_legged_oauth {
+                client_id                = var.oauth_client_id
+                client_secret_wo         = var.oauth_client_secret # write-only, kept out of state
+                client_secret_wo_version = 1
+                authorization_url        = "<authorization-url>"
+                token_url                = "<token-url>"
+                enable_pkce              = true
+              }
+            }
+          }
+      - lang: terraform
+        label: Terraform, hashicorp/google (grant to one agent)
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/agent_identity_auth_provider_iam.html.markdown
+        text: |
+          resource "google_agent_identity_auth_provider_iam_member" "agent" {
+            project          = var.project_id
+            location         = var.region
+            auth_provider_id = google_agent_identity_auth_provider.tool.auth_provider_id
+            role             = "roles/agentidentity.user"
+            member           = "principal://agents.global.org-${var.org_id}.system.id.goog/resources/aiplatform/projects/${var.project_number}/locations/${var.region}/reasoningEngines/${var.agent_engine_id}"
+          }
+      - lang: cli
+        label: gcloud (grant to one agent)
+        url: https://cloud.google.com/sdk/gcloud/reference/agent-identity/auth-providers/add-iam-policy-binding
+        text: |
+          gcloud agent-identity auth-providers add-iam-policy-binding "<auth-provider-name>" \
+            --project="<project-id>" \
+            --location="<region>" \
+            --role="roles/agentidentity.user" \
+            --member="principal://agents.global.org-<org-id>.system.id.goog/resources/aiplatform/projects/<project-number>/locations/<region>/reasoningEngines/<agent-engine-id>"
+    note: "Creating providers needs Agent Identity Admin or Editor; the client secret goes in through the console or a write-only Terraform variable rather than a command line, and the provider returns tokens to the agent's own process."
+  cmek:
+    verified: "2026-12-03"
+    steps:
+      - "Leave encryption_spec unset on agents whose data has no contractual key-custody requirement, so Google-managed keys apply."
+      - "For an agent that needs key custody, create a single-region Cloud KMS key ring and key in the agent's own region."
+      - "In the Google Cloud console, go to Security › Key Management, click the key ring and select the key's checkbox."
+      - "Click Show info panel, then click Add member."
+      - "In New members, enter service-<project-number>@gcp-sa-aiplatform.iam.gserviceaccount.com, select Cloud KMS CryptoKey Encrypter/Decrypter and click Save."
+      - "Create the agent with encryption_spec.kms_key_name set to the key's full resource name."
+      - "Record the key and its owner, because the key cannot be changed later without deploying a new instance."
+    code:
+      - lang: python
+        label: Agent Platform SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/deploy-an-agent
+        text: |
+          remote_agent = client.runtimes.create(
+              agent=local_agent,
+              config={
+                  "encryption_spec": {
+                      "kms_key_name": "projects/<project-id>/locations/<region>/keyRings/<key-ring>/cryptoKeys/<key-name>",
+                  },
+              },
+          )
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/vertex_ai_reasoning_engine.html.markdown
+        text: |
+          resource "google_vertex_ai_reasoning_engine" "agent" {
+            display_name = var.display_name
+            region       = var.region
+
+            # Only where a contract requires key custody; the key must be in var.region
+            encryption_spec {
+              kms_key_name = var.kms_key_name
+            }
+          }
+    note: "Agent Runtime takes only single-region keys in the agent's region (no global endpoint), and display names, descriptions, service-account emails, class method names and environment variables stay under Google's encryption even with CMEK."
+  memoryTtl:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Agent Platform Deployments page and click the agent that uses Memory Bank."
+      - "Click Service configuration › Memory bank."
+      - "In the Retention section, click Edit, set the memory expiration (TTL) to 30 days and click Save."
+      - "For a standalone instance, go to the Memory Bank page, click the instance, open the Configuration tab and make the same change in the Retention section."
+      - "In the agent's deployment code or Terraform, set ttl_config default_ttl to 2592000s so the next deployment keeps 30 days."
+      - "Set a longer default_ttl only for an agent whose purpose needs it, and record the reason in its change record."
+    code:
+      - lang: python
+        label: Agent Platform SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/memory-bank/setup
+        text: |
+          import agentplatform
+
+          client = agentplatform.Client(
+              project="<project-id>",
+              location="<region>",
+          )
+
+          client.runtimes.update(
+              name="projects/<project-id>/locations/<region>/reasoningEngines/<agent-engine-id>",
+              config={
+                  "context_spec": {
+                      "memory_bank_config": {
+                          # Keep the instance's other memory_bank_config settings in this dict.
+                          "ttl_config": {
+                              "default_ttl": f"{30 * 24 * 60 * 60}s",
+                          },
+                      }
+                  }
+              },
+          )
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/vertex_ai_reasoning_engine.html.markdown
+        text: |
+          resource "google_vertex_ai_reasoning_engine" "agent" {
+            display_name = var.display_name
+            region       = var.region
+
+            context_spec {
+              memory_bank_config {
+                ttl_config {
+                  # 30 days
+                  default_ttl = "2592000s"
+                }
+              }
+            }
+          }
+    note: "The default TTL is set by CreateMemory, UpdateMemory and GenerateMemories, so memories written before the change keep no expiry until they are next updated, and memory revisions follow their own memory_revision_default_ttl."
+  memoryIamConditions:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the IAM page and select the project that holds the Memory Bank."
+      - "Click Grant Access and enter the principal, such as the user or the agent's principal identifier."
+      - "Click Select a role and choose Agent Platform Memory Bank Viewer Role, Agent Platform Memory Bank Editor Role or Agent Platform Memory Bank User Role."
+      - "Under IAM condition (optional), click Add IAM condition and enter a title."
+      - "Click the Condition editor tab, enter api.getAttribute('aiplatform.googleapis.com/memoryScope', {})['user_id'] == '<user-id>' with the scope key your agent writes, and click Save."
+      - "Once the Edit condition panel closes, click Save again to update the allow policy."
+      - "Remove Agent Platform User and other unconditional roles that carry aiplatform.memories permissions from that principal with Edit principal, Delete and Save."
+      - "Grant an unconditional memory role only to the trusted callers that need ListMemories or PurgeMemories, and record them."
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/google_project_iam.html.markdown
+        text: |
+          resource "google_project_iam_member" "memory_own_scope" {
+            project = var.project_id
+            role    = "roles/aiplatform.memoryUser"
+            member  = var.member
+
+            condition {
+              title       = "Own memory scope"
+              description = "Memories whose scope user_id is this principal's"
+              expression  = "api.getAttribute('aiplatform.googleapis.com/memoryScope', {})['user_id'] == '<user-id>'"
+            }
+          }
+      - lang: bash
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/projects/add-iam-policy-binding
+        text: |
+          cat > memory-condition.yaml <<'EOF'
+          title: Own memory scope
+          expression: "api.getAttribute('aiplatform.googleapis.com/memoryScope', {})['user_id'] == '<user-id>'"
+          EOF
+
+          gcloud projects add-iam-policy-binding "<project-id>" \
+            --member="<principal>" \
+            --role="roles/aiplatform.memoryUser" \
+            --condition-from-file=memory-condition.yaml
+    note: "Conditions don't apply to ListMemories and PurgeMemories, which need an unconditional role, and a project allow policy holds at most 1,500 unique principals, so grant to groups where users are many."
+  agentGatewayBinding:
+    verified: "2026-12-03"
+    steps:
+      - "Before binding, allow the agent's essential platform endpoints at the gateway, as Agent Registry registrations or a UAP rule listing those hostnames, so the agent's calls don't fail with 498."
+      - "For a gateway in another project, create a custom role with networkservices.agentGateways.get and networkservices.operations.get there and grant it to the agent project's AI Platform service agent."
+      - "In the config passed to client.runtimes.create, set agent_gateway_config.agent_to_anywhere_config.agent_gateway to the gateway's resource name and identity_type to AGENT_IDENTITY."
+      - "Leave GOOGLE_API_PREVENT_AGENT_TOKEN_SHARING_FOR_GCP_SERVICES out of env_vars, although Google's sample sets it."
+      - "Register the agent in Agent Registry in the gateway's project and region."
+      - "In the Google Cloud console, go to the Agent Platform Deployments page, click the agent, click Service configuration and then Deployment details, and check the gateway under Deployment spec."
+      - "Bind every agent in the same project and region to that same Agent-to-Anywhere gateway."
+      - "For an agent created before 29 April 2026 or without AGENT_IDENTITY, deploy a new instance with both settings and move callers to it."
+      - "Before changing the binding on an existing agent, set traffic_config.traffic_split_always_latest or leave traffic_config unset, because the change archives every earlier revision for good."
+    code:
+      - lang: python
+        label: Agent Platform SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/agent-gateway-runtime-deploy
+        text: |
+          import agentplatform
+          from agentplatform import types
+
+          client = agentplatform.Client(
+              project="<project-id>",
+              location="<region>",
+          )
+
+          # local_agent is the agent object your code builds
+          remote_agent = client.runtimes.create(
+              agent=local_agent,
+              config={
+                  "agent_gateway_config": {
+                      "agent_to_anywhere_config": {
+                          "agent_gateway": "projects/<gateway-project-id>/locations/<region>/agentGateways/<gateway-name>",
+                      },
+                  },
+                  "identity_type": types.IdentityType.AGENT_IDENTITY,
+              },
+          )
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/vertex_ai_reasoning_engine.html.markdown
+        text: |
+          resource "google_vertex_ai_reasoning_engine" "agent" {
+            display_name = var.display_name
+            region       = var.region
+
+            spec {
+              # Required whenever agent_gateway_config is set
+              identity_type = "AGENT_IDENTITY"
+
+              deployment_spec {
+                agent_gateway_config {
+                  agent_to_anywhere_config {
+                    agent_gateway = "projects/<gateway-project-id>/locations/<region>/agentGateways/<gateway-name>"
+                  }
+                }
+              }
+            }
+          }
+    note: "Binding sends all the agent's outbound calls, platform APIs included, through the gateway's default-deny policy, and Google's page provisions it with google-beta although the hashicorp/google resource page lists agent_gateway_config without a Beta marker."
+  approvedGatewaysConstraint:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Organization policies page and select the organization in the project picker."
+      - "Click Custom constraint and enter a Display name, the Constraint ID custom.allowlistedEgressAgentGatewaysForAgentEngine and a Description."
+      - "In Resource type, select aiplatform.googleapis.com/ReasoningEngine, and under Enforcement method select enforcement on both CREATE and UPDATE."
+      - "Click Edit condition, enter the condition that requires agentToAnywhereConfig.agentGateway to be set and in your list of approved gateways, and click Save."
+      - "Under Action, select Allow and click Create constraint."
+      - "Select the new constraint in the Organization policies list and click Manage policy."
+      - "Select Override parent's policy, click Add a rule and set Enforcement to on."
+      - "Click Test changes and review the agents the simulation reports."
+      - "Click Set policy."
+      - "Add each newly approved gateway to the condition's list before any agent is bound to it."
+    code:
+      - lang: yaml
+        label: Custom constraint (constraint-agent-gateway-egress.yaml)
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/agent-gateway-runtime-deploy
+        text: |
+          name: organizations/<org-id>/customConstraints/custom.allowlistedEgressAgentGatewaysForAgentEngine
+          resource_types:
+          - aiplatform.googleapis.com/ReasoningEngine
+          condition: >-
+            has(resource.spec.deploymentSpec.agentGatewayConfig.agentToAnywhereConfig.agentGateway) &&
+            resource.spec.deploymentSpec.agentGatewayConfig.agentToAnywhereConfig.agentGateway != '' &&
+            (resource.spec.deploymentSpec.agentGatewayConfig.agentToAnywhereConfig.agentGateway in [
+              'projects/<gateway-project-id>/locations/<region>/agentGateways/<gateway-name>'
+            ])
+          method_types:
+          - CREATE
+          - UPDATE
+          action_type: ALLOW
+          display_name: Restrict Reasoning Engine Egress to Approved Agent Gateways
+          description: Reasoning Engines can only be bound to a pre-approved list of Agent Gateway instances.
+      - lang: yaml
+        label: Organization policy (policy-agent-gateway-egress.yaml)
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/agent-gateway-runtime-deploy
+        text: |
+          name: organizations/<org-id>/policies/custom.allowlistedEgressAgentGatewaysForAgentEngine
+          spec:
+            rules:
+            - enforce: true
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/org-policies/set-custom-constraint
+        text: |
+          gcloud org-policies set-custom-constraint constraint-agent-gateway-egress.yaml
+          gcloud org-policies set-policy policy-agent-gateway-egress.yaml
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/org_policy_custom_constraint.html.markdown
+        text: |
+          resource "google_org_policy_custom_constraint" "approved_gateways" {
+            name         = "custom.allowlistedEgressAgentGatewaysForAgentEngine"
+            parent       = "organizations/${var.org_id}"
+            display_name = "Restrict Reasoning Engine Egress to Approved Agent Gateways"
+            description  = "Reasoning Engines can only be bound to a pre-approved list of Agent Gateway instances."
+
+            action_type    = "ALLOW"
+            condition      = "has(resource.spec.deploymentSpec.agentGatewayConfig.agentToAnywhereConfig.agentGateway) && resource.spec.deploymentSpec.agentGatewayConfig.agentToAnywhereConfig.agentGateway != '' && resource.spec.deploymentSpec.agentGatewayConfig.agentToAnywhereConfig.agentGateway in ['projects/<gateway-project-id>/locations/<region>/agentGateways/<gateway-name>']"
+            method_types   = ["CREATE", "UPDATE"]
+            resource_types = ["aiplatform.googleapis.com/ReasoningEngine"]
+          }
+
+          resource "google_org_policy_policy" "approved_gateways" {
+            name   = "organizations/${var.org_id}/policies/${google_org_policy_custom_constraint.approved_gateways.name}"
+            parent = "organizations/${var.org_id}"
+
+            spec {
+              rules {
+                enforce = "TRUE"
+              }
+            }
+          }
+    note: "The policy takes up to 15 minutes to apply, and with UPDATE enforced an existing agent bound to an unlisted gateway can't be changed until the change binds it to an approved one."
+  gatewayAccessAuthorization:
+    verified: "2026-12-03"
+    steps:
+      - "When adding a new gateway on the Gateways page, select Audit-only in the Access Authorization section and click Add Gateway."
+      - "During the Audit-only period, review the gateway's audit logs and add UAP allow rules for the legitimate requests that no rule matched."
+      - "In the Google Cloud console, go to the Gateways page and click the gateway."
+      - "On the Details tab, next to Access authorization, click Edit access authorization."
+      - "Select Enforce policies and click Save."
+      - "Describe the IAP authorization extension and check that failOpen is false and that metadata has no iamEnforcementMode or has it set to ENFORCED, never DRY_RUN."
+    code:
+      - lang: yaml
+        label: IAP authorization extension (authz-extension.yaml)
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/govern/gateways/manage-agent-gateways
+        text: |
+          name: <iap-authz-extension-name>
+          service: iap.googleapis.com
+          failOpen: false
+          timeout: 1s
+          metadata:
+            iapPolicyVersion: "V2"
+            # No iamEnforcementMode: the extension enforces policies
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/service-extensions/authz-extensions/import
+        text: |
+          gcloud service-extensions authz-extensions import "<iap-authz-extension-name>" \
+            --source="authz-extension.yaml" \
+            --location="<region>" \
+            --project="<gateway-project-id>"
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/network_services_authz_extension.html.markdown
+        text: |
+          resource "google_network_services_authz_extension" "iap" {
+            project   = var.gateway_project_id
+            location  = var.region
+            name      = "<iap-authz-extension-name>"
+            service   = "iap.googleapis.com"
+            timeout   = "1s"
+            fail_open = false
+
+            # No iamEnforcementMode key: the extension enforces policies
+            metadata = {
+              iapPolicyVersion = "V2"
+            }
+          }
+    note: "An enforcing Agent-to-Anywhere gateway blocks every request without an explicit allow, so the agents' UAP allow rules, essential platform endpoints included, go in before Enforce policies is saved."
+  unifiedAccessPolicies:
+    verified: "2026-12-03"
+    steps:
+      - "Turn enforcement off for the managed constraint Disable binding access policy to resource (constraints/iam.managed.disableAccessPolicyBindings) on the gateway's project, because it is on by default for new organizations and blocks the binding."
+      - "In the Google Cloud console, go to the Policies page and select the gateway's project in the project selector."
+      - "Click Create, click the Policy field, select Create new policy and enter a Policy name for the agent."
+      - "In Add Rules, expand Rule 1, enter a Rule description and set Rule effect to Allow."
+      - "Under Select principals, select Specific agents and choose the agent."
+      - "Under Select resource(s), open the Custom tab, enter the condition naming the agent's approved MCP server and tool, and click Save."
+      - "Click Add a rule, enter a Rule description, set Rule effect to Deny, and under Select principals choose All agents in this project in Principal sets."
+      - "Under Select resource(s), open the Custom tab, enter destination.agent_registry.mcp_server.tool.annotations.destructive_hint == true and click Save."
+      - "Click Create; the console binds the policy to the selected project."
+      - "Repeat for each agent with its own servers, tools and endpoints, and leave out any rule on destination.is_registered == false that has no destination.unregistered.host list."
+    code:
+      - lang: json
+        label: Policy rules file (rules.json)
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/govern/policies/configure-iam-policies-uap
+        text: |
+          [
+            {
+              "description": "Allow the agent to call its approved MCP tool",
+              "effect": "ALLOW",
+              "principals": [
+                "principal://agents.global.org-<org-id>.system.id.goog/resources/aiplatform/projects/<project-number>/locations/<region>/reasoningEngines/<agent-engine-id>"
+              ],
+              "operation": {
+                "permissions": ["iap.googleapis.com/resources.egressViaIAP"]
+              },
+              "conditions": {
+                "iap.googleapis.com": {
+                  "expression": "destination.agent_registry.mcp_server.name == 'projects/<gateway-project-id>/locations/<region>/mcpServers/<mcp-server-id>' && destination.agent_registry.mcp_server.tool.name == '<tool-name>'"
+                }
+              }
+            },
+            {
+              "description": "Deny destructive MCP tools to every agent in the project",
+              "effect": "DENY",
+              "principals": [
+                "principalSet://agents.global.org-<org-id>.system.id.goog/attribute.platformContainer/aiplatform/projects/<project-number>"
+              ],
+              "operation": {
+                "permissions": ["iap.googleapis.com/resources.egressViaIAP"]
+              },
+              "conditions": {
+                "iap.googleapis.com": {
+                  "expression": "destination.agent_registry.mcp_server.tool.annotations.destructive_hint == true"
+                }
+              }
+            }
+          ]
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/iam/access-policies/create
+        text: |
+          gcloud iam access-policies create "<policy-id>" \
+            --project="<gateway-project-id>" \
+            --location=global \
+            --display-name="<agent-name> egress" \
+            --details-rules=rules.json
+
+          gcloud iam policy-bindings create "<binding-id>" \
+            --project="<gateway-project-id>" \
+            --location=global \
+            --policy-kind=access \
+            --policy="projects/<gateway-project-id>/locations/global/accessPolicies/<policy-id>" \
+            --target-resource="//cloudresourcemanager.googleapis.com/projects/<gateway-project-id>"
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/iam_project_access_policy.html.markdown
+        text: |
+          resource "google_iam_project_access_policy" "agent_egress" {
+            project          = var.gateway_project_id
+            location         = "global"
+            access_policy_id = "<policy-id>"
+            display_name     = "<agent-name> egress"
+
+            details {
+              rules {
+                description = "Allow the agent to call its approved MCP tool"
+                effect      = "ALLOW"
+                principals  = [var.agent_principal]
+                operation {
+                  permissions = ["iap.googleapis.com/resources.egressViaIAP"]
+                }
+                conditions {
+                  service    = "iap.googleapis.com"
+                  expression = "destination.agent_registry.mcp_server.name == 'projects/<gateway-project-id>/locations/<region>/mcpServers/<mcp-server-id>' && destination.agent_registry.mcp_server.tool.name == '<tool-name>'"
+                }
+              }
+
+              rules {
+                description = "Deny destructive MCP tools to every agent in the project"
+                effect      = "DENY"
+                principals  = [var.project_agents_principal_set]
+                operation {
+                  permissions = ["iap.googleapis.com/resources.egressViaIAP"]
+                }
+                conditions {
+                  service    = "iap.googleapis.com"
+                  expression = "destination.agent_registry.mcp_server.tool.annotations.destructive_hint == true"
+                }
+              }
+            }
+          }
+
+          resource "google_iam_projects_policy_binding" "agent_egress" {
+            project           = var.gateway_project_id
+            location          = "global"
+            policy_binding_id = "<binding-id>"
+            policy_kind       = "ACCESS"
+            policy            = "projects/${var.gateway_project_id}/locations/global/accessPolicies/${google_iam_project_access_policy.agent_egress.access_policy_id}"
+
+            target {
+              resource = "//cloudresourcemanager.googleapis.com/projects/${var.gateway_project_id}"
+            }
+          }
+    note: "Deny rules are evaluated before allow rules, policies apply only through a gateway whose IAP extension uses iapPolicyVersion V2, and the console's condition builder supports only a subset of the CEL attributes, so destructive_hint goes in the Custom tab."
+  modelArmorGateway:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Model Armor page in the template project and click Create Template."
+      - "Enter a Template ID and, in the Location type section, select the gateway's region."
+      - "In the Detections section, turn on Malicious URL detection, Prompt injection and jailbreak detection at confidence level High, and Sensitive Data Protection."
+      - "Expand Additional configurations (optional), select Inspect and block under Enforcement mode and click Create."
+      - "On the IAM page of the gateway project, grant service-<gateway-project-number>@gcp-sa-dep.iam.gserviceaccount.com Model Armor Callout User and Service Usage Consumer, then Model Armor User on the template project."
+      - "Go to the Gateways page and click the Agent-to-Anywhere gateway."
+      - "On the Details tab, in the AI Security section, click Edit request template, select the template and click Save."
+      - "Click Edit response template, select the same template and click Save."
+      - "Repeat on the Client-to-Agent gateway, granting the AI Platform Reasoning Engine Service Agent Model Armor Callout User on the agent project and Model Armor User on the template project."
+      - "When adding a new gateway, turn on Enable Model Armor in the AI Security section, select the template and keep Use same template for requests and responses selected."
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/model_armor_template.html.markdown
+        text: |
+          resource "google_model_armor_template" "agent_gateway" {
+            project     = var.template_project_id
+            location    = var.region # the gateway's region
+            template_id = "<template-id>"
+
+            filter_config {
+              sdp_settings {
+                basic_config {
+                  filter_enforcement = "ENABLED"
+                }
+              }
+              pi_and_jailbreak_filter_settings {
+                filter_enforcement = "ENABLED"
+                confidence_level   = "HIGH"
+              }
+              malicious_uri_filter_settings {
+                filter_enforcement = "ENABLED"
+              }
+            }
+
+            template_metadata {
+              enforcement_type = "INSPECT_AND_BLOCK"
+            }
+          }
+      - lang: cli
+        label: gcloud (egress gateway service agent)
+        url: https://cloud.google.com/sdk/gcloud/reference/projects/add-iam-policy-binding
+        text: |
+          gcloud projects add-iam-policy-binding "<gateway-project-id>" \
+            --member="serviceAccount:service-<gateway-project-number>@gcp-sa-dep.iam.gserviceaccount.com" \
+            --role="roles/modelarmor.calloutUser"
+
+          gcloud projects add-iam-policy-binding "<gateway-project-id>" \
+            --member="serviceAccount:service-<gateway-project-number>@gcp-sa-dep.iam.gserviceaccount.com" \
+            --role="roles/serviceusage.serviceUsageConsumer"
+
+          gcloud projects add-iam-policy-binding "<template-project-id>" \
+            --member="serviceAccount:service-<gateway-project-number>@gcp-sa-dep.iam.gserviceaccount.com" \
+            --role="roles/modelarmor.user"
+    note: "gcloud model-armor templates create has no flag for the enforcement type, so the blocking template is made in the console or Terraform, in the same region as the gateway."
+  modelArmorFloor:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Model Armor page and select the agent project."
+      - "Go to the Floor settings tab and click Configure floor settings."
+      - "Select Custom."
+      - "In the Detections section, turn on Prompt injection and jailbreak detection, Malicious URL detection and Sensitive Data Protection."
+      - "In the Services section, select Agent Platform."
+      - "In the Agent Platform section, select Inspect only, select Enable Cloud Logging in the Logs section and click Save floor settings."
+      - "Review the floor setting detector results in Cloud Logging for the Inspect only period."
+      - "Click Configure floor settings again, select Inspect and block violations in the Agent Platform section and click Save floor settings."
+    code:
+      - lang: cli
+        label: gcloud
+        url: https://docs.cloud.google.com/model-armor/configure-floor-settings
+        text: |
+          gcloud model-armor floorsettings update \
+            --full-uri='projects/<project-id>/locations/global/floorSetting' \
+            --pi-and-jailbreak-filter-settings-enforcement=ENABLED \
+            --pi-and-jailbreak-filter-settings-confidence-level=HIGH \
+            --malicious-uri-filter-settings-enforcement=ENABLED \
+            --basic-config-filter-enforcement=ENABLED \
+            --enable-floor-setting-enforcement=true \
+            --add-integrated-services=AI_PLATFORM \
+            --vertex-ai-enforcement-type=INSPECT_AND_BLOCK \
+            --enable-vertex-ai-cloud-logging
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/model_armor_floorsetting.html.markdown
+        text: |
+          resource "google_model_armor_floorsetting" "agent_project" {
+            parent   = "projects/${var.project_id}"
+            location = "global"
+
+            filter_config {
+              sdp_settings {
+                basic_config {
+                  filter_enforcement = "ENABLED"
+                }
+              }
+              pi_and_jailbreak_filter_settings {
+                filter_enforcement = "ENABLED"
+                confidence_level   = "HIGH"
+              }
+              malicious_uri_filter_settings {
+                filter_enforcement = "ENABLED"
+              }
+            }
+
+            enable_floor_setting_enforcement = true
+            integrated_services              = ["AI_PLATFORM"]
+
+            ai_platform_floor_setting {
+              inspect_and_block    = true
+              enable_cloud_logging = true
+            }
+          }
+    note: "The Agent Platform integration is set only on a project's floor, not a folder's or organisation's, so each agent project gets its own, and changing it needs Model Armor Floor Setting Admin."
+  modelArmorFloorConstraint:
+    verified: "2026-12-03"
+    steps:
+      - "Finish each agent project's Inspect only period and set its floor to Inspect and block violations first, because the policy refuses changes to a project floor that only inspects."
+      - "In the Google Cloud console, go to the Organization policies page and select the organization in the project picker."
+      - "Click Custom constraint and enter a Display name, a Constraint ID such as custom.requireAgentPlatformFloor and a Description."
+      - "In Resource type, select modelarmor.googleapis.com/FloorSetting, and under Enforcement method select enforcement on both CREATE and UPDATE."
+      - "Click Edit condition, enter the condition from the constraint file below and click Save."
+      - "Under Action, select Allow and click Create constraint."
+      - "Select the new constraint in the Organization policies list and click Manage policy."
+      - "Select Override parent's policy, click Add a rule and set Enforcement to on."
+      - "Click Test changes, then click Set policy."
+    code:
+      - lang: yaml
+        label: Custom constraint (constraint-floor.yaml)
+        url: https://docs.cloud.google.com/model-armor/access-control/custom-constraints
+        text: |
+          name: organizations/<org-id>/customConstraints/custom.requireAgentPlatformFloor
+          resourceTypes:
+          - modelarmor.googleapis.com/FloorSetting
+          methodTypes:
+          - CREATE
+          - UPDATE
+          condition: "has(resource.filterConfig.piAndJailbreakFilterSettings.filterEnforcement) && resource.filterConfig.piAndJailbreakFilterSettings.filterEnforcement == 'ENABLED' && (!resource.name.startsWith('projects/') || (has(resource.aiPlatformFloorSetting.inspectAndBlock) && resource.aiPlatformFloorSetting.inspectAndBlock == true))"
+          actionType: ALLOW
+          displayName: Require prompt injection filter and Agent Platform blocking on floor settings
+          description: Floor settings must keep the prompt injection and jailbreak filter enabled, and a project floor must inspect and block Agent Platform traffic.
+      - lang: yaml
+        label: Organization policy (policy-floor.yaml)
+        url: https://docs.cloud.google.com/model-armor/access-control/custom-constraints
+        text: |
+          name: organizations/<org-id>/policies/custom.requireAgentPlatformFloor
+          spec:
+            rules:
+            - enforce: true
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/org-policies/set-custom-constraint
+        text: |
+          gcloud org-policies set-custom-constraint constraint-floor.yaml
+          gcloud org-policies set-policy policy-floor.yaml
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/org_policy_custom_constraint.html.markdown
+        text: |
+          resource "google_org_policy_custom_constraint" "agent_platform_floor" {
+            name         = "custom.requireAgentPlatformFloor"
+            parent       = "organizations/${var.org_id}"
+            display_name = "Require prompt injection filter and Agent Platform blocking on floor settings"
+            description  = "Floor settings must keep the prompt injection and jailbreak filter enabled, and a project floor must inspect and block Agent Platform traffic."
+
+            action_type    = "ALLOW"
+            condition      = "has(resource.filterConfig.piAndJailbreakFilterSettings.filterEnforcement) && resource.filterConfig.piAndJailbreakFilterSettings.filterEnforcement == 'ENABLED' && (!resource.name.startsWith('projects/') || (has(resource.aiPlatformFloorSetting.inspectAndBlock) && resource.aiPlatformFloorSetting.inspectAndBlock == true))"
+            method_types   = ["CREATE", "UPDATE"]
+            resource_types = ["modelarmor.googleapis.com/FloorSetting"]
+          }
+
+          resource "google_org_policy_policy" "agent_platform_floor" {
+            name   = "organizations/${var.org_id}/policies/${google_org_policy_custom_constraint.agent_platform_floor.name}"
+            parent = "organizations/${var.org_id}"
+
+            spec {
+              rules {
+                enforce = "TRUE"
+              }
+            }
+          }
+    note: "Google documents CREATE or CREATE and UPDATE as the method types, the condition exempts folder and organisation floors because the Agent Platform setting exists only on project floors, and a floor that already breaks the rule stays until it is next changed."
+  modelArmorResidencyConstraint:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Organization policies page and select the organization in the project picker."
+      - "Select Require Model Armor Template Data Residency Compliance from the list and click Manage policy."
+      - "On the Edit policy page, select Override parent's policy, click Add a rule and set Enforcement to on."
+      - "Click Set policy."
+      - "For a project whose templates need features not hosted in their location, have an Organization Policy Administrator select that project, click Manage policy, select Override parent's policy, add a rule with Enforcement off and click Set policy."
+      - "Record each such project, the features it needs and the approver."
+    code:
+      - lang: yaml
+        label: Organization policy (policy.yaml)
+        url: https://docs.cloud.google.com/organization-policy/create-organization-policies
+        text: |
+          name: organizations/<org-id>/policies/modelarmor.managed.requireTemplateDataResidencyCompliance
+          spec:
+            rules:
+            - enforce: true
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/org-policies/set-policy
+        text: |
+          gcloud org-policies set-policy policy.yaml --update-mask=spec
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/org_policy_policy.html.markdown
+        text: |
+          resource "google_org_policy_policy" "model_armor_residency" {
+            name   = "organizations/${var.org_id}/policies/modelarmor.managed.requireTemplateDataResidencyCompliance"
+            parent = "organizations/${var.org_id}"
+
+            spec {
+              rules {
+                enforce = "TRUE"
+              }
+            }
+          }
+    note: "Google enforces this managed constraint by default, so setting it explicitly at the organisation keeps it enforced if a parent default changes, and existing templates are unaffected until they are next updated."
+  toolConfirmation:
+    verified: "2026-12-03"
+    steps:
+      - "List the agent's tools that send messages, make payments, delete data or change permissions."
+      - "Wrap each of those functions as FunctionTool(<function>, require_confirmation=True) in the agent's tools list."
+      - "Leave read-only tools without require_confirmation."
+      - "Make the client that runs the agent show the adk_request_confirmation request to the user and return a function_response named adk_request_confirmation with the confirmed status."
+      - "Check which session service the deployed agent uses, because Google lists DatabaseSessionService and VertexAiSessionService as unsupported for Tool Confirmation."
+      - "Test a confirmed and a refused call on that session service before release, and record the result in the change record."
+    code:
+      - lang: python
+        label: ADK for Python
+        url: https://adk.dev/tools-custom/confirmation/
+        text: |
+          from google.adk import Agent
+          from google.adk.tools.function_tool import FunctionTool
+
+
+          def send_payment(amount: float, payee: str) -> dict[str, str]:
+              """Sends a payment to the payee."""
+              return {"status": "ok"}
+
+
+          root_agent = Agent(
+              name="<agent-name>",
+              instruction="<instruction>",
+              tools=[
+                  # The agent pauses for a yes or no from the user before this tool runs
+                  FunctionTool(send_payment, require_confirmation=True),
+              ],
+          )
+    note: "ADK's page lists DatabaseSessionService and VertexAiSessionService as not supported by Tool Confirmation, so whether the agent pauses depends on the session service the deployment uses."
+  pscInterface:
+    verified: "2026-12-03"
+    steps:
+      - "Create a subnet of at least /28 in the agent's region in your VPC, from a range the agent can reach."
+      - "In the Google Cloud console, go to the Private Service Connect page and click Network attachments."
+      - "Click Create network attachment, enter a Name and select the Network, Region and Subnetwork."
+      - "Select Automatically accept connections for all projects, as Google's Agent Platform setup uses, and click Create network attachment."
+      - "Grant service-<project-number>@gcp-sa-aiplatform.iam.gserviceaccount.com Compute Network Admin, or a custom role with compute.networkAttachments.get, compute.networkAttachments.update and compute.regionOperations.get, on the attachment's project."
+      - "Grant the same service agent DNS Peer (roles/dns.peer) if the agent resolves names from your private Cloud DNS zones."
+      - "In the config passed to client.runtimes.create, set psc_interface_config.network_attachment to the attachment, and dns_peering_configs for your private zones."
+      - "Route the agent's internet traffic from the attachment subnet through your proxy, with Cloud NAT behind it, and add firewall rules that allow only the private services the agent uses."
+      - "Set max_instances to 100 or less, the limit with a PSC interface."
+      - "For an existing agent, deploy a new instance with the attachment, because the PSC interface can't be changed in place."
+    code:
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/compute/network-attachments/create
+        text: |
+          gcloud compute network-attachments create "<attachment-name>" \
+            --project="<project-id>" \
+            --region="<region>" \
+            --connection-preference=ACCEPT_AUTOMATIC \
+            --subnets="<subnet-name>"
+      - lang: python
+        label: Agent Platform SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/deploy-an-agent
+        text: |
+          remote_agent = client.runtimes.create(
+              agent=local_agent,
+              config={
+                  "psc_interface_config": {
+                      "network_attachment": "projects/<project-id>/regions/<region>/networkAttachments/<attachment-name>",
+                      "dns_peering_configs": [
+                          {
+                              "domain": "<private-zone-dns-name>",
+                              "target_project": "<vpc-project-id>",
+                              "target_network": "<vpc-network-name>",
+                          },
+                      ],
+                  },
+              },
+          )
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/vertex_ai_reasoning_engine.html.markdown
+        text: |
+          resource "google_compute_network_attachment" "agents" {
+            name                  = "<attachment-name>"
+            region                = var.region
+            connection_preference = "ACCEPT_AUTOMATIC"
+            subnetworks           = [var.subnet_id]
+          }
+
+          resource "google_vertex_ai_reasoning_engine" "agent" {
+            display_name = var.display_name
+            region       = var.region
+
+            spec {
+              deployment_spec {
+                psc_interface_config {
+                  network_attachment = google_compute_network_attachment.agents.id
+                }
+              }
+            }
+          }
+    note: "Without VPC Service Controls the attachment carries the agent into your VPC, which has no internet path until you add one, and inside a perimeter it is the only way to give the agent internet access."
+  sandboxTtl:
+    verified: "2026-12-03"
+    steps:
+      - "Measure how long the agent's code-execution sessions run, from start to last call."
+      - "In the code that creates sandboxes, set ttl on types.CreateRuntimeSandboxConfig to that length in seconds, for example 3600s for an hour."
+      - "Call client.sandboxes.delete with the sandbox name when the task ends."
+      - "List the agent's sandboxes with client.sandboxes.list on a schedule and delete any that outlived their task."
+    code:
+      - lang: python
+        label: Agent Platform SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/sandbox/code-execution-quickstart
+        text: |
+          import agentplatform
+          from agentplatform import types
+
+          client = agentplatform.Client(project="<project-id>", location="<region>")
+
+          operation = client.sandboxes.create(
+              spec={"code_execution_environment": {}},
+              name="projects/<project-id>/locations/<region>/reasoningEngines/<agent-engine-id>",
+              config=types.CreateRuntimeSandboxConfig(
+                  display_name="<sandbox-name>",
+                  # The session's expected length
+                  ttl="3600s",
+              ),
+          )
+          sandbox_name = operation.response.name
+
+          # When the task ends
+          client.sandboxes.delete(name=sandbox_name)
+    note: "Without a ttl a sandbox keeps its state for up to 14 days, each execute_code call restarts the TTL, and an existing sandbox's configuration can't be changed, only deleted and created again."
+  managedAgentsNetwork:
+    verified: "2026-12-03"
+    steps:
+      - "For each managed agent, list the domains its tasks need, or none."
+      - "For an agent that needs none, leave network out of base_environment so network access stays off."
+      - "For an agent that needs some, add one {\"domain\": \"<domain>\"} entry per domain to base_environment.network.allowlist in the agents.create call."
+      - "Never use \"*\" as a domain, although Google's create examples do, because it allows connections to all domains."
+      - "For an existing agent, send a PATCH with update_mask=base_environment through the REST API with the narrowed allowlist and the agent's existing sources, because the Python SDK has no update method."
+      - "Review each agent with client.agents.get and remove domains its tasks no longer use."
+      - "Add a pipeline check that rejects any agent definition whose allowlist contains \"*\"."
+    code:
+      - lang: python
+        label: Google Gen AI SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/managed-agents/create-manage
+        text: |
+          from google import genai
+
+          client = genai.Client(
+              vertexai=True,
+              project="<project-id>",
+              location="global",
+          )
+
+          agent = client.agents.create(
+              id="<agent-id>",
+              base_agent="antigravity-preview-05-2026",
+              system_instruction="<instructions>",
+              base_environment={
+                  "type": "remote",
+                  # Named domains only; omit "network" entirely for no access
+                  "network": {
+                      "allowlist": [{"domain": "<approved-domain>"}]
+                  },
+              },
+          )
+    note: "The Managed Agents API is Pre-GA in the global location only, and network access in its environment is off until an allowlist is given."
+  maxInstances:
+    verified: "2026-12-03"
+    steps:
+      - "Estimate each agent's peak concurrent requests and the instances that needs at its container_concurrency."
+      - "In the Google Cloud console, go to the Agent Platform Deployments page."
+      - "Find the agent's row and, under the Telemetry configuration column, click Configure to open the Service configuration panel."
+      - "Under Containers › Scaling, enter that number as the Maximum number of instances, for example 10."
+      - "Leave the Memory and CPU limits under Resources at their defaults."
+      - "Click Update."
+      - "Set the same max_instances in the agent's deployment code or Terraform so the next deployment keeps it."
+      - "Raise it only through a change request when monitoring shows the agent at the limit under legitimate load."
+    code:
+      - lang: python
+        label: Agent Platform SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/deploy-an-agent
+        text: |
+          remote_agent = client.runtimes.create(
+              agent=local_agent,
+              config={
+                  # Sized to expected load; resource_limits left at the default
+                  "max_instances": 10,
+              },
+          )
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/vertex_ai_reasoning_engine.html.markdown
+        text: |
+          resource "google_vertex_ai_reasoning_engine" "agent" {
+            display_name = var.display_name
+            region       = var.region
+
+            spec {
+              deployment_spec {
+                # Sized to expected load per agent
+                max_instances = 10
+              }
+            }
+          }
+    note: "The setting is Preview, accepts 1 to 1,000 (1 to 100 with VPC Service Controls or a PSC interface), and a change creates a new revision because max_instances is a versioned field."
+  trafficConfig:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to Govern › Deployments and click the agent."
+      - "Go to the Revisions tab and click Manage traffic."
+      - "Under Split mode, select Manual."
+      - "Give the new revision a small percentage, such as 10, and the current revision the rest, so the total is 100."
+      - "Select Save."
+      - "Watch the new revision's errors and traces, then raise its share in steps with Manage traffic."
+      - "To roll back, open Manage traffic and set the previous revision to 100."
+    code:
+      - lang: python
+        label: Agent Platform SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/manage-revisions-and-traffic
+        text: |
+          import agentplatform
+
+          client = agentplatform.Client(
+              project="<project-id>",
+              location="<region>",
+              http_options={"api_version": "v1beta1"},
+          )
+
+          client.runtimes.update(
+              name="projects/<project-id>/locations/<region>/reasoningEngines/<agent-engine-id>",
+              config={
+                  "traffic_config": {
+                      "trafficSplitManual": {
+                          "targets": [
+                              {
+                                  "runtimeRevisionName": "projects/<project-id>/locations/<region>/reasoningEngines/<agent-engine-id>/runtimeRevisions/<current-revision-id>",
+                                  "percent": 90,
+                              },
+                              {
+                                  "runtimeRevisionName": "projects/<project-id>/locations/<region>/reasoningEngines/<agent-engine-id>/runtimeRevisions/<new-revision-id>",
+                                  "percent": 10,
+                              },
+                          ]
+                      }
+                  }
+              },
+          )
+      - lang: terraform
+        label: Terraform, hashicorp/google-beta
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/vertex_ai_reasoning_engine.html.markdown
+        text: |
+          resource "google_vertex_ai_reasoning_engine" "agent" {
+            provider     = google-beta
+            display_name = var.display_name
+            region       = var.region
+
+            # traffic_config is Beta; start with traffic_split_always_latest {} on first create
+            traffic_config {
+              traffic_split_manual {
+                targets {
+                  runtime_revision_name = "PREVIOUS"
+                  percent               = 90
+                }
+                targets {
+                  runtime_revision_name = "LATEST"
+                  percent               = 10
+                }
+              }
+            }
+          }
+    note: "Revisions and traffic splitting are Preview on v1beta1, a manual split can name only active revisions, and a query sent to a specific revision's path bypasses the split."
+  registryManagementBoundary:
+    verified: "2026-12-03"
+    steps:
+      - "Choose the folder, or the organisation, that contains every project that deploys agents."
+      - "Enable the Resource Manager API on the project you run the configuration from."
+      - "Create a boundary on that folder or organisation without a tag filter, so it includes all its child projects."
+      - "Create a capability configuration with type agent-management that attaches the boundary and names your governance project, which sits directly under the same parent, as the management project."
+      - "Grant Agent Registry discovery roles on the management project to the teams and orchestrators that search the registry."
+      - "List agents on the management project in each region your agents use and check that agents from member projects appear."
+      - "Restrict local Service and Binding creation in member projects with an organization policy constraint or an IAM deny policy, so manual registrations go to the management project."
+      - "Move any new agent project into the boundary's folder before it deploys agents."
+    code:
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/resource-manager/capability-configs/create
+        text: |
+          gcloud resource-manager boundaries create "<boundary-id>" \
+            --folder="<folder-id>" \
+            --display-name="<boundary-name>"
+
+          gcloud resource-manager capability-configs create "<capability-config-id>" \
+            --folder="<folder-id>" \
+            --types=agent-management \
+            --boundaries="folders/<folder-id>/boundaries/<boundary-id>" \
+            --management-project="projects/<management-project-number>" \
+            --display-name="<display-name>"
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/resource_manager_capability_config.html.markdown
+        text: |
+          resource "google_resource_manager_boundary" "agents" {
+            parent       = "folders/${var.folder_id}"
+            boundary_id  = "<boundary-id>"
+            display_name = "<boundary-name>"
+          }
+
+          resource "google_resource_manager_capability_config" "agent_management" {
+            parent               = "folders/${var.folder_id}"
+            capability_config_id = "<capability-config-id>"
+            types                = ["AGENT_MANAGEMENT"]
+            management_project   = "projects/${var.management_project_number}"
+            boundaries           = [google_resource_manager_boundary.agents.name]
+          }
+    note: "Management boundaries are Preview with no console flow on Google's page, rollup only aggregates within one location, and Services registered by hand in a member project stay out of the management project's view."
+  agentTelemetry:
+    verified: "2026-12-03"
+    steps:
+      - "In each agent project, enable the Telemetry API (telemetry.googleapis.com) and the Cloud Logging API (logging.googleapis.com)."
+      - "In every agent's deployment code, add GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY with the value \"true\" to env_vars and deploy."
+      - "For an agent already deployed, go to the Agent Platform Deployments page in the Google Cloud console, find its row and, under the Telemetry configuration column, click Configure."
+      - "Under Observability, turn the Enable instrumentation of OpenTelemetry traces and logs toggle on, leave Enable logging of prompt inputs and response outputs off, and click Update."
+      - "Go to the Log Router page, select the agent project and select Create sink."
+      - "In Sink details, enter a Sink name, then in Select sink service choose Pub/Sub topic and select the topic your SIEM reads, or Other resource for a topic in another project."
+      - "In Build inclusion filter, enter resource.type=\"aiplatform.googleapis.com/ReasoningEngine\" and select Create sink."
+      - "Grant the sink's writer identity the Logs Writer role (roles/logging.logWriter) on the topic's project and the Pub/Sub Publisher role (roles/pubsub.publisher) on the topic."
+      - "In Logs Explorer, select the Gemini Enterprise Agent Platform Reasoning Engine resource type and check that the agent's entries arrive in the SIEM."
+    code:
+      - lang: python
+        label: Agent Platform SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/tracing
+        text: |
+          remote_agent = client.runtimes.create(
+              agent=local_agent,
+              config={
+                  "env_vars": {
+                      # Traces, logs and metrics, without prompt or response text
+                      "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY": "true",
+                  },
+              },
+          )
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/vertex_ai_reasoning_engine.html.markdown
+        text: |
+          resource "google_vertex_ai_reasoning_engine" "agent" {
+            display_name = var.display_name
+            region       = var.region
+
+            spec {
+              deployment_spec {
+                env {
+                  name  = "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY"
+                  value = "true"
+                }
+              }
+            }
+          }
+      - lang: cli
+        label: gcloud, log sink to Pub/Sub
+        url: https://cloud.google.com/sdk/gcloud/reference/logging/sinks/create
+        text: |
+          gcloud logging sinks create "<sink-name>" \
+            "pubsub.googleapis.com/projects/<siem-project-id>/topics/<topic-id>" \
+            --project="<project-id>" \
+            --log-filter='resource.type="aiplatform.googleapis.com/ReasoningEngine"'
+      - lang: terraform
+        label: Terraform, hashicorp/google (log sink)
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/logging_project_sink.html.markdown
+        text: |
+          resource "google_logging_project_sink" "agent_telemetry" {
+            name        = "<sink-name>"
+            project     = var.project_id
+            destination = "pubsub.googleapis.com/projects/${var.siem_project_id}/topics/${var.siem_topic_id}"
+            filter      = "resource.type=\"aiplatform.googleapis.com/ReasoningEngine\""
+
+            unique_writer_identity = true
+          }
+    note: "The Observability options appear in the console only for agents deployed with telemetry on and Vertex AI SDK 1.126.1 or later, so an older agent must be redeployed with the variable."
+  captureMessageContent:
+    verified: "2026-12-03"
+    steps:
+      - "Search every agent's deployment code, Terraform and pipeline variables for OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT."
+      - "Remove the variable from env_vars, or the Terraform env block, on every agent without an approved need for the text, and redeploy."
+      - "In the Google Cloud console, go to the Agent Platform Deployments page, find each agent's row and, under the Telemetry configuration column, click Configure."
+      - "Under Observability, leave Enable logging of prompt inputs and response outputs off and click Close."
+      - "For an agent whose investigations or evaluations need the text, record the approval, its owner and the reason in the change record."
+      - "Publish a notice to that agent's users that their prompts, the agent's responses and their user IDs are logged."
+      - "Set OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT to EVENT_ONLY in that agent's env_vars, next to GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY, and deploy."
+      - "Add a pipeline check that fails any deployment setting the variable on an agent not in the approved list."
+    code:
+      - lang: python
+        label: Agent Platform SDK for Python, approved agent only
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/tracing
+        text: |
+          remote_agent = client.runtimes.create(
+              agent=local_agent,
+              config={
+                  "env_vars": {
+                      "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY": "true",
+                      # Only on an agent approved to log prompts, responses and user IDs
+                      "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT": "EVENT_ONLY",
+                  },
+              },
+          )
+      - lang: terraform
+        label: Terraform, hashicorp/google, approved agent only
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/vertex_ai_reasoning_engine.html.markdown
+        text: |
+          resource "google_vertex_ai_reasoning_engine" "approved_agent" {
+            display_name = var.display_name
+            region       = var.region
+
+            spec {
+              deployment_spec {
+                env {
+                  name  = "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY"
+                  value = "true"
+                }
+
+                # Only on an agent approved to log prompts, responses and user IDs
+                env {
+                  name  = "OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT"
+                  value = "EVENT_ONLY"
+                }
+              }
+            }
+          }
+    note: "When on, the setting logs prompts, responses and, from ADK 2.1 (22 May 2026), the user.id field, so the notice to users covers all three and agents opted in earlier must be redeployed for user.id to appear."
+  dataAccessAuditLogs:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Audit Logs page under IAM & Admin and select the agent project."
+      - "In the Data Access audit logs configuration table, select Agent Platform API in the Service column."
+      - "In the Permission types tab, select the Data Read and Data Write log types."
+      - "Click Save."
+      - "Go to the Log Router page, select the agent project and select Create sink."
+      - "In Sink details, enter a Sink name, then in Select sink service choose Pub/Sub topic and select the topic your SIEM reads, or Other resource for a topic in another project."
+      - "In Build inclusion filter, enter log_id(\"cloudaudit.googleapis.com/data_access\") AND protoPayload.serviceName=\"aiplatform.googleapis.com\" and select Create sink."
+      - "Grant the sink's writer identity the Logs Writer role (roles/logging.logWriter) on the topic's project and the Pub/Sub Publisher role (roles/pubsub.publisher) on the topic."
+      - "Grant the Private Logs Viewer role (roles/logging.privateLogViewer) only to the people who investigate agent activity."
+      - "Repeat these steps in every project that deploys agents."
+    code:
+      - lang: yaml
+        label: auditConfigs section of the project IAM policy
+        url: https://docs.cloud.google.com/logging/docs/audit/configure-data-access
+        text: |
+          auditConfigs:
+          - auditLogConfigs:
+            - logType: DATA_READ
+            - logType: DATA_WRITE
+            service: aiplatform.googleapis.com
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/projects/set-iam-policy
+        text: |
+          gcloud projects get-iam-policy "<project-id>" > policy.yaml
+          # Add the auditConfigs section above to policy.yaml; keep bindings and etag unchanged
+          gcloud projects set-iam-policy "<project-id>" policy.yaml
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/google_project_iam.html.markdown
+        text: |
+          resource "google_project_iam_audit_config" "agent_platform" {
+            project = var.project_id
+            service = "aiplatform.googleapis.com"
+
+            audit_log_config {
+              log_type = "DATA_READ"
+            }
+
+            audit_log_config {
+              log_type = "DATA_WRITE"
+            }
+          }
+      - lang: terraform
+        label: Terraform, hashicorp/google (log sink)
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/logging_project_sink.html.markdown
+        text: |
+          resource "google_logging_project_sink" "agent_data_access" {
+            name        = "<sink-name>"
+            project     = var.project_id
+            destination = "pubsub.googleapis.com/projects/${var.siem_project_id}/topics/${var.siem_topic_id}"
+            filter      = "log_id(\"cloudaudit.googleapis.com/data_access\") AND protoPayload.serviceName=\"aiplatform.googleapis.com\""
+
+            unique_writer_identity = true
+          }
+    note: "google_project_iam_audit_config is authoritative for its service, so it replaces any exempted principals set for the Agent Platform API in the console."
+  agentPrincipalRoleBinding:
+    verified: "2026-12-03"
+    steps:
+      - "After each create, read the agent's effective identity from api_resource.spec.effective_identity in the response of client.runtimes.create."
+      - "List the data sources and tools the agent uses and the narrowest role on each."
+      - "In the Google Cloud console, go to the IAM page and select the project that holds the data or tool."
+      - "Click Grant Access and enter principal:// followed by the agent's effective identity as the principal."
+      - "Click Select a role, choose the data or tool role, never Agent Platform User (roles/aiplatform.user), and click Save."
+      - "Where the resource supports its own IAM policy, bind the role there with gcloud <resource-type> add-iam-policy-binding instead of on the project."
+      - "Grant roles/logging.logWriter, roles/monitoring.metricWriter and roles/serviceusage.serviceUsageConsumer on the project to principalSet://agents.global.org-<org-id>.system.id.goog/attribute.platformContainer/aiplatform/projects/<project-number>."
+      - "Grant no data, secret or tool role to that principalSet or to an organisation-wide one."
+      - "Run the bindings as a post-deployment step in the pipeline, so a re-created agent's new principal receives them."
+      - "Remove the old principal from allow policies when an agent is deleted or re-created."
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/google_project_iam.html.markdown
+        text: |
+          data "google_project" "project" {}
+
+          resource "google_vertex_ai_reasoning_engine" "agent" {
+            display_name = var.display_name
+            region       = var.region
+
+            spec {
+              identity_type = "AGENT_IDENTITY"
+            }
+          }
+
+          locals {
+            agent_resource_id        = element(split("/", google_vertex_ai_reasoning_engine.agent.id), -1)
+            agent_identity_principal = "principal://agents.global.org-${var.org_id}.system.id.goog/resources/aiplatform/projects/${data.google_project.project.number}/locations/${var.region}/reasoningEngines/${local.agent_resource_id}"
+            agents_principal_set     = "principalSet://agents.global.org-${var.org_id}.system.id.goog/attribute.platformContainer/aiplatform/projects/${data.google_project.project.number}"
+          }
+
+          # Data or tool role on this agent's principal only; never roles/aiplatform.user
+          resource "google_project_iam_member" "agent_data" {
+            project = var.data_project_id
+            role    = var.agent_data_role
+            member  = local.agent_identity_principal
+          }
+
+          # Logging and quota roles only on the project's agent principal set
+          resource "google_project_iam_member" "agents_baseline" {
+            for_each = toset([
+              "roles/logging.logWriter",
+              "roles/monitoring.metricWriter",
+              "roles/serviceusage.serviceUsageConsumer",
+            ])
+
+            project = var.project_id
+            role    = each.value
+            member  = local.agents_principal_set
+          }
+      - lang: bash
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/projects/add-iam-policy-binding
+        text: |
+          # Data or tool role on the single agent principal
+          gcloud projects add-iam-policy-binding "<data-project-id>" \
+            --member="principal://agents.global.org-<org-id>.system.id.goog/resources/aiplatform/projects/<project-number>/locations/<region>/reasoningEngines/<agent-engine-id>" \
+            --role="<data-or-tool-role>"
+
+          # Logging and quota roles on the project's agent principal set
+          for role in roles/logging.logWriter roles/monitoring.metricWriter roles/serviceusage.serviceUsageConsumer; do
+            gcloud projects add-iam-policy-binding "<project-id>" \
+              --member="principalSet://agents.global.org-<org-id>.system.id.goog/attribute.platformContainer/aiplatform/projects/<project-number>" \
+              --role="$role"
+          done
+    note: "Each create gives the agent a new principal, so bindings to the old one stop applying but stay in allow policies until removed."
+  reasoningEngineCustomConstraints:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the Organization policies page and select the organization in the project picker."
+      - "Click Custom constraint and enter a Display name, a Constraint ID such as custom.requireAgentIdentityKeyAttachment and a Description."
+      - "In Resource type, select aiplatform.googleapis.com/ReasoningEngine, and under Enforcement method select enforcement on both CREATE and UPDATE."
+      - "Click Edit condition, enter the condition from the constraint file below with your key and attachment names, and click Save."
+      - "Under Action, select Allow and click Create constraint."
+      - "Select the new constraint in the Organization policies list and click Manage policy."
+      - "Select Override parent's policy, click Add a rule and set Enforcement to on."
+      - "Click Set dry run policy, then deploy one compliant and one non-compliant test agent."
+      - "Click Set policy once the dry run flags only the non-compliant agent."
+      - "Write each agent's network attachment in psc_interface_config exactly as the condition lists it, as a full path or as a name."
+    code:
+      - lang: yaml
+        label: Custom constraint (constraint-agent.yaml)
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/machine-learning/predictions/custom-constraints
+        text: |
+          name: organizations/<org-id>/customConstraints/custom.requireAgentIdentityKeyAttachment
+          resourceTypes:
+          - aiplatform.googleapis.com/ReasoningEngine
+          methodTypes:
+          - CREATE
+          - UPDATE
+          condition: "resource.spec.identityType == 'AGENT_IDENTITY' && (resource.encryptionSpec.kmsKeyName == '' || resource.encryptionSpec.kmsKeyName in ['projects/<kms-project-id>/locations/<region>/keyRings/<key-ring>/cryptoKeys/<key-name>']) && (resource.spec.deploymentSpec.pscInterfaceConfig.networkAttachment == '' || resource.spec.deploymentSpec.pscInterfaceConfig.networkAttachment in ['projects/<network-project-id>/regions/<region>/networkAttachments/<attachment-name>'])"
+          actionType: ALLOW
+          displayName: Require agent identity, and approved keys and attachments when set
+          description: Agents must use agent identity, and any Cloud KMS key or network attachment they set must be one the organisation approved.
+      - lang: yaml
+        label: Organization policy (policy-agent.yaml)
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/machine-learning/predictions/custom-constraints
+        text: |
+          name: organizations/<org-id>/policies/custom.requireAgentIdentityKeyAttachment
+          spec:
+            rules:
+            - enforce: true
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/org-policies/set-custom-constraint
+        text: |
+          gcloud org-policies set-custom-constraint constraint-agent.yaml
+          gcloud org-policies set-policy policy-agent.yaml
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/org_policy_custom_constraint.html.markdown
+        text: |
+          resource "google_org_policy_custom_constraint" "agent_baseline" {
+            name         = "custom.requireAgentIdentityKeyAttachment"
+            parent       = "organizations/${var.org_id}"
+            display_name = "Require agent identity, and approved keys and attachments when set"
+            description  = "Agents must use agent identity, and any Cloud KMS key or network attachment they set must be one the organisation approved."
+
+            action_type    = "ALLOW"
+            condition      = "resource.spec.identityType == 'AGENT_IDENTITY' && (resource.encryptionSpec.kmsKeyName == '' || resource.encryptionSpec.kmsKeyName in ['${var.kms_key_name}']) && (resource.spec.deploymentSpec.pscInterfaceConfig.networkAttachment == '' || resource.spec.deploymentSpec.pscInterfaceConfig.networkAttachment in ['${var.network_attachment_id}'])"
+            method_types   = ["CREATE", "UPDATE"]
+            resource_types = ["aiplatform.googleapis.com/ReasoningEngine"]
+          }
+
+          resource "google_org_policy_policy" "agent_baseline" {
+            name   = "organizations/${var.org_id}/policies/${google_org_policy_custom_constraint.agent_baseline.name}"
+            parent = "organizations/${var.org_id}"
+
+            spec {
+              rules {
+                enforce = "TRUE"
+              }
+            }
+          }
+    note: "Standalone Memory Bank and session instances are ReasoningEngine resources too, and with UPDATE enforced any update that leaves an instance without agent identity is refused, so move such instances to agent identity before you set the policy."
+  agentConnectivityTemplate:
+    verified: "2026-12-03"
+    steps:
+      - "Create a subnet of at least /28 with Private Google Access on in the gateway's region, and a network attachment on it with Automatically accept connections for all projects selected."
+      - "Authorize private Cloud DNS zones for your internal domains and for googleapis.com. on the target VPC network."
+      - "Grant the identity that creates the gateway compute.networkAttachments.use on the attachment, for example with Compute Network Admin (roles/compute.networkAdmin) on its project."
+      - "Grant service-<gateway-project-number>@gcp-sa-agentgateway.iam.gserviceaccount.com Compute Network Viewer (roles/compute.networkViewer) and DNS Reader (roles/dns.reader) on the project."
+      - "In the Google Cloud console, go to the Gateways page, click Add gateway, enter a Name, select the Region and select Agent-to-Anywhere (egress) in the Governed Access Path list."
+      - "In the Access Authorization section, select Audit-only until the gateway's UAP allow rules are in place, and for Policy model select Unified Access Policy."
+      - "In the Connectivity template section, turn on Route egress traffic through a VPC network, enter the attachment's full URI in Network attachment and, for VPC egress, select All traffic."
+      - "Select Enable DNS peering, enter your private domains and googleapis.com. in Domains, and the network's full URI in Target network."
+      - "Click Add Gateway."
+      - "For a gateway created without a connectivity template, delete it and create it again with these settings."
+    code:
+      - lang: yaml
+        label: Connectivity template (agw-connectivity-template.yaml)
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/govern/gateways/set-up-vpc-connectivity
+        text: |
+          name: projects/<gateway-project-number>/locations/<region>/agentConnectivityTemplates/<template-name>
+          accessPath: AGENT_TO_ANYWHERE
+          deploymentModel: CENTRALIZED
+          egressNetworkConfig:
+            networkAttachment: projects/<attachment-project-number>/regions/<region>/networkAttachments/<attachment-name>
+            dnsPeeringConfig:
+              domains:
+              - <private-domain>.
+              - googleapis.com.
+              targetNetwork: projects/<vpc-project-id>/global/networks/<vpc-network-name>
+            vpcEgress: ALL_TRAFFIC
+      - lang: yaml
+        label: Agent Gateway (agent-gateway.yaml)
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/govern/gateways/set-up-vpc-connectivity
+        text: |
+          name: <gateway-name>
+          googleManaged:
+            governedAccessPath: AGENT_TO_ANYWHERE
+          agentConnectivityTemplate: projects/<gateway-project-number>/locations/<region>/agentConnectivityTemplates/<template-name>
+          registries:
+            - //agentregistry.googleapis.com/projects/<gateway-project-id>/locations/<region>
+      - lang: cli
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/network-services/agent-connectivity-templates/import
+        text: |
+          gcloud network-services agent-connectivity-templates import "<template-name>" \
+            --source="agw-connectivity-template.yaml" \
+            --location="<region>"
+
+          gcloud network-services agent-gateways import "<gateway-name>" \
+            --source="agent-gateway.yaml" \
+            --location="<region>"
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/network_services_agent_connectivity_template.html.markdown
+        text: |
+          data "google_project" "project" {}
+
+          resource "google_network_services_agent_connectivity_template" "egress" {
+            agent_connectivity_template_id = "<template-name>"
+            location                       = var.region
+            access_path                    = "AGENT_TO_ANYWHERE"
+            deployment_model               = "CENTRALIZED"
+
+            egress_network_config {
+              network_attachment = var.network_attachment_id
+              vpc_egress         = "ALL_TRAFFIC"
+
+              dns_peering_config {
+                domains        = [var.private_dns_domain, "googleapis.com."]
+                target_network = "projects/${var.vpc_project_id}/global/networks/${var.vpc_network_name}"
+              }
+            }
+          }
+
+          resource "google_network_services_agent_gateway" "egress" {
+            name     = "<gateway-name>"
+            location = var.region
+
+            google_managed {
+              governed_access_path = "AGENT_TO_ANYWHERE"
+            }
+
+            agent_connectivity_template = "projects/${data.google_project.project.number}/locations/${var.region}/agentConnectivityTemplates/${google_network_services_agent_connectivity_template.egress.agent_connectivity_template_id}"
+
+            registries = [
+              "//agentregistry.googleapis.com/projects/${var.project_id}/locations/${var.region}",
+            ]
+          }
+    note: "The network attachment can't be changed on a template or gateway once set, and a change to DNS peering or egress mode needs a new template with the same attachment, imported onto the gateway."
+  sandboxEgressControl:
+    verified: "2026-12-03"
+    steps:
+      - "Leave egress_control_config out of every SandboxEnvironmentTemplate whose code needs no network, so internet_access stays off."
+      - "For a template whose code needs a site, create a subnet of at least /28 in your VPC and a network attachment on it that accepts connections automatically."
+      - "If the attachment is in another project, grant service-<project-number>@gcp-sa-aiplatform.iam.gserviceaccount.com Compute Network User (roles/compute.networkUser) on that project."
+      - "In the template's config, set egress_control_config with internet_access True, customer_vpc_network and network_attachment together."
+      - "Create a Cloud Router and a Cloud NAT gateway in the attachment's region, with a static egress IP if destinations allow-list by source address."
+      - "Create a global network firewall policy with egress allow rules for the FQDNs the sandbox needs and a default-deny rule, and associate it with the VPC, or route the subnet's egress through Secure Web Proxy."
+      - "Turn on Firewall Rules Logging on the allow and deny rules and VPC Flow Logs on the attachment subnet."
+      - "Never set internet_access to True without network_attachment, because that gives unrestricted egress to public addresses."
+    code:
+      - lang: cli
+        label: gcloud, subnet
+        url: https://cloud.google.com/sdk/gcloud/reference/compute/networks/subnets/create
+        text: |
+          gcloud compute networks subnets create "<subnet-name>" \
+            --network="<vpc-network-name>" \
+            --range="<subnet-cidr>" \
+            --region="<region>"
+      - lang: cli
+        label: gcloud, network attachment
+        url: https://cloud.google.com/sdk/gcloud/reference/compute/network-attachments/create
+        text: |
+          gcloud compute network-attachments create "<attachment-name>" \
+            --region="<region>" \
+            --connection-preference=ACCEPT_AUTOMATIC \
+            --subnets="<subnet-name>"
+      - lang: python
+        label: Vertex AI SDK for Python
+        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/sandbox/configure-vpc-sc
+        text: |
+          from vertexai import Client
+
+          client = Client(
+              project="<project-id>",
+              location="<region>",
+              http_options={"api_version": "v1beta1"},
+          )
+
+          agent_instance_name = "projects/<project-id>/locations/<region>/reasoningEngines/<agent-engine-id>"
+
+          templates = client.agent_engines.sandboxes.templates
+          op = templates.create(
+              name=agent_instance_name,
+              display_name="<template-name>",
+              config={
+                  "custom_container_environment": {
+                      "custom_container_spec": {"image_uri": "<image-uri>"},
+                      "ports": [{"port": 8080, "protocol": "TCP"}],
+                  },
+                  # Egress only through your VPC, where your firewall or proxy filters it
+                  "egress_control_config": {
+                      "internet_access": True,
+                      "customer_vpc_network": "projects/<project-id>/global/networks/<vpc-network-name>",
+                      "network_attachment": "projects/<project-id>/regions/<region>/networkAttachments/<attachment-name>",
+                  },
+              },
+          )
+    note: "Sandboxes have no domain allowlist of their own, so behind the attachment your Cloud NGFW or Secure Web Proxy rules are the only filter, and Google writes the attachment command as gcloud compute networks network-attachments create, which the gcloud reference doesn't list."
+  sessionIamConditions:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Cloud console, go to the IAM page and select the project that holds the agent's sessions."
+      - "Click Grant Access and enter the principal, such as the user or the agent's principal identifier."
+      - "Click Select a role and choose Agent Platform Sessions Viewer Role, Agent Platform Sessions Editor Role or Agent Platform Sessions User Role."
+      - "Under IAM condition (optional), click Add IAM condition and enter a title."
+      - "Click the Condition editor tab, enter api.getAttribute('aiplatform.googleapis.com/sessionUserId', '') == '<user-id>' and click Save."
+      - "Once the Edit condition panel closes, click Save again to update the allow policy."
+      - "Remove Agent Platform User and other unconditional roles that carry aiplatform.sessions permissions from that principal with Edit principal, Delete and Save."
+      - "Grant the unconditional Agent Platform Sessions Viewer Role, which ListSessions needs, only to trusted callers, and record them."
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/google_project_iam.html.markdown
+        text: |
+          resource "google_project_iam_member" "session_own_user" {
+            project = var.project_id
+            role    = "roles/aiplatform.sessionUser"
+            member  = var.member
+
+            condition {
+              title       = "Own sessions"
+              description = "Sessions whose user ID is this principal's"
+              expression  = "api.getAttribute('aiplatform.googleapis.com/sessionUserId', '') == '<user-id>'"
+            }
+          }
+      - lang: bash
+        label: gcloud
+        url: https://cloud.google.com/sdk/gcloud/reference/projects/add-iam-policy-binding
+        text: |
+          cat > session-condition.yaml <<'EOF'
+          title: Own sessions
+          expression: "api.getAttribute('aiplatform.googleapis.com/sessionUserId', '') == '<user-id>'"
+          EOF
+
+          gcloud projects add-iam-policy-binding "<project-id>" \
+            --member="<principal>" \
+            --role="roles/aiplatform.sessionUser" \
+            --condition-from-file=session-condition.yaml
+    note: "Conditions match the user ID set when the session is created, and Google advises positive conditions such as equality, because unsupported resources present an empty user ID that a not-equal test would match."
