@@ -653,7 +653,7 @@ settings:
   - id: mlflowAuthPermissions
     name: "Authentication and permissions (--app-name basic-auth)"
     product: "MLflow"
-    where: "MLflow › mlflow server --app-name basic-auth; basic_auth.ini: default_permission; MLFLOW_AUTH_ADMIN_PASSWORD; per-model permissions"
+    where: "MLflow › mlflow server --app-name basic-auth; basic_auth.ini: default_permission; MLFLOW_AUTH_ADMIN_PASSWORD; roles (RBAC, MLflow 3.13.0 or later)"
     setVia: [configFile, apiCli]
     area: identity
     default: "With the auth app on, the default permission for all users is READ on every resource"
@@ -662,7 +662,7 @@ settings:
     why: "Only an approver can change a registered model's status, so the approval in the registry is a separate human decision."
     mitigations: [cap-model-documentation]
     url: https://mlflow.org/docs/latest/self-hosting/security/basic-http-auth/
-    verified: "2026-11-18"
+    verified: "2026-12-03"
   - id: kubeflowTrainJobServiceAccount
     name: "TrainJob runtimePatches (serviceAccountName)"
     product: "Kubeflow Trainer"
@@ -855,12 +855,12 @@ settings:
     where: "ModelScan › intake and release jobs, before a file is copied to a bucket that serving or training reads"
     setVia: [apiCli]
     area: data
-    recommended: "Every downloaded or trained model file scanned, exit code 0 required to proceed, pickle-based formats refused for serving in favour of safetensors, and the scan report stored with the version"
-    value: "Every model file scanned, exit code 0 required"
+    recommended: "Every downloaded or trained model file scanned, exit code 0 required to proceed (3, no supported files, accepted only when every file is safetensors or configuration), pickle-based formats refused for serving in favour of safetensors, and the scan report stored with the version"
+    value: "Every model file scanned and passed"
     why: "A model file can carry code that runs when it is loaded; scanning its format and contents before approval keeps that out of the cluster."
     mitigations: [D3-FA]
     url: https://github.com/protectai/modelscan
-    verified: "2026-11-18"
+    verified: "2026-12-03"
   - id: modelSigningVerify
     name: "Verify the model signature at load (model_signing verify)"
     product: "OpenSSF Model Signing"
@@ -995,13 +995,13 @@ settings:
     setVia: [configFile, apiCli]
     area: tools
     default: "Open: if no key, team or organisation carries a list, a request can reach every registered MCP server. A registered server is visible to external callers (available_on_public_internet defaults to true), and model routes are served on the same port as MCP"
-    requires: "There is no server-side approval step per tool call, so a human approval lives in your agent or workflow. If the permission lookup fails because the gateway's database is unreachable, MCP falls back to the global list plus the key's own servers"
+    requires: "There is no server-side approval step per tool call, so a human approval lives in your agent or workflow"
     recommended: "Every tool service registered once under mcp_servers by a named owner, changed by reviewed merge; each key or team granted only its own servers, with an mcp_rpm_limit for each; require_key_mcp_access_defined: true; allow_all_keys off; available_on_public_internet: false on internal servers; for a server published to outside callers, only the MCP paths exposed at the edge, or a separate gateway instance that serves no model routes"
     value: "Each key or team granted only its own servers"
     why: "The list of registered servers is the inventory of tools, and a key reaches only the servers it was granted, so a tool that is not on the list cannot be reached through the gateway."
     mitigations: [cap-agent-tool-registry, AML.M0028, AML.M0036]
     url: https://docs.litellm.ai/docs/mcp_control
-    verified: "2026-11-18"
+    verified: "2026-12-03"
   - id: litellmMcpToolAllowlist
     name: "allowed_tools, mcp_tool_permissions and allowed_params"
     product: "LiteLLM"
@@ -1056,7 +1056,7 @@ settings:
   - id: litellmBudgetsRateLimits
     name: "Budgets, Rate Limits"
     product: "LiteLLM"
-    where: "LiteLLM Proxy › /key/generate, /team/new, /user/new, /customer/new, /budget/new: max_budget, budget_duration, tpm_limit, rpm_limit, max_parallel_requests; mcp_rpm_limit per MCP server on a key or team; rpm on the MCP server; general_settings.fail_closed_rate_limit_enforcement"
+    where: "LiteLLM Proxy › /key/generate, /team/new, /user/new, /budget/new, and Customer Management (/management/v1/customer_organizations, customer_teams and customer_members, v1.111.0 or later; /customer/new for legacy end users): max_budget, budget_duration, tpm_limit, rpm_limit, max_parallel_requests; mcp_rpm_limit per MCP server on a key or team; rpm on the MCP server; general_settings.fail_closed_rate_limit_enforcement"
     setVia: [apiCli, adminConsole]
     area: tools
     default: "No limits unless set: a key's max_budget is null, the master key has none and an MCP server without an entry is uncapped. Budgets need the PostgreSQL database; without it they fail open"
@@ -1065,8 +1065,8 @@ settings:
     value: "Limits on every key and team, fail closed"
     why: "Every caller and team has a ceiling on model and tool usage, so a loop or a greedy caller is refused at the gateway instead of consuming the GPUs everyone shares."
     mitigations: [AML.M0036, AML.M0004]
-    url: https://docs.litellm.ai/docs/proxy/users
-    verified: "2026-11-18"
+    url: "https://docs.litellm.ai/docs/proxy/budgets"
+    verified: "2026-12-03"
   - id: litellmFallbacksRouting
     name: "Weighted Deployments (weight) and traffic mirroring (silent_model)"
     product: "LiteLLM"
@@ -1084,14 +1084,14 @@ settings:
     name: "promptfoo eval and redteam run in the pipeline"
     practice: true
     product: "promptfoo"
-    where: "promptfoo › promptfooconfig.yaml in the workload's repository; CI pipeline steps promptfoo eval --fail-on-error (with a pass-rate threshold on the results file) and promptfoo redteam run"
+    where: "promptfoo › promptfooconfig.yaml in the workload's repository; CI pipeline steps promptfoo eval (exit code 100 on a failed test or a pass rate below PROMPTFOO_PASS_RATE_THRESHOLD) and promptfoo redteam run"
     setVia: [configFile]
     area: tools
     recommended: "Run promptfoo eval and redteam through the gateway on every model, prompt, tool or agent change, and block the release on a failure or a pass rate below the agreed level."
     why: "Behaviour is tested before every change to a model, an instruction or an agent ships, and a regression blocks the release while the previous version stays live."
     mitigations: [cap-staged-rollout-gate]
     url: https://www.promptfoo.dev/docs/integrations/ci-cd/
-    verified: "2026-11-18"
+    verified: "2026-12-03"
   - id: k8sRuntimeClassSandbox
     name: "RuntimeClass (gVisor or Kata Containers)"
     product: "Kubernetes"
@@ -1184,12 +1184,12 @@ settings:
     setVia: [clusterPolicy]
     area: tools
     requires: "A Kyverno release with ImageValidatingPolicy; the older ClusterPolicy verifyImages rule is marked deprecated"
-    recommended: "Enforced for every workload namespace: matchImageReferences limited to the organisation's Harbor, a Cosign attestor holding the release key, and images referenced by digest"
+    recommended: "Enforced for every workload namespace: matchImageReferences covering the organisation's Harbor, a Cosign attestor holding the release key and images referenced by digest, plus a ValidatingPolicy refusing any image not from Harbor, since images outside matchImageReferences are skipped"
     value: "Enforced: Harbor only, Cosign-signed, by digest"
     why: "Only the image built from the reviewed release, tool definitions included, can run."
     mitigations: [cap-mcp-tool-integrity]
     url: https://kyverno.io/docs/policy-types/image-validating-policy/
-    verified: "2026-11-18"
+    verified: "2026-12-03"
   - id: promptfooMcpRedTeam
     name: "MCP security testing"
     product: "promptfoo"
@@ -1330,13 +1330,13 @@ settings:
     setVia: [apiCli, adminConsole, configFile]
     area: tools
     default: "Open: with no agent list on the key or team, every agent is allowed"
-    requires: "agent_access_default_deny needs LiteLLM v1.108.0 or later. If the permission lookup fails because the gateway's database is unreachable, A2A returns unrestricted access"
-    recommended: "agent_access_default_deny: true; each peer's key allowed only the agent you published for it, and your own agent's key allowed only the peer agents its users are approved for; the gateway's database run highly available, since access fails open without it"
+    requires: "agent_access_default_deny needs LiteLLM v1.108.0 or later. If the permission lookup fails, for example because the gateway's database is unreachable, A2A allows every agent unless agent_access_default_deny is true, which then refuses non-admin keys"
+    recommended: "agent_access_default_deny: true; each peer's key allowed only the agent you published for it, and your own agent's key allowed only the peer agents its users are approved for; the gateway's database run highly available, since a failed lookup then refuses every non-admin key"
     value: "agent_access_default_deny: true"
     why: "Which partner may reach which of your agents, and which partner agents your agent may call, is decided at the gateway and refused with a 403 otherwise."
     mitigations: [cap-agent-action-policy-enforcement]
     url: https://docs.litellm.ai/docs/proxy/access_management/agents
-    verified: "2026-11-18"
+    verified: "2026-12-03"
   - id: a2aTaskLimits
     name: "Cap stream time, artefact size, retries and sub-tasks per peer task"
     where: "Your A2A client code › a deadline on each stream, a byte limit on artefacts, a retry and sub-task counter per task, CancelTask when a limit is reached"
@@ -1401,8 +1401,8 @@ settings:
     value: "max_iterations and max_budget_per_session set"
     why: "One turn or one run cannot loop through model and tool calls without end: the gateway counts them and stops at the cap."
     mitigations: [AML.M0036]
-    url: https://docs.litellm.ai/docs/proxy/users
-    verified: "2026-11-18"
+    url: "https://docs.litellm.ai/docs/a2a_iteration_budgets"
+    verified: "2026-12-03"
   - id: k8sNetworkPolicyDefaultDeny
     name: "Default deny all ingress and all egress traffic"
     product: "Kubernetes"
@@ -1464,12 +1464,12 @@ settings:
     setVia: [configFile]
     area: network
     default: "Off: the proxy fetches the model cost map and other catalogues from raw.githubusercontent.com, looks up the latest release at docs.litellm.ai and api.github.com, checks api.pwnedpasswords.com and downloads tokenisers from huggingface.co"
-    recommended: "LITELLM_OFFLINE_MODE=true, with LITELLM_TELEMETRY_DISABLED=true, NO_REDOC=True and CHECKPOINT_DISABLE=1; callback packages built into the image; LITELLM_LICENSE set only if licensed, since the proxy then contacts license.litellm.ai when it cannot verify the key locally"
+    recommended: "LITELLM_OFFLINE_MODE=true, with LITELLM_TELEMETRY_DISABLED=true, NO_REDOC=true and CHECKPOINT_DISABLE=1; callback packages built into the image; LITELLM_LICENSE set only if licensed, since the proxy then contacts license.litellm.ai when it cannot verify the key locally"
     value: "LITELLM_OFFLINE_MODE=true, telemetry disabled"
     why: "A gateway with no route out, or only an allowlisted one, should not try to leave. These switches stop the start-up fetches, so a blocked request is never a silent fallback or a reason to open the firewall."
     mitigations: [D3-ACH]
     url: https://docs.litellm.ai/docs/proxy/outbound_requests
-    verified: "2026-11-18"
+    verified: "2026-12-03"
   - id: litellmPassThroughOff
     name: "pass_through_endpoints and route exposure"
     product: "LiteLLM"
@@ -1669,13 +1669,13 @@ settings:
     setVia: [adminConsole]
     area: sharing
     default: "No rule: a proxy repository fetches any requested component from its remote, the public registry"
-    requires: "Routing rules are in Community Edition and match on the request path only. Malware and look-alike-name detection and quarantine is Sonatype Repository Firewall, a separate paid product (Pro+ or Enterprise). Community Edition is capped at 40,000 components and 100,000 requests a day; a large fleet needs the Pro edition or Pulp"
+    requires: "Routing rules are in Community Edition and match on the request path plus its query parameters, unless Include query parameters in matching is cleared (3.99.0 or later). Malware and look-alike-name detection and quarantine is Sonatype Repository Firewall, a separate paid product (Pro+ or Enterprise). Community Edition is capped at 40,000 components and 100,000 requests a day; a large fleet needs the Pro edition or Pulp"
     recommended: "On each proxy repository (PyPI, npm, Hugging Face), an ALLOW rule listing only the approved package and model paths, or a BLOCK rule covering every in-house package name and namespace so it is never fetched from outside; all installs go through the mirror (pip index-url), pinned by hash"
     value: "ALLOW approved paths, or BLOCK in-house names"
     why: "A package or model reaches a workload only if the mirror was told to admit it, and an internal name cannot be answered by a public look-alike."
     mitigations: [D3-FA, AML.M0028]
     url: https://help.sonatype.com/en/routing-rules.html
-    verified: "2026-11-18"
+    verified: "2026-12-03"
   - id: trivyScanPipeline
     name: "Vulnerability scanning of images and dependencies"
     practice: true

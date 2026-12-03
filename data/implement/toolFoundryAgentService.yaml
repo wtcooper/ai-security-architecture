@@ -1,0 +1,2109 @@
+product: toolFoundryAgentService
+settings:
+  endpointAuthorizationScheme:
+    verified: "2026-12-03"
+    steps:
+      - "Send GET {project_endpoint}/agents/{agent_name}?api-version=v1 with a token for https://ai.azure.com and save the agent_endpoint.authorization_schemes array."
+      - "Send PATCH {project_endpoint}/agents/{agent_name}?api-version=v1 with Content-Type application/merge-patch+json and an authorization_schemes array of AzureRbac and BotServiceRbac, with no BotService entry."
+      - "For an agent used in Teams or Microsoft 365, publish it with the scope Just you (Shared in the REST API), which configures BotServiceRbac."
+      - "Send the GET again and confirm authorization_schemes lists AzureRbac (or its Entra alias, which the Python SDK writes) and BotServiceRbac and nothing else."
+      - "Assign Foundry Agent Consumer at the agent's scope to the Teams users' group, so BotServiceRbac admits them."
+      - "Open the agent in Teams as a user without the role and confirm the request is rejected."
+    code:
+      - lang: json
+        label: "REST body, PATCH /agents/{agent_name}?api-version=v1"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-agent#enable-protocols-and-authorization-schemes
+        text: |
+          {
+            "agent_endpoint": {
+              "authorization_schemes": [
+                {
+                  "type": "AzureRbac"
+                },
+                {
+                  "type": "BotServiceRbac"
+                }
+              ]
+            }
+          }
+      - lang: python
+        label: "Python, azure-ai-projects agents.update_details"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-agent#enable-protocols-and-authorization-schemes
+        text: |
+          from azure.ai.projects import AIProjectClient
+          from azure.ai.projects.models import (
+              AgentEndpointConfig,
+              BotServiceRbacAuthorizationScheme,
+              EntraAuthorizationScheme,
+          )
+          from azure.identity import DefaultAzureCredential
+
+          project_client = AIProjectClient(
+              endpoint="https://<account>.services.ai.azure.com/api/projects/<project>",
+              credential=DefaultAzureCredential(),
+          )
+
+          with project_client:
+              # EntraAuthorizationScheme is the SDK model for the Entra alias of AzureRbac
+              project_client.agents.update_details(
+                  agent_name="<agent-name>",
+                  agent_endpoint=AgentEndpointConfig(
+                      authorization_schemes=[
+                          EntraAuthorizationScheme(),
+                          BotServiceRbacAuthorizationScheme(),
+                      ],
+                  ),
+              )
+    note: "Not configurable in the Foundry portal; each update replaces the whole authorization_schemes array, only one Bot Service scheme can be set at a time, and Microsoft keeps BotService only for legacy compatibility."
+  agentConsumerRole:
+    verified: "2026-12-03"
+    steps:
+      - "Look up the object ID of each Microsoft Entra group or service principal that calls the agent."
+      - "Build the agent scope /subscriptions/<subscriptionId>/resourceGroups/<resourceGroupName>/providers/Microsoft.CognitiveServices/accounts/<accountName>/projects/<projectName>/agents/<agentName>."
+      - "Run az role assignment create with --role eed3b665-ab3a-47b6-8f48-c9382fb1dad6 (Foundry Agent Consumer) and --scope set to the agent scope, once per caller."
+      - "In the Azure portal, open the Foundry project, select Access control (IAM) › Role assignments and remove Foundry User from every principal that only calls agents."
+      - "Call the agent as one of the callers and confirm the request succeeds, then call another agent in the project and confirm a 403."
+    code:
+      - lang: cli
+        label: Azure CLI
+        url: https://learn.microsoft.com/en-us/cli/azure/role/assignment#az-role-assignment-create
+        text: |
+          AGENT_SCOPE="/subscriptions/<subscriptionId>/resourceGroups/<resourceGroupName>/providers/Microsoft.CognitiveServices/accounts/<accountName>/projects/<projectName>/agents/<agentName>"
+
+          # Foundry Agent Consumer
+          az role assignment create \
+              --assignee-object-id "<caller-group-or-sp-object-id>" \
+              --assignee-principal-type Group \
+              --role "eed3b665-ab3a-47b6-8f48-c9382fb1dad6" \
+              --scope "$AGENT_SCOPE"
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/role_assignment.html.markdown
+        text: |
+          resource "azurerm_role_assignment" "agent_consumer" {
+            scope              = "${var.project_id}/agents/${var.agent_name}"
+            role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/eed3b665-ab3a-47b6-8f48-c9382fb1dad6" # Foundry Agent Consumer
+            principal_id       = var.caller_group_object_id
+            principal_type     = "Group"
+          }
+    note: "The Azure portal assigns Foundry Agent Consumer only at the Foundry account scope, so agent-scope assignments are made with the CLI or code; an agent-scope role governs endpoint access only and does not isolate project files."
+  agentWriteRoles:
+    verified: "2026-12-03"
+    steps:
+      - "In the Azure portal, open the production Foundry project and select Access control (IAM)."
+      - "Click Add › Add role assignment."
+      - "On the Role tab, under Job function roles, select Foundry User and click Next."
+      - "On the Members tab, select Managed identity (or User, group, or service principal), click Select members, select the delivery pipeline's identity, click Select and then Next."
+      - "On the Review + assign tab, click Review + assign."
+      - "On the Role assignments tab, remove Foundry User, Foundry Project Manager and Foundry Owner from every other person and identity at the production project and its Foundry account, but keep the project managed identity's Foundry User on the account and any agent identity assignments."
+      - "In each development project, repeat the role assignment with the named builders as members."
+    code:
+      - lang: cli
+        label: Azure CLI
+        url: https://learn.microsoft.com/en-us/cli/azure/role/assignment#az-role-assignment-create
+        text: |
+          PROJECT_SCOPE="/subscriptions/<subscriptionId>/resourceGroups/<resourceGroupName>/providers/Microsoft.CognitiveServices/accounts/<accountName>/projects/<prod-project>"
+
+          # Foundry User, for the pipeline identity only
+          az role assignment create \
+              --assignee-object-id "<pipeline-principal-object-id>" \
+              --assignee-principal-type ServicePrincipal \
+              --role "53ca6127-db72-4b80-b1b0-d745d6d5456d" \
+              --scope "$PROJECT_SCOPE"
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/role_assignment.html.markdown
+        text: |
+          resource "azurerm_role_assignment" "pipeline_foundry_user" {
+            scope              = var.prod_project_id
+            role_definition_id = "/subscriptions/${var.subscription_id}/providers/Microsoft.Authorization/roleDefinitions/53ca6127-db72-4b80-b1b0-d745d6d5456d" # Foundry User
+            principal_id       = var.pipeline_principal_object_id
+            principal_type     = "ServicePrincipal"
+          }
+      - lang: bicep
+        label: Bicep
+        url: https://learn.microsoft.com/en-us/azure/templates/microsoft.authorization/roleassignments?pivots=deployment-language-bicep
+        text: |
+          param accountName string
+          param projectName string
+          param pipelinePrincipalId string
+
+          resource project 'Microsoft.CognitiveServices/accounts/projects@2026-11-01' existing = {
+            name: '${accountName}/${projectName}'
+          }
+
+          // Foundry User
+          var foundryUser = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '53ca6127-db72-4b80-b1b0-d745d6d5456d')
+
+          resource pipelineFoundryUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+            scope: project
+            name: guid(project.id, pipelinePrincipalId, foundryUser)
+            properties: {
+              principalId: pipelinePrincipalId
+              principalType: 'ServicePrincipal'
+              roleDefinitionId: foundryUser
+            }
+          }
+    note: "Microsoft recommends the role definition IDs over the names while the Foundry roles are renamed from Azure AI User, Azure AI Project Manager and Azure AI Owner; Owner and Contributor alone cannot create agents."
+  disableLocalAuth:
+    verified: "2026-12-03"
+    steps:
+      - "In the Azure portal, open Policy and select Definitions."
+      - "Search for Azure AI Services resources should have key access disabled (disable local authentication), open it and select Assign."
+      - "Set the scope to the subscription that holds the Foundry resources."
+      - "On Parameters, set Effect to Deny, then review and create the assignment."
+      - "Set disableLocalAuth to true on each Foundry resource with Set-AzCognitiveServicesAccount -DisableLocalAuth $true, or in its Bicep or Terraform."
+      - "Run Get-AzCognitiveServicesAccount for the resource and confirm DisableLocalAuth is True."
+      - "Send a data-plane request with the old key and confirm it returns HTTP 401 before treating keys as off."
+    code:
+      - lang: powershell
+        label: Azure PowerShell
+        url: https://learn.microsoft.com/en-us/azure/ai-services/disable-local-auth
+        text: |
+          Connect-AzAccount
+          Set-AzCognitiveServicesAccount -ResourceGroupName "<resource-group>" -Name "<foundry-resource>" -DisableLocalAuth $true
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/cognitive_account.html.markdown
+        text: |
+          resource "azurerm_cognitive_account" "foundry" {
+            name                       = var.foundry_name
+            location                   = var.location
+            resource_group_name        = var.resource_group_name
+            kind                       = "AIServices"
+            sku_name                   = "S0"
+            custom_subdomain_name      = var.foundry_name
+            project_management_enabled = true
+
+            local_auth_enabled = false
+
+            identity {
+              type = "SystemAssigned"
+            }
+          }
+      - lang: bicep
+        label: Bicep
+        url: https://learn.microsoft.com/en-us/azure/templates/microsoft.cognitiveservices/2026-11-01/accounts?pivots=deployment-language-bicep
+        text: |
+          param name string
+          param location string = resourceGroup().location
+
+          resource foundry 'Microsoft.CognitiveServices/accounts@2026-11-01' = {
+            name: name
+            location: location
+            kind: 'AIServices'
+            sku: {
+              name: 'S0'
+            }
+            identity: {
+              type: 'SystemAssigned'
+            }
+            properties: {
+              customSubDomainName: name
+              allowProjectManagement: true
+              disableLocalAuth: true
+            }
+          }
+      - lang: cli
+        label: "Azure CLI, policy assignment"
+        url: https://learn.microsoft.com/en-us/cli/azure/policy/assignment#az-policy-assignment-create
+        text: |
+          # Azure AI Services resources should have key access disabled (disable local authentication)
+          az policy assignment create \
+              --name "foundry-disable-local-auth" \
+              --policy "71ef260a-8f18-47b7-abcb-62d0673d94dc" \
+              --scope "/subscriptions/<subscription-id>" \
+              --params '{ "effect": { "value": "Deny" } }'
+    note: "The gateway can keep accepting previously valid keys for minutes to several hours after the change, so the 401 check is what confirms it; the definition id 71ef260a-8f18-47b7-abcb-62d0673d94dc is listed on Microsoft's Foundry Tools policy reference."
+  isolationKeySource:
+    verified: "2026-12-03"
+    steps:
+      - "Send GET {project_endpoint}/agents/{agent_name}?api-version=v1 and save the agent_endpoint.authorization_schemes array."
+      - "Send PATCH {project_endpoint}/agents/{agent_name}?api-version=v1 with the AzureRbac scheme's isolation_key_source kind set to Entra, keeping every other scheme the endpoint needs in the array."
+      - "Only for a hosted agent called by a trusted middle tier that authenticates its own users, set kind to Header on that scheme instead and grant the middle tier the UserIdentityImpersonation data action."
+      - "Do not add isolation_key_source.allowed_clients to an AzureRbac scheme."
+      - "Send the GET again and confirm the isolation_key_source kind on each scheme."
+      - "Invoke the agent as two different identities and confirm the returned agent_session_id values differ."
+    code:
+      - lang: json
+        label: "REST body, PATCH /agents/{agent_name}?api-version=v1"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-agent-endpoint-authorization#configure-the-endpoint
+        text: |
+          {
+            "agent_endpoint": {
+              "authorization_schemes": [
+                {
+                  "type": "AzureRbac",
+                  "isolation_key_source": {
+                    "kind": "Entra"
+                  }
+                }
+              ]
+            }
+          }
+    note: "With Header, the platform does not fence one delegated end user from another, so the middle tier must derive x-ms-user-identity from its own authenticated, server-side identity and give each user their own session."
+  userIdentityImpersonation:
+    verified: "2026-12-03"
+    steps:
+      - "Save Microsoft's custom role definition, which holds only the UserIdentityImpersonation data action, as custom-impersonation-role.json with AssignableScopes set to the Foundry account."
+      - "Run az role definition create --role-definition custom-impersonation-role.json."
+      - "Look up the object ID of the managed identity or service principal of the service that fronts users."
+      - "Run az role assignment create with --role \"Foundry Agent User Identity Impersonation\", that object ID and --scope set to the agent's scope."
+      - "Run az role assignment list --role \"Foundry Agent User Identity Impersonation\" --all and confirm the front end's identity is the only assignee, with no person and no agent identity."
+      - "Send a request with x-ms-user-identity as a different caller and confirm it returns 403."
+    code:
+      - lang: json
+        label: "Custom role definition (Azure CLI format)"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/hosted-agent-permissions#delegate-the-end-user-identity
+        text: |
+          {
+            "Name": "Foundry Agent User Identity Impersonation",
+            "IsCustom": true,
+            "Description": "Lets a trusted middle-tier service delegate the end-user identity to a hosted agent via the x-ms-user-identity header.",
+            "Actions": [],
+            "NotActions": [],
+            "DataActions": [
+              "Microsoft.CognitiveServices/accounts/AIServices/agents/endpoints/UserIdentityImpersonation/action"
+            ],
+            "NotDataActions": [],
+            "AssignableScopes": [
+              "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<account-name>"
+            ]
+          }
+      - lang: cli
+        label: Azure CLI
+        url: https://learn.microsoft.com/en-us/cli/azure/role/assignment#az-role-assignment-create
+        text: |
+          az role definition create --role-definition custom-impersonation-role.json
+
+          az role assignment create \
+              --assignee-object-id "<middle-tier-identity-object-id>" \
+              --assignee-principal-type ServicePrincipal \
+              --role "Foundry Agent User Identity Impersonation" \
+              --scope "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<account-name>/projects/<project-name>/agents/<agent-name>"
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/role_definition.html.markdown
+        text: |
+          resource "azurerm_role_definition" "impersonation" {
+            name              = "Foundry Agent User Identity Impersonation"
+            scope             = var.foundry_account_id
+            assignable_scopes = [var.foundry_account_id]
+
+            permissions {
+              data_actions = [
+                "Microsoft.CognitiveServices/accounts/AIServices/agents/endpoints/UserIdentityImpersonation/action",
+              ]
+            }
+          }
+
+          resource "azurerm_role_assignment" "middle_tier" {
+            scope              = "${var.foundry_account_id}/projects/${var.project_name}/agents/${var.agent_name}"
+            role_definition_id = azurerm_role_definition.impersonation.role_definition_resource_id
+            principal_id       = var.middle_tier_object_id
+            principal_type     = "ServicePrincipal"
+          }
+    note: "No built-in role includes this data action any longer (Foundry User and Foundry Owner lost it), so anyone who still sends the header without the custom role gets a 403."
+  connectionAuthTypeAgentIdentity:
+    verified: "2026-12-03"
+    steps:
+      - "Send GET {project_endpoint}/agents/{agent_name}?api-version=v1 and note instance_identity.principal_id, the agent identity's object ID."
+      - "Grant that object ID only the role the tool needs on the service behind the MCP server, at resource or resource group scope."
+      - "Run azd ai project set with the project endpoint."
+      - "Run azd ai connection create <connection-name> --kind remote-tool --target <mcp-server-url> --auth-type agentic-identity --audience <entra-audience>."
+      - "Create a new agent version whose mcp tool sets project_connection_id to the new connection."
+      - "Delete the old key-based or project-managed-identity connection with azd ai connection delete <old-connection> --force --no-prompt."
+      - "Trigger a tool call and confirm it completes, then find the agent identity's token request in the Microsoft Entra sign-in logs."
+    code:
+      - lang: cli
+        label: "Azure Developer CLI, azd ai connection create"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/mcp-authentication#use-agent-identity-authentication
+        text: |
+          PROJECT_ENDPOINT="https://<account>.services.ai.azure.com/api/projects/<project>"
+          azd ai project set "$PROJECT_ENDPOINT"
+
+          azd ai connection create <connection-name> \
+            --kind remote-tool \
+            --target https://<mcp-server-endpoint> \
+            --auth-type agentic-identity \
+            --audience "<entra-audience>"
+    note: "azd ai connection update cannot change a connection's authentication type, so the agent-identity connection is a new connection; the agent identity starts with no permissions and rejects a user token."
+  connectionAuthTypeUserDelegation:
+    verified: "2026-12-03"
+    steps:
+      - "Run azd ai project set with the project endpoint."
+      - "For a Microsoft service on Microsoft's list of supported UserEntraToken endpoints, run azd ai connection create <name> --kind remote-tool --target <endpoint> --auth-type user-entra-token --audience <entra-audience>."
+      - "For any other OAuth-compliant server, run azd ai connection create <name> --kind remote-tool --target <endpoint> --auth-type oauth2 with --authorization-url, --token-url, --client-id and --scopes including offline_access, or --connector-name for a Foundry-managed OAuth app."
+      - "For your own OAuth app, add the redirect URL Foundry returns to the app registration."
+      - "Set project_connection_id on the agent's or toolbox's tool to the new connection and create a new version."
+      - "Assign each user Foundry Agent Consumer on the project."
+      - "Call the agent as a new signed-in user, complete the oauth_consent_request link, and confirm the tool returns only that user's data."
+      - "Repeat as a second user and confirm they get their own consent prompt and their own results."
+    code:
+      - lang: cli
+        label: "Azure Developer CLI, OAuth identity passthrough"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/tool-authentication#configure-a-connection-for-each-authentication-type
+        text: |
+          azd ai connection create <connection-name> \
+            --kind remote-tool \
+            --target https://<mcp-server>/mcp \
+            --auth-type oauth2 \
+            --authorization-url https://<auth-server>/authorize \
+            --token-url https://<auth-server>/token \
+            --client-id <oauth-client-id> \
+            --client-secret <oauth-client-secret> \
+            --scopes "<scope>,offline_access"
+      - lang: cli
+        label: "Azure Developer CLI, user Entra token"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/tool-authentication#configure-a-connection-for-each-authentication-type
+        text: |
+          azd ai connection create <connection-name> \
+            --kind remote-tool \
+            --target <supported-microsoft-mcp-endpoint> \
+            --auth-type user-entra-token \
+            --audience <entra-audience>
+    note: "UserEntraToken works only for Microsoft's listed MCP endpoints and AgentOnBehalfOfUser needs the project connection API and the AgentBlueprint scheme; OpenAPI tools cannot use oauth2, and with managed OAuth Foundry refuses to send a Microsoft token to a custom server."
+  keyVaultConnection:
+    verified: "2026-12-03"
+    steps:
+      - "In the Foundry portal, select Manage › Resource details › Connected resources and confirm the resource and its projects have no connections yet (delete and recreate any that exist)."
+      - "Deploy the Key Vault connection template with az deployment group create, naming the Foundry resource and the firm's Key Vault."
+      - "In the Foundry portal, select Manage › Resource details › Connected resources and confirm the Azure Key Vault connection and its Key Vault resource ID."
+      - "Run az role assignment list on the vault and confirm the Foundry resource's managed identity holds Key Vault Secrets Officer."
+      - "In the Azure portal, open the Key Vault › Access control (IAM) › Role assignments and remove every assignment except the Foundry identity and the named administrators."
+      - "In the Foundry project's Access control (IAM), limit the roles that can create or read connections to the named few."
+      - "Create every other connection after this one, each depending on the Key Vault connection and its role assignment."
+    code:
+      - lang: bicep
+        label: Bicep
+        url: https://learn.microsoft.com/en-us/azure/foundry/how-to/set-up-key-vault-connection#use-a-bicep-template
+        text: |
+          param aiFoundryName string
+          param keyVaultName string
+
+          resource aiFoundry 'Microsoft.CognitiveServices/accounts@2025-04-01-preview' existing = {
+            name: aiFoundryName
+            scope: resourceGroup()
+          }
+
+          resource existingKeyVault 'Microsoft.KeyVault/vaults@2024-11-01' existing = {
+            name: keyVaultName
+            scope: resourceGroup()
+          }
+
+          resource connection 'Microsoft.CognitiveServices/accounts/connections@2025-04-01-preview' = {
+            name: '${aiFoundryName}-keyvault'
+            parent: aiFoundry
+            properties: {
+              category: 'AzureKeyVault'
+              target: existingKeyVault.id
+              authType: 'AccountManagedIdentity'
+              isSharedToAll: true
+              metadata: {
+                ApiType: 'Azure'
+                ResourceId: existingKeyVault.id
+                location: existingKeyVault.location
+              }
+            }
+          }
+
+          // Key Vault Secrets Officer for the Foundry resource's managed identity
+          resource rbacAssignment 'Microsoft.Authorization/roleAssignments@2020-04-01-preview' = {
+            name: guid(existingKeyVault.id, 'KeyVaultSecretsOfficer')
+            scope: existingKeyVault
+            properties: {
+              roleDefinitionId: '/providers/Microsoft.Authorization/roleDefinitions/b86a8fe4-44ce-4948-aee5-eccb2c155cd7'
+              principalId: aiFoundry.identity.principalId
+            }
+          }
+      - lang: cli
+        label: "Azure CLI, deploy the template"
+        url: https://learn.microsoft.com/en-us/azure/foundry/how-to/set-up-key-vault-connection#deploy-the-template
+        text: |
+          az deployment group create \
+            --name AzDeploy \
+            --resource-group <resource-group-name> \
+            --template-file connection-key-vault.bicep \
+            --parameters aiFoundryName=<foundry-resource-name> keyVaultName=<keyvault-name>
+    note: "One Key Vault connection per Foundry resource, created before any other connection; Foundry does not migrate secrets, and deleting the vault breaks every connection that stores a secret in it."
+  mcpAllowedTools:
+    verified: "2026-12-03"
+    steps:
+      - "List the tools the MCP server exposes (tools/list) and note the exact, case-sensitive names the agent needs."
+      - "Create a new agent version (or toolbox version) whose mcp tool sets allowed_tools to that nonempty list."
+      - "For a catalog server such as Azure DevOps MCP Server, in the Foundry portal select Add Tools › Catalog, select the server and Create, select Connect, and choose only the tools the agent needs."
+      - "Run the agent and confirm only the listed tools are offered and called."
+      - "When the server's operator, exposed tools or behaviour change, review the list and create a new version with it."
+    code:
+      - lang: json
+        label: "REST body, POST /agents?api-version=v1"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/model-context-protocol#set-up-the-mcp-connection
+        text: |
+          {
+            "name": "<agent-name>",
+            "definition": {
+              "kind": "prompt",
+              "model": "<model-deployment-name>",
+              "instructions": "<instructions>",
+              "tools": [
+                {
+                  "type": "mcp",
+                  "server_label": "<server-label>",
+                  "server_url": "https://<mcp-server>/mcp",
+                  "allowed_tools": ["<tool-name-1>", "<tool-name-2>"],
+                  "require_approval": "always",
+                  "project_connection_id": "<connection-name>"
+                }
+              ]
+            }
+          }
+    note: "An omitted or empty allowed_tools list ([]) allows every tool the server exposes, not none."
+  mcpRequireApproval:
+    verified: "2026-12-03"
+    steps:
+      - "Sort the MCP server's tools into read-only tools and tools that write data or change resources."
+      - "Create a new agent version whose mcp tool sets require_approval to {\"never\": [the read-only tool names]}, so every other tool needs approval."
+      - "In the client, handle each mcp_approval_request by showing the server, tool name and arguments to the reviewer."
+      - "Send an mcp_approval_response in the same conversation with approve set from the reviewer's decision and approval_request_id set to the request's id."
+      - "Call a write tool and confirm the response returns mcp_approval_request and the tool runs only after approval."
+    code:
+      - lang: json
+        label: "REST body, POST /agents?api-version=v1"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/model-context-protocol#set-up-the-mcp-connection
+        text: |
+          {
+            "name": "<agent-name>",
+            "definition": {
+              "kind": "prompt",
+              "model": "<model-deployment-name>",
+              "instructions": "<instructions>",
+              "tools": [
+                {
+                  "type": "mcp",
+                  "server_label": "<server-label>",
+                  "server_url": "https://<mcp-server>/mcp",
+                  "require_approval": { "never": ["<read-only-tool-1>", "<read-only-tool-2>"] },
+                  "project_connection_id": "<connection-name>"
+                }
+              ]
+            }
+          }
+      - lang: json
+        label: "REST body, approval response"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/model-context-protocol#5-send-an-approval-response
+        text: |
+          {
+            "conversation": "<conversation-id>",
+            "input": [
+              {
+                "type": "mcp_approval_response",
+                "approval_request_id": "<approval-request-id>",
+                "approve": true
+              }
+            ]
+          }
+    note: "require_approval governs customer-configured MCP tools only; during the preview the service manages approval for Copilot harness tools."
+  toolboxRequireApproval:
+    verified: "2026-12-03"
+    steps:
+      - "In the hosted agent's code, read _meta.tool_configuration.require_approval from each tools/list entry of the toolbox."
+      - "For every tool whose value is always, show the user the tool name and arguments, wait for an explicit decision, and only then send tools/call for that exact call or reject it."
+      - "Create a new toolbox version with require_approval always on each consequential tool."
+      - "Point a test build of the agent at the new version's version-specific endpoint and confirm it pauses for approval before every consequential call."
+      - "Promote the version to default."
+    code:
+      - lang: python
+        label: "Python, azure-ai-projects toolboxes.create_version"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/toolbox#configure-require_approval-on-a-tool
+        text: |
+          from azure.ai.projects import AIProjectClient
+          from azure.ai.projects.models import MCPToolboxTool
+          from azure.identity import DefaultAzureCredential
+
+          project = AIProjectClient(
+              endpoint="https://<account>.services.ai.azure.com/api/projects/<project>",
+              credential=DefaultAzureCredential(),
+          )
+
+          toolbox_version = project.toolboxes.create_version(
+              name="<toolbox-name>",
+              tools=[
+                  MCPToolboxTool(
+                      server_label="<server-label>",
+                      server_url="https://<mcp-server>/mcp",
+                      require_approval="always",
+                      project_connection_id="<connection-name>",
+                  )
+              ],
+          )
+    note: "The toolbox MCP endpoint does not block tools/call when require_approval is always and a system-prompt instruction does not enforce it, so Microsoft advises never wherever the runtime cannot pause and resume the exact call."
+  projectToolControls:
+    verified: "2026-12-03"
+    steps:
+      - "Read the project with az rest GET on its Azure Resource Manager URL at api-version 2026-09-15-preview and save the output, including the etag."
+      - "Write tool-controls.json with defaultAction Deny and an allowedTools entry for each approved tool type and for each MCP server by serverUrl or connectorId, plus every MCP endpoint a toolbox uses."
+      - "Apply it in a test project first with az rest PATCH, sending If-Match with the saved etag."
+      - "Read the project again and confirm provisioningState is Succeeded and toolControls matches the file."
+      - "After several minutes, run an agent with an allowed tool and confirm it works, then a tool outside the list and confirm runtime use is blocked."
+      - "Apply the same file to the production project."
+    code:
+      - lang: bash
+        label: "Azure CLI, az rest"
+        url: https://learn.microsoft.com/en-us/azure/foundry/control-plane/govern-tools#configure-project-tool-controls-with-rest
+        text: |
+          PROJECT_ID="/subscriptions/<subscription-id>/resourceGroups/<resource-group-name>/providers/Microsoft.CognitiveServices/accounts/<foundry-resource-name>/projects/<project-name>"
+          PROJECT_URL="https://management.azure.com${PROJECT_ID}?api-version=2026-09-15-preview"
+
+          az rest --method get --url "$PROJECT_URL" --output json > project-before.json
+          ETAG=$(jq -r '.etag // .eTag // empty' project-before.json)
+          if [ -z "$ETAG" ]; then
+            printf 'No project ETag returned. Stop without updating.\n' >&2
+            exit 1
+          fi
+
+          cat > tool-controls.json <<'JSON'
+          {
+            "properties": {
+              "toolControls": {
+                "defaultAction": "Deny",
+                "allowedTools": [
+                  { "type": "file_search" },
+                  { "type": "mcp", "serverUrl": "https://<approved-mcp-server>/mcp" }
+                ]
+              }
+            }
+          }
+          JSON
+
+          az rest --method patch --url "$PROJECT_URL" \
+            --headers "Content-Type=application/json" "If-Match=$ETAG" \
+            --body @tool-controls.json
+      - lang: terraform
+        label: "Terraform, azure/azapi"
+        url: https://learn.microsoft.com/en-us/azure/foundry/control-plane/govern-tools#update-project-tool-controls-with-terraform
+        text: |
+          terraform {
+            required_providers {
+              azapi = {
+                source  = "Azure/azapi"
+                version = "~> 2.13.0"
+              }
+            }
+          }
+
+          resource "azapi_update_resource" "tool_controls" {
+            type        = "Microsoft.CognitiveServices/accounts/projects@2026-09-15-preview"
+            resource_id = var.project_resource_id
+            body = {
+              properties = {
+                toolControls = {
+                  defaultAction = "Deny"
+                  allowedTools = [
+                    { type = "file_search" },
+                    { type = "mcp", serverUrl = "https://<approved-mcp-server>/mcp" }
+                  ]
+                }
+              }
+            }
+            ignore_missing_property = false
+            response_export_values  = ["properties.toolControls"]
+          }
+    note: "Project tool controls have no audit mode and do not block saving an agent or toolbox, only runtime use; each MCP entry needs exactly one of serverUrl or connectorId, and destroying the azapi resource leaves the controls in place."
+  approvedToolsPolicy:
+    verified: "2026-12-03"
+    steps:
+      - "In the Azure portal, open Policy and select Definitions."
+      - "Search for [Preview]: Microsoft Foundry agents and toolboxes should only use approved tools, confirm its definition ID ends in e7352ad2-6c86-4a07-9573-47f67b557ba8, open it and select Assign."
+      - "Select the Foundry account as the scope."
+      - "On Parameters, set Effect to Audit, list the approved types in Approved Tool Types without mcp, and list MCP servers in Approved MCP Endpoints or Approved MCP Connectors."
+      - "Review and create the assignment, and wait up to 30 minutes for it to take effect."
+      - "After the Audit period, review the assignment's compliance results (up to 12 hours to appear) and fix or retire noncompliant agents and toolboxes."
+      - "Edit the assignment, set Effect to Deny and save."
+      - "Try to save a toolbox or a prompt agent without the Copilot harness that uses an unapproved tool, and confirm the save is blocked."
+    code:
+      - lang: cli
+        label: "Azure CLI, policy assignment"
+        url: https://learn.microsoft.com/en-us/cli/azure/policy/assignment#az-policy-assignment-create
+        text: |
+          # [Preview]: Microsoft Foundry agents and toolboxes should only use approved tools
+          az policy assignment create \
+            --name "foundry-approved-tools" \
+            --policy "e7352ad2-6c86-4a07-9573-47f67b557ba8" \
+            --scope "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<foundry-resource>" \
+            --params '{
+              "effect": { "value": "Deny" },
+              "approvedToolTypes": { "value": ["file_search", "<approved-tool-type>"] },
+              "approvedMcpEndpoints": { "value": ["https://<approved-mcp-host>/*"] },
+              "approvedMcpConnectors": { "value": [] }
+            }'
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/resource_policy_assignment.html.markdown
+        text: |
+          resource "azurerm_resource_policy_assignment" "foundry_approved_tools" {
+            name                 = "foundry-approved-tools"
+            resource_id          = var.foundry_account_id
+            policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/e7352ad2-6c86-4a07-9573-47f67b557ba8"
+
+            parameters = jsonencode({
+              effect                = { value = "Deny" }
+              approvedToolTypes     = { value = ["file_search", "<approved-tool-type>"] }
+              approvedMcpEndpoints  = { value = ["https://<approved-mcp-host>/*"] }
+              approvedMcpConnectors = { value = [] }
+            })
+          }
+    note: "The definition does not evaluate prompt agents that use the Copilot harness or hosted-agent code, approving the mcp type admits any MCP server, and an endpoint pattern may hold only one * wildcard."
+  deniedAgentKindsPolicy:
+    verified: "2026-12-03"
+    steps:
+      - "In the Azure portal, open Policy and select Authoring › Definitions."
+      - "Search for Microsoft Foundry agents should not use denied agent kinds, open the preview definition (ID b6ca2367-8597-4a3f-ab19-48f58d6d9278) and select Assign."
+      - "Set the Scope to the subscription, resource group or Foundry account, and enter an Assignment name."
+      - "On Parameters, clear Only show parameters that need input or review, set Effect to Audit, and set Denied Agent Kinds to the agent-kind identifiers the firm has not approved, for example hosted."
+      - "Select Review + create, then Create, and record the assignment ID."
+      - "After the assignment propagates, create an agent of a denied kind in the Foundry portal and through the agent API, and confirm the violation is reported."
+      - "Edit the assignment, set Effect to Deny with the default enforcement mode rather than DoNotEnforce, and confirm creating or updating an agent of a denied kind is rejected."
+    code:
+      - lang: cli
+        label: "Azure CLI, policy assignment"
+        url: https://learn.microsoft.com/en-us/azure/foundry/how-to/agent-deployment-policy#assign-the-agent-kind-policy
+        text: |
+          # [Preview]: Microsoft Foundry agents should not use denied agent kinds
+          az policy assignment create \
+            --name "foundry-denied-agent-kinds" \
+            --display-name "Restrict Foundry agent kinds" \
+            --scope "<scope-resource-id>" \
+            --policy "/providers/Microsoft.Authorization/policyDefinitions/b6ca2367-8597-4a3f-ab19-48f58d6d9278" \
+            --params '{
+              "effect": { "value": "Deny" },
+              "deniedAgentKinds": { "value": ["hosted"] }
+            }'
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/resource_policy_assignment.html.markdown
+        text: |
+          resource "azurerm_resource_policy_assignment" "foundry_denied_agent_kinds" {
+            name                 = "foundry-denied-agent-kinds"
+            resource_id          = var.foundry_account_id
+            policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/b6ca2367-8597-4a3f-ab19-48f58d6d9278"
+
+            parameters = jsonencode({
+              effect           = { value = "Deny" }
+              deniedAgentKinds = { value = ["hosted"] }
+            })
+          }
+    note: "The definition is a deny list matched exactly on agentKind identifiers, an empty list restricts nothing, and the assignment does not delete or stop existing agents of a denied kind."
+  allowedContainerImagesPolicy:
+    verified: "2026-12-03"
+    steps:
+      - "In the Azure portal, open Policy and select Authoring › Definitions."
+      - "Search for Microsoft Foundry hosted agents should only use allowed container images, open the preview definition (ID d0d9ac6c-628b-46c1-a177-eb22b12ce588) and select Assign."
+      - "Set the Scope to the subscription, resource group or Foundry account, and enter an Assignment name."
+      - "On Parameters, clear Only show parameters that need input or review, set Effect to Audit, and fill Allowed Container Images with the firm's full image references or patterns such as <registry>.azurecr.io/<repository>/*."
+      - "Select Review + create, then Create, and record the assignment ID."
+      - "Deploy a hosted agent from an approved image and one from an image just outside the registry or repository boundary, and confirm only the second is reported."
+      - "Edit the assignment, set Effect to Deny, and confirm the unapproved image is rejected while the approved one still deploys."
+    code:
+      - lang: cli
+        label: "Azure CLI, policy assignment"
+        url: https://learn.microsoft.com/en-us/azure/foundry/how-to/agent-deployment-policy#assign-the-container-image-policy
+        text: |
+          # [Preview]: Microsoft Foundry hosted agents should only use allowed container images
+          az policy assignment create \
+            --name "foundry-approved-agent-images" \
+            --display-name "Approve hosted agent container images" \
+            --scope "<scope-resource-id>" \
+            --policy "/providers/Microsoft.Authorization/policyDefinitions/d0d9ac6c-628b-46c1-a177-eb22b12ce588" \
+            --params '{
+              "effect": { "value": "Deny" },
+              "allowedContainerImages": { "value": ["<registry>.azurecr.io/<repository>/*"] }
+            }'
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/resource_policy_assignment.html.markdown
+        text: |
+          resource "azurerm_resource_policy_assignment" "foundry_approved_agent_images" {
+            name                 = "foundry-approved-agent-images"
+            resource_id          = var.foundry_account_id
+            policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/d0d9ac6c-628b-46c1-a177-eb22b12ce588"
+
+            parameters = jsonencode({
+              effect                 = { value = "Deny" }
+              allowedContainerImages = { value = ["<registry>.azurecr.io/<repository>/*"] }
+            })
+          }
+    note: "Under Deny an empty list rejects every container-based hosted agent, each entry may hold one * wildcard, and approval neither verifies signatures nor scans images, so a digest is the only way to approve one exact artifact."
+  harnessTools:
+    verified: "2026-12-03"
+    steps:
+      - "In the Foundry portal, open the prompt agent that uses the Copilot harness."
+      - "In the agent's Tools section, select Harness tools."
+      - "Clear Shell, and clear every other harness tool (File system read, File system write, Web, Subagents) that the agent's task does not need."
+      - "Select Done."
+      - "Select Save and start new chat, and wait for the new active version before testing it."
+      - "For azd deployments, put the toolset block in azure.yaml, run azd deploy, then run azd ai agent show --output json and confirm the latest version holds one microsoft_copilot_toolset_preview entry with the chosen settings."
+    code:
+      - lang: yaml
+        label: "azure.yaml, harness toolset allow list"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/use-tools-skills-copilot-harness#configure-harness-tools
+        text: |
+          services:
+            <agent-service-name>:
+              host: azure.ai.agent
+              # Keep the existing agent fields.
+              tools:
+                - type: microsoft_copilot_toolset_preview
+                  defaultConfig:
+                    enabled: false
+                  configs:
+                    - name: filesystem_read
+                      enabled: true
+    note: "Shell can read and write files and reach any host the environment permits, so clearing File system or Web with Shell on is no boundary, and a separately declared shell or Code Interpreter tool is not affected."
+  toolboxDefaultVersion:
+    verified: "2026-12-03"
+    steps:
+      - "Create the new toolbox version; only a toolbox's first version becomes the default automatically."
+      - "Call the version-specific endpoint {project_endpoint}/toolboxes/<toolbox-name>/versions/<version>/mcp?api-version=v1, list its tools, and run one agent request that calls an expected tool."
+      - "Record the review of the version's tool list and guardrail."
+      - "Promote the version with azd ai toolbox publish <toolbox-name> <version> --no-prompt, or with the SDK or REST call that sets default_version."
+      - "Confirm the response shows the new default_version, and connect agents only to the consumer endpoint {project_endpoint}/toolboxes/<toolbox-name>/mcp?api-version=v1."
+      - "To roll back, publish the previous version again."
+    code:
+      - lang: cli
+        label: "Azure Developer CLI, azd ai toolbox publish"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/toolbox#promote-a-version-to-default
+        text: |
+          azd ai toolbox publish <toolbox-name> <version-id> --no-prompt
+      - lang: python
+        label: "Python, azure-ai-projects toolboxes.update"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/toolbox#promote-a-version-to-default
+        text: |
+          from azure.ai.projects import AIProjectClient
+          from azure.identity import DefaultAzureCredential
+
+          project = AIProjectClient(
+              endpoint="https://<account>.services.ai.azure.com/api/projects/<project>",
+              credential=DefaultAzureCredential(),
+          )
+
+          toolbox = project.toolboxes.update(
+              toolbox_name="<toolbox-name>",
+              default_version="<version-id>",
+          )
+          print(f"Active version: {toolbox.default_version}")
+    note: "Versions are immutable, the azd connection and skill commands create new versions without promoting them, and publish is the only azd command that moves default_version."
+  versionSelector:
+    verified: "2026-12-03"
+    steps:
+      - "In the Foundry portal, open the agent."
+      - "Expand the Publish dropdown to see the endpoint configuration and the current version routing."
+      - "Select the version selector arrow and choose the tested version."
+      - "Confirm the endpoint routes 100% of traffic to that version, then save a new version and confirm what is served does not change."
+      - "After testing a newer version, select it in the same selector to move the pin."
+    code:
+      - lang: json
+        label: "REST body, PATCH /agents/{agent_name}?api-version=v1"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-agent#select-the-active-agent-version
+        text: |
+          {
+            "agent_endpoint": {
+              "version_selector": {
+                "version_selection_rules": [
+                  {
+                    "type": "FixedRatio",
+                    "agent_version": "<tested-version>",
+                    "traffic_percentage": 100
+                  }
+                ]
+              }
+            }
+          }
+      - lang: python
+        label: "Python, azure-ai-projects agents.update_details"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-agent#select-the-active-agent-version
+        text: |
+          from azure.ai.projects import AIProjectClient
+          from azure.ai.projects.models import (
+              AgentEndpointConfig,
+              FixedRatioVersionSelectionRule,
+              VersionSelector,
+          )
+          from azure.identity import DefaultAzureCredential
+
+          project_client = AIProjectClient(
+              endpoint="https://<account>.services.ai.azure.com/api/projects/<project>",
+              credential=DefaultAzureCredential(),
+          )
+
+          with project_client:
+              project_client.agents.update_details(
+                  agent_name="<agent-name>",
+                  agent_endpoint=AgentEndpointConfig(
+                      version_selector=VersionSelector(
+                          version_selection_rules=[
+                              FixedRatioVersionSelectionRule(
+                                  agent_version="<tested-version>", traffic_percentage=100
+                              ),
+                          ]
+                      ),
+                  ),
+              )
+    note: "The PATCH uses Content-Type application/merge-patch+json, and under the default Always use latest every new version is served at once, including in Teams and Microsoft 365."
+  agentGuardrail:
+    verified: "2026-12-03"
+    steps:
+      - "In the Foundry portal, open the project, select Build, select Guardrails, and select Create Guardrail."
+      - "Select the user input attacks risk (User prompt attacks in the guardrails overview), choose the User input intervention point and the Annotate and block action, and select Add control."
+      - "Select the Indirect attack risk, choose the Tool response intervention point and Annotate and block, and select Add control."
+      - "Select Next, select Add agents, select the agents and select Save."
+      - "Select Next, review the controls and assignments, name the guardrail and select Create."
+      - "Assign the guardrail to a non-production agent, select its row on the Guardrails page and select Try in Playground."
+      - "Send a jailbreak prompt and confirm the chat shows which risk was detected and at which intervention point."
+      - "To change an existing agent, select Build › Agents, select the agent, select Manage under Guardrails, select Assign a new guardrail, select the guardrail and select Assign."
+    note: "Tool call and tool response controls take effect only for tools that support moderation: Foundry IQ, Azure Functions, OpenAPI, SharePoint Grounding, Fabric Data Agent, Bing Grounding, Bing Custom Search and Browser Automation."
+  hostedAgentRaiConfig:
+    verified: "2026-12-03"
+    steps:
+      - "Create the guardrail in the Foundry portal (Build › Guardrails › Create Guardrail) and copy its full resource ID, /subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<account>/raiPolicies/<policy-name>."
+      - "Add a policies entry of type rai_policy with raiPolicyName set to that ID on the hosted agent service in azure.yaml, or set rai_config.rai_policy_name in the SDK or REST definition."
+      - "For an agent on the invocations protocol, also set invocationsModeration (invocations_moderation in the API) with the response mode and the paths or stream selectors that locate the text."
+      - "Run azd deploy to create the new agent version."
+      - "Get the agent version and confirm definition.rai_config.rai_policy_name holds the policy ID."
+      - "Send a prompt the policy blocks to the agent's Responses endpoint and confirm HTTP 400 with a content_filter error."
+      - "If it is not blocked, list the account's raiPolicies and confirm the policy exists, because a nonexistent policy name fails open with no error."
+    code:
+      - lang: yaml
+        label: "azure.yaml, hosted agent guardrail"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/add-hosted-agent-guardrails#add-a-guardrail
+        text: |
+          services:
+            my-agent:
+              host: azure.ai.agent
+              project: src/my-agent
+              kind: hosted
+              policies:
+                - type: rai_policy
+                  # Full ARM resource ID of the RAI policy on the Foundry resource.
+                  raiPolicyName: /subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<account>/raiPolicies/<policy-name>
+              protocols:
+                - protocol: responses
+                  version: "2.0.0"
+      - lang: python
+        label: "Python, HostedAgentDefinition rai_config"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/add-hosted-agent-guardrails#add-a-guardrail
+        text: |
+          from azure.ai.projects import AIProjectClient
+          from azure.ai.projects.models import (
+              AgentEndpointProtocol,
+              ContainerConfiguration,
+              HostedAgentDefinition,
+              ProtocolVersionRecord,
+              RaiConfig,
+          )
+          from azure.identity import DefaultAzureCredential
+
+          project = AIProjectClient(
+              endpoint="https://<account>.services.ai.azure.com/api/projects/<project>",
+              credential=DefaultAzureCredential(),
+              allow_preview=True,
+          )
+
+          RAI_POLICY_ID = (
+              "/subscriptions/<subscription-id>/resourceGroups/<resource-group>"
+              "/providers/Microsoft.CognitiveServices/accounts/<account>"
+              "/raiPolicies/<policy-name>"
+          )
+
+          agent = project.agents.create_version(
+              agent_name="<agent-name>",
+              definition=HostedAgentDefinition(
+                  cpu="1",
+                  memory="2Gi",
+                  container_configuration=ContainerConfiguration(
+                      image="<registry>.azurecr.io/<image>:<tag>",
+                  ),
+                  protocol_versions=[
+                      ProtocolVersionRecord(
+                          protocol=AgentEndpointProtocol.RESPONSES, version="2.0.0"
+                      )
+                  ],
+                  rai_config=RaiConfig(rai_policy_name=RAI_POLICY_ID),
+                  environment_variables={"PYTHONNOUSERSITE": "1"},
+              ),
+          )
+    note: "Without rai_config the agent has no content safety guardrail, and on the invocations protocol a policy without invocations_moderation screens nothing while requests still return HTTP 200."
+  toolboxGuardrail:
+    verified: "2026-12-03"
+    steps:
+      - "Create the guardrail in the Foundry portal under Build › Guardrails and copy its full resource ID."
+      - "Create a new toolbox version with policies.rai_config.rai_policy_name set to that ID, by the SDK, by POST {project_endpoint}/toolboxes/<toolbox-name>/versions?api-version=v1, or by policies.raiConfig.raiPolicyName in the azd toolbox definition."
+      - "Get the version and confirm policies.rai_config.rai_policy_name holds the policy ID."
+      - "Test the version on its version-specific endpoint, then promote it to default_version."
+    code:
+      - lang: python
+        label: "Python, toolboxes.create_version with guardrail"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/toolbox#configure-guardrails
+        text: |
+          from azure.ai.projects import AIProjectClient
+          from azure.ai.projects.models import WebSearchToolboxTool
+          from azure.identity import DefaultAzureCredential
+
+          endpoint = "https://<account>.services.ai.azure.com/api/projects/<project>"
+          project = AIProjectClient(endpoint=endpoint, credential=DefaultAzureCredential())
+
+          toolbox_version = project.toolboxes.create_version(
+              name="<toolbox-name>",
+              description="Toolbox with guardrail",
+              tools=[WebSearchToolboxTool()],
+              policies={
+                  "rai_config": {
+                      "rai_policy_name": "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<account>/raiPolicies/<policy-name>"
+                  }
+              },
+          )
+          print(f"Created version: {toolbox_version.version}")
+    note: "The guardrail runs at the toolbox layer independently of any model content filter, and because versions are immutable it is added by creating and then promoting a new version."
+  sessionIdleTimeout:
+    verified: "2026-12-03"
+    steps:
+      - "Add sessionConfiguration with idleTimeoutSeconds 900 to the hosted agent service in azure.yaml, or set session_configuration.idle_timeout_seconds to 900 in the SDK or REST definition."
+      - "Install or update the azd extension with azd ext install azure.ai.agents (version 1.0.0-beta.14 or later)."
+      - "Run azd deploy; the timeout applies to sessions created for the new agent version."
+      - "Get the agent version and confirm its definition holds session_configuration.idle_timeout_seconds 900."
+      - "Have callers stop sessions when their work is done, because idle compute is billed until the sandbox is suspended."
+    code:
+      - lang: yaml
+        label: "azure.yaml, session idle timeout"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/manage-hosted-sessions#manage-session-idleness
+        text: |
+          services:
+            my-agent:
+              host: azure.ai.agent
+              kind: hosted
+              sessionConfiguration:
+                idleTimeoutSeconds: 900
+      - lang: python
+        label: "Python, HostedAgentDefinition session_configuration"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/manage-hosted-sessions#manage-session-idleness
+        text: |
+          from azure.ai.projects import AIProjectClient
+          from azure.ai.projects.models import (
+              AgentEndpointProtocol,
+              ContainerConfiguration,
+              HostedAgentDefinition,
+              ProtocolVersionRecord,
+              SessionConfiguration,
+          )
+          from azure.identity import DefaultAzureCredential
+
+          project = AIProjectClient(
+              endpoint="https://<account>.services.ai.azure.com/api/projects/<project>",
+              credential=DefaultAzureCredential(),
+          )
+
+          agent = project.agents.create_version(
+              agent_name="<agent-name>",
+              definition=HostedAgentDefinition(
+                  protocol_versions=[
+                      ProtocolVersionRecord(
+                          protocol=AgentEndpointProtocol.RESPONSES,
+                          version="2.0.0",
+                      )
+                  ],
+                  cpu="1",
+                  memory="2Gi",
+                  container_configuration=ContainerConfiguration(
+                      image="<registry>.azurecr.io/<image>:<tag>"
+                  ),
+                  environment_variables={"PYTHONNOUSERSITE": "1"},
+                  session_configuration=SessionConfiguration(
+                      idle_timeout_seconds=900
+                  ),
+              ),
+          )
+    note: "Values run from 120 to 14,400 seconds, an omitted setting gets the 900-second server default, and changing the baseline needs a new agent version."
+  pythonNoUserSite:
+    verified: "2026-12-03"
+    steps:
+      - "Add PYTHONNOUSERSITE with the quoted string value 1 to the env map of the hosted agent service in azure.yaml."
+      - "For SDK or REST deployments, put PYTHONNOUSERSITE set to 1 in the hosted agent definition's environment_variables map."
+      - "For a Python image that also runs outside azd, set ENV PYTHONNOUSERSITE=1 before its Python startup command in the Dockerfile."
+      - "Install dependencies into the image or virtual environment, not with pip install --user."
+      - "Deploy, then in the same environment run python -c 'import site; print(site.ENABLE_USER_SITE)' and confirm it prints False."
+      - "Test imports and agent startup before promoting the new version."
+    code:
+      - lang: yaml
+        label: "azure.yaml, env map"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-hosted-agent-env-variables#configure-python-startup
+        text: |
+          services:
+            my-agent:
+              host: azure.ai.agent
+              kind: hosted
+              env:
+                PYTHONNOUSERSITE: "1"
+    note: "The platform does not inject this setting, and it stops user-site loading only, not explicit imports, working-directory imports or tools that run code on purpose."
+  egressPolicy:
+    verified: "2026-12-03"
+    steps:
+      - "In the Foundry portal, create or edit the guardrail used by the hosted agent (Build › Guardrails) and expand the Network control."
+      - "Select Egress rules and set the Outbound requests default action to Deny."
+      - "Select Add rules, choose Mode Audit, enter a Host match and a Path where only part of a host is needed, choose Allow and select Add, once for each host the agent needs."
+      - "Select Create, assign the guardrail to the hosted agent, and deploy a new agent version."
+      - "Run representative tasks, review the egress decisions, and add any legitimate redirect or download hosts."
+      - "Change the mode from Audit to Enforce, update the policy and deploy a new agent version."
+      - "Start a new session and confirm the approved hosts succeed and an unapproved host returns HTTP 403."
+    code:
+      - lang: bicep
+        label: "Bicep, raiPolicies@2026-09-01 with egressPolicy"
+        url: https://learn.microsoft.com/en-us/azure/templates/microsoft.cognitiveservices/2026-09-01/accounts/raipolicies
+        text: |
+          param accountName string
+
+          resource account 'Microsoft.CognitiveServices/accounts@2026-09-01' existing = {
+            name: accountName
+          }
+
+          resource egressPolicy 'Microsoft.CognitiveServices/accounts/raiPolicies@2026-09-01' = {
+            parent: account
+            name: '<policy-name>'
+            properties: {
+              mode: 'Blocking'
+              basePolicyName: 'Microsoft.DefaultV2'
+              // contentFilters is required, even for a policy that only adds egress rules.
+              contentFilters: [
+                { name: 'Hate', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+                { name: 'Sexual', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+                { name: 'Violence', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+                { name: 'Selfharm', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Prompt' }
+                { name: 'Jailbreak', blocking: true, enabled: true, source: 'Prompt' }
+                { name: 'Hate', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+                { name: 'Sexual', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+                { name: 'Violence', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+                { name: 'Selfharm', severityThreshold: 'Medium', blocking: true, enabled: true, source: 'Completion' }
+              ]
+              egressPolicy: {
+                mode: 'Enforced'
+                defaultAction: 'Deny'
+                rules: [
+                  {
+                    name: 'allow-<host-label>'
+                    ruleType: 'Fqdn'
+                    match: { host: '<approved-host>' }
+                    action: { actionType: 'Allow' }
+                  }
+                ]
+              }
+            }
+          }
+
+          output RAI_POLICY_ID string = egressPolicy.id
+    note: "The runtime keeps its own platform domains reachable under a Deny default, evaluation is fail-closed, running sandboxes do not reload policy changes, and a template exported at an older API version drops the egress rules."
+  egressPolicyFloor:
+    verified: "2026-12-03"
+    steps:
+      - "In Foundry, open Compliance and select Manage in Azure Policy, or open Policy in the Azure portal."
+      - "Select Definitions, set Definition type to Policy, Policy type to Built-in and Category to Cognitive Services, and search for egress."
+      - "Open Microsoft Foundry hosted agents should enforce resolved RAI egress restrictions (d279dbb1-e60e-4ca0-8c2f-cc7a0f46166b), confirm its name and ID, and select Assign policy."
+      - "On Basics, select the subscription and resource group as Scope, enter a unique Assignment name, and leave Policy enforcement set to Enabled."
+      - "On Parameters, set Effect to Audit, enter the approved hosts in Permitted destinations separated by semicolons, fill Denied destinations, and keep the default Allowed actions."
+      - "On Remediation, leave Create a Managed Identity unchecked, then select Review + create and Create."
+      - "Repeat for 0cfd954d-079f-447f-91bf-89889e9d1de0, 64a15c51-9797-4d6b-93a5-16b19e7de23b and 29be091c-88f9-419b-8ad9-82ce5dc452d3; the header definition takes only Effect and the rewrite one has no Allowed actions."
+      - "Wait 30-60 minutes, then test RAI policy writes and a genuinely new agent version at the test scope and review the compliance results."
+      - "Change each assignment's Effect to Deny, wait another 30-60 minutes, and confirm noncompliant RAI policy writes and new agent versions are rejected."
+    code:
+      - lang: json
+        label: "egress-destinations.parameters.json"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/govern-hosted-agent-egress-azure-policy#set-destination-and-action-requirements
+        text: |
+          {
+            "permittedDestinations": {
+              "value": ["<approved-host>/<path>/*"]
+            },
+            "deniedDestinations": {
+              "value": ["<approved-host>/<excluded-path>/*"]
+            },
+            "effect": {
+              "value": "Deny"
+            }
+          }
+      - lang: cli
+        label: "Azure CLI, four egress policy assignments"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/govern-hosted-agent-egress-azure-policy#assign-the-definitions-in-audit
+        text: |
+          scope="/subscriptions/<subscription-id>/resourceGroups/<resource-group>"
+          definitions="/providers/Microsoft.Authorization/policyDefinitions"
+
+          az policy assignment create \
+            --name egress-baseline --scope "$scope" \
+            --policy "$definitions/0cfd954d-079f-447f-91bf-89889e9d1de0" \
+            --params @egress-destinations.parameters.json --enforcement-mode Default
+          az policy assignment create \
+            --name egress-rewrites --scope "$scope" \
+            --policy "$definitions/64a15c51-9797-4d6b-93a5-16b19e7de23b" \
+            --params @egress-destinations.parameters.json --enforcement-mode Default
+          az policy assignment create \
+            --name egress-headers --scope "$scope" \
+            --policy "$definitions/29be091c-88f9-419b-8ad9-82ce5dc452d3" \
+            --params '{ "effect": { "value": "Deny" } }' --enforcement-mode Default
+          az policy assignment create \
+            --name egress-agents --scope "$scope" \
+            --policy "$definitions/d279dbb1-e60e-4ca0-8c2f-cc7a0f46166b" \
+            --params @egress-destinations.parameters.json --enforcement-mode Default
+    note: "Assignments neither create nor attach guardrails nor stop running sessions, an empty permitted list allows no traffic-permitting rule, and destinations take host, host/path or host/path/* with no scheme."
+  harnessEgressPolicy:
+    verified: "2026-12-03"
+    steps:
+      - "In the Foundry portal, select Build › Guardrails, then select Create."
+      - "Under Network, configure Egress rules, and under Outbound requests choose Deny as the default action."
+      - "Select Add rules, choose Audit, enter a Host match, choose Allow and select Add for each host the agent needs, then select Create."
+      - "Select Next, select the prompt agent that uses the Copilot harness, and select Next again."
+      - "Enter a guardrail name, review the controls and agent assignment, and select Create; the portal creates a new agent version with the guardrail attached."
+      - "Open the new agent version, start a new chat, ask the agent to use Shell and curl against one allowed and one denied host, and check the network result directly."
+      - "Change the rules to Enforce, start a new chat, and confirm the denied host returns HTTP 403."
+    code:
+      - lang: yaml
+        label: "azure.yaml, harness agent policies"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/use-tools-skills-copilot-harness#control-network-egress
+        text: |
+          services:
+            <agent-service-name>:
+              host: azure.ai.agent
+              kind: prompt
+              harness:
+                type: microsoft_copilot_preview
+              policies:
+                - type: rai_policy
+                  raiPolicyName: ${RAI_POLICY_ID}
+      - lang: bash
+        label: "REST, egress-only RAI policy (2026-05-15-preview)"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/use-tools-skills-copilot-harness#create-an-egress-only-policy-with-rest
+        text: |
+          TOKEN=$(az account get-access-token --resource "https://management.azure.com" --query accessToken -o tsv)
+          curl -X PUT \
+            "https://management.azure.com/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<account>/raiPolicies/<policy-name>?api-version=2026-05-15-preview" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "properties": {
+                "mode": "Blocking",
+                "basePolicyName": "Microsoft.DefaultV2",
+                "contentFilters": [],
+                "egressPolicy": {
+                  "mode": "Enforced",
+                  "defaultAction": "Deny",
+                  "rules": [{
+                    "name": "allow-<host-label>",
+                    "ruleType": "Fqdn",
+                    "match": { "host": "<approved-host>" },
+                    "action": { "actionType": "Allow" }
+                  }]
+                }
+              }
+            }'
+    note: "Azure Policy governance of egress guardrails covers hosted agents only, a running harness environment does not reload policy edits, and declared tools such as Code Interpreter and web search keep their own network behavior."
+  sessionStop:
+    verified: "2026-12-03"
+    steps:
+      - "Assign Foundry User on the project to the SOC responder or automation identity, which carries the sessions/read and sessions/write data actions that let it list, get and delete every user's sessions on the agent."
+      - "Set BASE_URL to https://<account>.services.ai.azure.com/api/projects/<project> and sign in as that identity with az login."
+      - "Stop the session with azd ai agent sessions stop <session-id> --agent-name <agent-name>, or POST ${BASE_URL}/agents/<agent-name>/endpoint/sessions/<session-id>:stop?api-version=v1 with --resource https://ai.azure.com."
+      - "For an endpoint with the Header isolation source, send the isolation key used when the session was created; with the Entra source the stop is scoped to the calling identity."
+      - "Confirm the command returns after the session stops; stopping an already stopped session also succeeds."
+      - "Record the session ID for the investigation, since the stopped session keeps its persistent filesystem volume and can be resumed."
+    code:
+      - lang: bash
+        label: "Azure CLI, az rest session :stop"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/manage-hosted-sessions#stop-a-session
+        text: |
+          BASE_URL="https://<account>.services.ai.azure.com/api/projects/<project>"
+          SESSION_ID="<session-id>"
+
+          az rest --method POST \
+            --url "${BASE_URL}/agents/<agent-name>/endpoint/sessions/${SESSION_ID}:stop?api-version=v1" \
+            --resource "https://ai.azure.com"
+      - lang: cli
+        label: "Azure Developer CLI, azd ai agent sessions stop"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/manage-hosted-sessions#stop-a-session
+        text: |
+          azd ai agent sessions stop <session-id> --agent-name <agent-name>
+      - lang: python
+        label: "Python, agents.stop_session"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/manage-hosted-sessions#stop-a-session
+        text: |
+          from azure.ai.projects import AIProjectClient
+          from azure.identity import DefaultAzureCredential
+
+          project = AIProjectClient(
+              endpoint="https://<account>.services.ai.azure.com/api/projects/<project>",
+              credential=DefaultAzureCredential(),
+          )
+
+          project.agents.stop_session(
+              agent_name="<agent-name>",
+              session_id="<session-id>",
+          )
+    note: "Stopping ends the session's compute and billing but keeps the session and its volume, can force-end an in-flight turn, and the .NET StopSession method in Azure.AI.Projects.Agents 2.1.0-beta.4 fails at runtime."
+  costControl:
+    verified: "2026-12-03"
+    steps:
+      - "In Microsoft Foundry with the New Foundry toggle on, select Build, select the project, select Monitor in the left pane, then the Cost Control tab, and select Create."
+      - "Enter a Cost control name; under What does it apply to?, leave all project usage or select Add filter for a Deployment, Agent or Session."
+      - "Under How should the budget be shared?, select Budget per and then Agent, or Session for hosted agents."
+      - "Under Set the budget, select Spending and enter an Amount (USD), or Tokens and enter a Token limit, then set Resets, Start date and End date."
+      - "Under Threshold actions, select Add threshold, choose Send alert with the Azure Event Grid topic and 80%, then add Block usage at 100%."
+      - "Check that Usage data shows the Foundry resource's Application Insights resource, and select Create."
+      - "For budgets that span projects, select Manage › Cost › Cost Control › Create at the Foundry resource instead."
+      - "After 15 minutes, confirm the cost control is listed on the Cost Control tab with its budget and threshold actions."
+    code:
+      - lang: json
+        label: "REST body, costControls PUT"
+        url: https://learn.microsoft.com/en-us/azure/foundry/how-to/create-cost-controls#create-cost-controls-programmatically
+        text: |
+          {
+            "properties": {
+              "category": "Cost",
+              "amount": 500,
+              "timeGrain": "Monthly",
+              "timePeriod": {
+                "startDate": "<start-date>T00:00:00Z",
+                "endDate": "<end-date>T00:00:00Z"
+              },
+              "grouping": [
+                { "name": "agent", "type": "AdditionalInfoKey" }
+              ],
+              "notifications": {
+                "Actual_GreaterThanOrEqualTo_80_Percent": {
+                  "enabled": true,
+                  "operator": "GreaterThanOrEqualTo",
+                  "threshold": 80,
+                  "thresholdType": "Percentage",
+                  "eventGridConnectionId": "<event-grid-connection-id>"
+                }
+              },
+              "providerProperties": {
+                "actions": {
+                  "Block_GreaterThanOrEqualTo_100_Percent": {
+                    "type": "Block",
+                    "operator": "GreaterThanOrEqualTo",
+                    "threshold": 100,
+                    "thresholdType": "Percentage"
+                  }
+                }
+              }
+            }
+          }
+      - lang: cli
+        label: "Azure CLI, az rest project cost control"
+        url: https://learn.microsoft.com/en-us/azure/foundry/how-to/create-cost-controls#create-cost-controls-programmatically
+        text: |
+          az rest --method put \
+            --url "https://management.azure.com/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<foundry-resource>/projects/<project>/costControls/<cost-control-name>?api-version=2026-11-15-preview" \
+            --body @<cost-control-name>.json
+    note: "Cost controls are in preview, take effect within 15 minutes, need an Event Grid topic using the CloudEvents v1.0 schema with key authentication for alerts, and cannot change budget type after creation."
+  privateCaTrust:
+    verified: "2026-12-03"
+    steps:
+      - "Check with openssl that the root CA's PEM file holds no private key, shows CA:TRUE, Certificate Sign and a future notAfter, and that the service's leaf passes openssl verify -x509_strict against it."
+      - "Upload the PEM to Key Vault as a secret, not a certificate object, with content type application/x-pem-file, and record the secret version."
+      - "Assign Key Vault Secrets User to the Foundry resource's managed identity at the secret scope, or on a vault used only for CA certificates."
+      - "Save the current properties.trustedCertificateSources with az resource show, and write a file holding every existing reference plus the new secret name and version."
+      - "Apply it with az resource update --set properties.trustedCertificateSources=@trust-sources.json and confirm the output shows Succeeded."
+      - "From a prompt agent tool, call the trusted endpoint and one signed by an unregistered CA, and confirm in the run details that the first succeeds and the second fails with The SSL connection could not be established."
+      - "For hosted agents, start a new session, or stop volume-backed sessions, so the sandbox picks up the new trust."
+      - "Before the CA expires, upload a bundle of the current and new CA as a new secret version and update the reference to it."
+    code:
+      - lang: json
+        label: "trust-sources.json"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/private-certificate-authority#add-the-ca-to-the-foundry-resource
+        text: |
+          [
+            {
+              "type": "AzureKeyVault",
+              "resourceId": "/subscriptions/<subscription-id>/resourceGroups/<key-vault-resource-group>/providers/Microsoft.KeyVault/vaults/<key-vault-name>",
+              "certificateBundleReferences": [
+                { "secretName": "<secret-name>", "secretVersion": "<secret-version>" }
+              ]
+            }
+          ]
+      - lang: cli
+        label: "Azure CLI, az resource update"
+        url: https://learn.microsoft.com/en-us/cli/azure/resource#az-resource-update
+        text: |
+          ACCOUNT_ID=$(az cognitiveservices account show \
+            -g "<resource-group>" -n "<foundry-resource>" --query id -o tsv)
+
+          az resource update --ids "$ACCOUNT_ID" --api-version "2026-11-01" \
+            --set properties.trustedCertificateSources=@trust-sources.json
+      - lang: terraform
+        label: "Terraform, azure/azapi update_resource"
+        url: https://github.com/Azure/terraform-provider-azapi/blob/main/docs/resources/update_resource.md
+        text: |
+          terraform {
+            required_providers {
+              azapi = {
+                source = "Azure/azapi"
+              }
+            }
+          }
+
+          resource "azapi_update_resource" "foundry_private_ca" {
+            type        = "Microsoft.CognitiveServices/accounts@2026-11-01"
+            resource_id = var.foundry_account_id
+
+            body = {
+              properties = {
+                trustedCertificateSources = [
+                  {
+                    type       = "AzureKeyVault"
+                    resourceId = var.key_vault_id
+                    certificateBundleReferences = [
+                      { secretName = var.ca_secret_name, secretVersion = var.ca_secret_version }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+    note: "Each update replaces the whole list, a reference without secretVersion is not supported, and Foundry does not reject a leaf or expired certificate on save, so every certificate is checked first."
+  agentVirtualNetwork:
+    verified: "2026-12-03"
+    steps:
+      - "Create a subnet in the firm's virtual network delegated to Microsoft.App/environments, /27 or larger (/24 for production), in an RFC 1918 range and used by no other Foundry resource."
+      - "In the Azure portal, search for Foundry and select Create a resource; on the Storage tab, select Select resources under Agent service and choose the firm's own Storage account, Foundry IQ resource and Azure Cosmos DB resource."
+      - "On the Network tab, select Disabled for public access, select + Add private endpoint, and use the virtual network's region, virtual network and subnet."
+      - "Under Virtual network injection, select the virtual network and the delegated subnet, then select Review + create and Create."
+      - "Create private endpoints for the Foundry IQ, Storage and Cosmos DB resources on their own resource pages."
+      - "Send the subnet's outbound traffic through the firm's firewall, allowing control-{region}.identity.azure.net, {region}.login.microsoft.com, login.microsoftonline.com and the Managed Identity FQDNs or the AzureActiveDirectory service tag."
+      - "Confirm under the virtual network's Subnets that the agent subnet shows delegation to Microsoft.App/environments, then create and run an agent from inside the virtual network."
+    code:
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm network_injection"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/cognitive_account.html.markdown
+        text: |
+          resource "azurerm_cognitive_account" "foundry" {
+            name                          = var.foundry_name
+            location                      = var.location
+            resource_group_name           = var.resource_group_name
+            kind                          = "AIServices"
+            sku_name                      = "S0"
+            custom_subdomain_name         = var.foundry_name
+            project_management_enabled    = true
+            public_network_access_enabled = false
+
+            identity {
+              type = "SystemAssigned"
+            }
+
+            network_injection {
+              scenario  = "agent"
+              subnet_id = var.agent_subnet_id
+            }
+          }
+      - lang: bicep
+        label: "Bicep, accounts@2026-11-01 networkInjections"
+        url: https://learn.microsoft.com/en-us/azure/templates/microsoft.cognitiveservices/2026-11-01/accounts
+        text: |
+          param foundryName string
+          param location string = resourceGroup().location
+          param agentSubnetId string
+
+          resource account 'Microsoft.CognitiveServices/accounts@2026-11-01' = {
+            name: foundryName
+            location: location
+            kind: 'AIServices'
+            sku: { name: 'S0' }
+            identity: { type: 'SystemAssigned' }
+            properties: {
+              allowProjectManagement: true
+              customSubDomainName: foundryName
+              publicNetworkAccess: 'Disabled'
+              networkInjections: [
+                {
+                  scenario: 'agent'
+                  subnetArmId: agentSubnetId
+                  useMicrosoftManagedNetwork: false
+                }
+              ]
+            }
+          }
+    note: "Outbound networking cannot be added to or changed on an existing Foundry resource, so a resource without virtual network injection has to be redeployed, and Microsoft's network-secured standard setup samples add the capability settings and private endpoints."
+  publicNetworkAccess:
+    verified: "2026-12-03"
+    steps:
+      - "In the Azure portal, open the Foundry resource, select Resource Management › Networking › Private endpoint connections and select + Private endpoint."
+      - "Complete the forms with the virtual network's region, virtual network and subnet, then select Review + create and Create."
+      - "Confirm under Networking › Private endpoint connections that the connection status is Approved, and that the endpoint resolves to the private IP from inside the virtual network."
+      - "For a new resource, select Disabled for public access on the Networking tab; for an existing one, set publicNetworkAccess to Disabled with the Azure CLI or Terraform below."
+      - "Under Grant access to trusted Azure services, add the exception only for a named Azure service that needs it."
+      - "From outside the virtual network, confirm a call to the Foundry endpoint is refused."
+    code:
+      - lang: cli
+        label: "Azure CLI, az resource update"
+        url: https://learn.microsoft.com/en-us/cli/azure/resource#az-resource-update
+        text: |
+          az resource update \
+            --ids "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<foundry-resource>" \
+            --set properties.publicNetworkAccess=Disabled
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/cognitive_account.html.markdown
+        text: |
+          resource "azurerm_cognitive_account" "foundry" {
+            name                          = var.foundry_name
+            location                      = var.location
+            resource_group_name           = var.resource_group_name
+            kind                          = "AIServices"
+            sku_name                      = "S0"
+            custom_subdomain_name         = var.foundry_name
+            project_management_enabled    = true
+            public_network_access_enabled = false
+          }
+    note: "Removing private endpoints does not re-open public access, and tools such as Bing Grounding, web search and SharePoint Grounding still reach the public internet from a network-isolated resource."
+  memoryScope:
+    verified: "2026-12-03"
+    steps:
+      - "In the prompt agent definition, set the memory search tool's scope to {{$userId}} instead of a static value."
+      - "When a backend calls on a user's behalf, send that user's ID in the x-memory-user-id header on each response call; without it the scope falls back to the caller's Entra tenant ID and object ID."
+      - "Create the new agent version."
+      - "Have two test users each tell the agent a fact, and confirm neither user's later conversation recalls the other's."
+      - "For direct memory API calls, pass an explicit per-user scope in each request, since automatic identity extraction is not supported there."
+    code:
+      - lang: python
+        label: "Python, MemorySearchPreviewTool per-user scope"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/memory-usage#use-memories-via-an-agent-tool
+        text: |
+          from azure.ai.projects import AIProjectClient
+          from azure.ai.projects.models import MemorySearchPreviewTool, PromptAgentDefinition
+          from azure.identity import DefaultAzureCredential
+
+          project_client = AIProjectClient(
+              endpoint="https://<account>.services.ai.azure.com/api/projects/<project>",
+              credential=DefaultAzureCredential(),
+          )
+
+          tool = MemorySearchPreviewTool(
+              memory_store_name="<memory-store-name>",
+              scope="{{$userId}}",
+              update_delay=300,
+          )
+
+          agent = project_client.agents.create_version(
+              agent_name="<agent-name>",
+              definition=PromptAgentDefinition(
+                  model="<model-deployment>",
+                  instructions="<instructions>",
+                  tools=[tool],
+              ),
+          )
+      - lang: json
+        label: "REST, memory_search_preview tool entry"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/memory-usage#use-memories-via-an-agent-tool
+        text: |
+          {
+            "type": "memory_search_preview",
+            "memory_store_name": "<memory-store-name>",
+            "scope": "{{$userId}}",
+            "update_delay": 300
+          }
+    note: "The x-memory-user-id header decides whose memory is read and written, so a backend sets it only from the authenticated user, never from request content."
+  memoryDefaultTtl:
+    verified: "2026-12-03"
+    steps:
+      - "Create a new memory store, since the TTL setting does not affect stores created before TTL support."
+      - "Set options.default_ttl_seconds to 2592000 (30 days) in the store definition."
+      - "Set options.user_profile_details to exclude sensitive data, such as financials, precise location and credentials."
+      - "Confirm the created store's options show default_ttl_seconds 2592000."
+      - "Point the agent's memory search tool at the new store."
+    code:
+      - lang: python
+        label: "Python, MemoryStoreDefaultOptions default_ttl_seconds"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/memory-usage#create-a-memory-store
+        text: |
+          from datetime import timedelta
+          from azure.ai.projects import AIProjectClient
+          from azure.ai.projects.models import MemoryStoreDefaultDefinition, MemoryStoreDefaultOptions
+          from azure.identity import DefaultAzureCredential
+
+          project_client = AIProjectClient(
+              endpoint="https://<account>.services.ai.azure.com/api/projects/<project>",
+              credential=DefaultAzureCredential(),
+          )
+
+          options = MemoryStoreDefaultOptions(
+              chat_summary_enabled=True,
+              user_profile_enabled=True,
+              default_ttl_seconds=timedelta(days=30),
+              user_profile_details="Avoid irrelevant or sensitive data, such as age, financials, precise location, and credentials",
+          )
+
+          memory_store = project_client.beta.memory_stores.create(
+              name="<memory-store-name>",
+              definition=MemoryStoreDefaultDefinition(
+                  chat_model="<chat-model-deployment>",
+                  embedding_model="<embedding-model-deployment>",
+                  options=options,
+              ),
+              description="Memory store with 30-day default TTL",
+          )
+      - lang: json
+        label: "REST body, POST /memory_stores"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/memory-usage#create-a-memory-store
+        text: |
+          {
+            "name": "<memory-store-name>",
+            "description": "Memory store with 30-day default TTL",
+            "definition": {
+              "kind": "default",
+              "chat_model": "<chat-model-deployment>",
+              "embedding_model": "<embedding-model-deployment>",
+              "options": {
+                "chat_summary_enabled": true,
+                "user_profile_enabled": true,
+                "default_ttl_seconds": 2592000,
+                "user_profile_details": "Avoid irrelevant or sensitive data, such as age, financials, precise location, and credentials"
+              }
+            }
+          }
+    note: "A default_ttl_seconds of 0 means memories never expire, and the TTL covers memories from every source, resetting when a memory is updated and consolidated."
+  standardAgentSetup:
+    verified: "2026-12-03"
+    steps:
+      - "Create or reuse a firm-owned Azure Cosmos DB for NoSQL account with at least 3000 RU/s per project, an Azure Storage account and a Foundry IQ resource."
+      - "In the Azure portal, search for Foundry and select Create a resource; after the Basics tab, on the Storage tab select Select resources under Agent service and choose those three resources."
+      - "Or deploy with Bicep, setting capabilitySettings (blobStore, documentStore, vectorStore) on the account as defaults or on a new project."
+      - "Assign the project managed identity Cosmos DB Operator on the Cosmos DB account and Storage Account Contributor on the Storage account."
+      - "Assign it Search Index Data Contributor and Search Service Contributor on Foundry IQ, Storage Blob Data Contributor on the <workspaceId>-azureml-blobstore container, Storage Blob Data Owner on <workspaceId>-azureml-agent, and Cosmos DB Built-in Data Contributor on the enterprise_memory database."
+      - "In the Azure portal, open the project and confirm the Storage, Cosmos DB and Foundry IQ connections appear under the project settings, then create a test agent."
+    code:
+      - lang: bicep
+        label: "Bicep, projects@2026-11-15-preview capabilitySettings"
+        url: https://learn.microsoft.com/en-us/azure/templates/microsoft.cognitiveservices/2026-11-15-preview/accounts/projects
+        text: |
+          param accountName string
+          param projectName string
+          param location string
+          param storageAccountId string
+          param cosmosDbAccountId string
+          param searchServiceId string
+
+          resource account 'Microsoft.CognitiveServices/accounts@2026-11-15-preview' existing = {
+            name: accountName
+          }
+
+          resource project 'Microsoft.CognitiveServices/accounts/projects@2026-11-15-preview' = {
+            parent: account
+            name: projectName
+            location: location
+            identity: { type: 'SystemAssigned' }
+            properties: {
+              capabilitySettings: {
+                blobStore: storageAccountId
+                documentStore: cosmosDbAccountId
+                vectorStore: searchServiceId
+              }
+            }
+          }
+    note: "Capability settings cannot be updated on an existing project, so moving a project from basic to standard setup means creating a new project, and the capability-managed connections cannot be edited while in use."
+  customerManagedKeys:
+    verified: "2026-12-03"
+    steps:
+      - "Keep Microsoft-managed keys unless a client contract requires the firm to hold the keys."
+      - "In the Azure portal, open a key vault with soft delete and purge protection on, select Settings › Keys › + Generate/Import, and select Create."
+      - "On the key vault, select Access control (IAM) › + Add role assignment and assign Key Vault Crypto User to the Foundry resource's managed identity."
+      - "Open the Foundry resource, select Resource Management › Encryption, select Customer-Managed Keys, enter the key vault URL and key name, and select Save."
+      - "Return to Resource Management › Encryption and confirm Customer-Managed Keys is the active encryption type with the key vault and key shown."
+      - "For prompt and hosted agents, configure customer-managed keys separately on the standard-setup Azure Cosmos DB, Storage and Foundry IQ resources, since basic setup always uses Microsoft-managed keys."
+      - "Turn on diagnostic logging for the key vault and create new key versions on the firm's rotation schedule."
+    code:
+      - lang: cli
+        label: "Azure CLI, az cognitiveservices account update"
+        url: https://learn.microsoft.com/en-us/cli/azure/cognitiveservices/account#az-cognitiveservices-account-update
+        text: |
+          az cognitiveservices account update \
+            --name <foundry-resource> \
+            --resource-group <resource-group> \
+            --encryption '{"keySource":"Microsoft.KeyVault","keyVaultProperties":{"keyVaultUri":"https://<key-vault-name>.vault.azure.net","keyName":"<key-name>"}}'
+
+          az cognitiveservices account show \
+            --name <foundry-resource> \
+            --resource-group <resource-group> \
+            --query properties.encryption
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/cognitive_account_customer_managed_key.html.markdown
+        text: |
+          resource "azurerm_cognitive_account_customer_managed_key" "foundry" {
+            cognitive_account_id = var.foundry_account_id
+            key_vault_key_id     = var.key_vault_key_id
+          }
+    note: "Customer-managed keys do not cover a hosted agent session's $HOME volume, are available only in some regions, and revoking or deleting the key makes the encrypted data unreadable until the key is restored."
+  foundryPrivateEndpoint:
+    verified: "2026-12-03"
+    steps:
+      - "In the Azure portal, open the Foundry resource and select Resource Management › Networking › Private endpoint connections, then select + Private endpoint."
+      - "On Basics, select the same region as the virtual network; as the target, select the Foundry resource with sub-resource account."
+      - "On the Virtual Network form, select the virtual network and subnet."
+      - "Make sure the private DNS zones privatelink.cognitiveservices.azure.com, privatelink.openai.azure.com and privatelink.services.ai.azure.com hold the endpoint's records and are linked to the virtual network."
+      - "Select Review + create, then Create."
+      - "Under Networking › Private endpoint connections, confirm the connection status is Approved."
+      - "From a machine in the virtual network, resolve the Foundry endpoint and confirm it returns the private endpoint's IP address, then test port 443."
+      - "Set public network access to Disabled, and add the trusted Azure services exception only for a named service that needs it."
+    code:
+      - lang: cli
+        label: "Azure CLI, az network private-endpoint create"
+        url: https://learn.microsoft.com/en-us/cli/azure/network/private-endpoint#az-network-private-endpoint-create
+        text: |
+          az network private-endpoint create \
+            --name <private-endpoint-name> \
+            --resource-group <resource-group> \
+            --vnet-name <vnet-name> \
+            --subnet <subnet-name> \
+            --private-connection-resource-id "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<foundry-resource>" \
+            --group-id account \
+            --connection-name <connection-name>
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/private_endpoint.html.markdown
+        text: |
+          resource "azurerm_private_endpoint" "foundry" {
+            name                = "<private-endpoint-name>"
+            location            = var.location
+            resource_group_name = var.resource_group_name
+            subnet_id           = var.private_endpoint_subnet_id
+
+            private_service_connection {
+              name                           = "<connection-name>"
+              private_connection_resource_id = var.foundry_account_id
+              subresource_names              = ["account"]
+              is_manual_connection           = false
+            }
+
+            private_dns_zone_group {
+              name = "foundry"
+              private_dns_zone_ids = [
+                var.dns_zone_cognitiveservices_id, # privatelink.cognitiveservices.azure.com
+                var.dns_zone_openai_id,            # privatelink.openai.azure.com
+                var.dns_zone_services_ai_id,       # privatelink.services.ai.azure.com
+              ]
+            }
+          }
+    note: "The private endpoint must be in the same region and subscription as its virtual network, and it carries traffic only once its connection is Approved."
+  traceContentProtection:
+    verified: "2026-12-03"
+    steps:
+      - "Check the subscription's preview features, and if optOutProtectGenAISensitiveData (namespace Microsoft.Insights) is registered, unregister it."
+      - "In the Azure portal, open Log Analytics workspaces and select the workspace linked to the project's Application Insights resource."
+      - "Under Settings, select Tables, open the ... menu on AppGenAIContent, and select Manage table."
+      - "Under Protection level, select Protected, and select Save."
+      - "On the Application Insights resource, select Access control (IAM) › Add › Add role assignment, choose Privileged Monitoring Data Reader on the Role tab, select the named people or group on the Members tab, and select Review + assign."
+      - "Use eligible PIM assignments for that role where the firm runs PIM."
+      - "Confirm a user with only Log Analytics Reader sees traces without prompt or tool content, and a user with Privileged Monitoring Data Reader sees the content."
+    code:
+      - lang: cli
+        label: "Azure CLI, protect AppGenAIContent and grant readers"
+        url: https://learn.microsoft.com/en-us/azure/azure-monitor/logs/protected-tables-configure#set-a-tables-protection-level
+        text: |
+          az feature unregister --namespace Microsoft.Insights --name optOutProtectGenAISensitiveData
+
+          url="https://management.azure.com/subscriptions/<subscription-id>/resourceGroups/<resource-group>"
+          url+="/providers/Microsoft.OperationalInsights/workspaces/<workspace-name>/tables/AppGenAIContent?api-version=2025-02-01"
+          az rest --method patch --url "$url" \
+            --body '{"properties": {"protectionLevel": "Protected"}}'
+
+          az role assignment create \
+            --assignee "<group-object-id>" \
+            --role "Privileged Monitoring Data Reader" \
+            --scope "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.Insights/components/<app-insights-name>"
+    note: "A custom role that holds either of the two Azure Monitor data actions for protected tables also reads the content, and data ingested before 2026-09-30 stays readable in AppTraces, AppDependencies and AppEvents."
+  applicationInsightsTracing:
+    verified: "2026-12-03"
+    steps:
+      - "In Microsoft Foundry with the New Foundry toggle on, open the project and select Build › Agents."
+      - "At the top, select Traces, then select Connect on the right."
+      - "Select the firm's Application Insights resource and select Connect, or select Create new and complete the wizard."
+      - "If the Connect button is missing, select Manage › Project details, then the Connected resources tab, select Add connection, and in Choose a connection select Application Insights."
+      - "Run an agent, open the Traces view, and confirm a new trace appears."
+      - "Assign Log Analytics Reader on the Application Insights resource to the people who query traces."
+      - "Forward the Application Insights resource's Log Analytics workspace to the firm's SIEM."
+    note: "Microsoft documents connecting Application Insights only through the Foundry portal on this page, so no code block is given, and the portal shows traces from the last 90 days."
+  classicAgentsTag:
+    verified: "2026-12-03"
+    steps:
+      - "List the firm's Foundry and Azure OpenAI accounts."
+      - "On each account, add the tag MS-AOAI-Feature-Assistants with the value Disabled, using az resource tag with --is-incremental so existing tags are kept, or the tags block in the account's Terraform or Bicep."
+      - "Read the account's tags back and confirm the value is Disabled."
+      - "Try to create an assistant or classic agent on the account and confirm the request is blocked."
+      - "Give tag write access on these accounts only to the platform team, because setting the tag to Enabled re-enables classic agents."
+    code:
+      - lang: cli
+        label: "Azure CLI, az resource tag"
+        url: https://learn.microsoft.com/en-us/cli/azure/resource#az-resource-tag
+        text: |
+          az resource tag --is-incremental \
+            --tags MS-AOAI-Feature-Assistants=Disabled \
+            --ids "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<account>"
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm tags"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/cognitive_account.html.markdown
+        text: |
+          resource "azurerm_cognitive_account" "foundry" {
+            name                = var.foundry_name
+            location            = var.location
+            resource_group_name = var.resource_group_name
+            kind                = "AIServices"
+            sku_name            = "S0"
+
+            tags = {
+              "MS-AOAI-Feature-Assistants" = "Disabled"
+            }
+          }
+    note: "Existing assistants, threads and files stay in place but cannot be modified, and without --is-incremental az resource tag replaces every existing tag on the account."
+  agentDisable:
+    verified: "2026-12-03"
+    steps:
+      - "Grant the SOC identity Foundry User on the project, the minimum built-in role that can disable and enable an agent."
+      - "In the Foundry portal, open the agent and select the Details tab."
+      - "Under Status, select Edit and disable the agent; alternatively POST {project_endpoint}/agents/<agent-name>:disable?api-version=v1, or select Disable for the agent in Microsoft 365 admin center."
+      - "Confirm a new Responses request to the agent returns HTTP 403 with error code AgentDisabled."
+      - "Stop the agent's existing sessions, because disabling does not end requests already running or sessions straight away."
+      - "When the incident is closed, enable the agent under Details › Status › Edit or with the :enable action."
+      - "Rehearse the disable, check and enable sequence on a test agent as part of the SOC playbook."
+    code:
+      - lang: bash
+        label: "Azure CLI, az rest :disable and :enable"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/manage-hosted-agent#disable-or-enable-an-agent
+        text: |
+          BASE_URL="https://<account>.services.ai.azure.com/api/projects/<project>"
+          AGENT_NAME="<agent-name>"
+
+          az rest --method POST \
+            --url "${BASE_URL}/agents/${AGENT_NAME}:disable?api-version=v1" \
+            --resource "https://ai.azure.com"
+
+          # Later, to return the agent to service
+          az rest --method POST \
+            --url "${BASE_URL}/agents/${AGENT_NAME}:enable?api-version=v1" \
+            --resource "https://ai.azure.com"
+      - lang: python
+        label: "Python, agents.disable"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/manage-hosted-agent#disable-or-enable-an-agent
+        text: |
+          from azure.ai.projects import AIProjectClient
+          from azure.identity import DefaultAzureCredential
+
+          project_client = AIProjectClient(
+              endpoint="https://<account>.services.ai.azure.com/api/projects/<project>",
+              credential=DefaultAzureCredential(),
+          )
+
+          project_client.agents.disable(agent_name="<agent-name>")
+          # Later: project_client.agents.enable(agent_name="<agent-name>")
+    note: "For agents created from 2026-10-23 16:00 UTC, enabling in Foundry does not override an Entra block or deletion, and the agent's state can take up to 10 minutes to reflect a change."
+  entraAgentBlock:
+    verified: "2026-12-03"
+    steps:
+      - "Assign the SOC responders the Microsoft Entra AI Administrator role, as eligible PIM assignments if the firm uses PIM."
+      - "To take an agent out of service, select Block on it in Agent 365, or Disable in this tenant on its agent identity in Microsoft Entra."
+      - "Wait up to 10 minutes and confirm the agent's state is disabled, with state_source agent_instance_identity or agent_blueprint."
+      - "List agents created before 2026-10-23 16:00 UTC, which bypass Entra-state enforcement, with their Foundry project and owners."
+      - "For those agents, disable them in Foundry instead: Disable in Microsoft 365 admin center, Details › Status › Edit in the Foundry portal, or the :disable API, with Foundry User on the project."
+      - "After the incident, reverse a block with Unblock in Agent 365 or Enable in Microsoft Entra."
+    note: "No API for the block is documented on this page, sponsors can block but not unblock, and Unblock does not re-enable an agent whose Foundry configuration is disabled."
+  agentIdentityPerAgent:
+    verified: "2026-12-03"
+    steps:
+      - "Create agents in the current agent model, which gives each one its own agent identity blueprint and agent identity in Microsoft Entra."
+      - "Set each tool connection the agent uses to agent identity authentication rather than the project managed identity."
+      - "Read the agent's instance_identity.principal_id from the agent details."
+      - "Assign that object ID only the roles the agent needs, at the narrowest resource or resource group scope, as a ServicePrincipal assignee."
+      - "Find legacy agents that still use the shared project identity and migrate them, then grant the new identities their roles, because role assignments do not transfer."
+      - "In the Microsoft Entra admin center, confirm the agent identities appear in the agent inventory, and review agent sign-in logs filtered by agent type."
+    code:
+      - lang: cli
+        label: "Azure CLI, role assignment for the agent identity"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/manage-hosted-agent#retrieve-the-agent-identity-for-role-assignments
+        text: |
+          AGENT_IDENTITY_ID=$(az rest --method GET \
+            --url "https://<account>.services.ai.azure.com/api/projects/<project>/agents/<agent-name>?api-version=v1" \
+            --resource "https://ai.azure.com" \
+            --query "instance_identity.principal_id" \
+            --output tsv)
+
+          az role assignment create \
+            --assignee-object-id "$AGENT_IDENTITY_ID" \
+            --assignee-principal-type ServicePrincipal \
+            --role "<least-privilege-role>" \
+            --scope "<downstream-resource-id>"
+    note: "A new agent identity starts with no permissions, some services such as Azure Cosmos DB need their own data-plane role assignments, Conditional Access for agents needs a Microsoft Agent 365 licence, and Microsoft says ID Protection for agents will soon need one too."
+  foundryIqSourceAuthorization:
+    verified: "2026-12-03"
+    steps:
+      - "Index the content with permission metadata: add userIds, groupIds or rbacScope permission fields holding Entra object IDs, and set permissionFilterOption to enabled on the index."
+      - "Connect the Foundry IQ knowledge base to the agent; the connection normally uses the project managed identity."
+      - "Have the client application call the agent with the signed-in user's Entra token, not an app token alone, so Agent Service sets x-ms-query-source-authorization with that user's token."
+      - "If the application authenticates with an app token, supply a user token through structured inputs, request the https://search.azure.com/user_impersonation scope in its on-behalf-of flow, and grant consent."
+      - "For requests to the agent blueprint, complete downstream consent when the tool returns an oauth_consent_request."
+      - "Test with two users who hold different document permissions and confirm each sees only the documents granted to them."
+      - "Keep content that only some users may see out of file search."
+    code:
+      - lang: json
+        label: "Azure AI Search index, permission filter fields"
+        url: https://learn.microsoft.com/en-us/azure/search/search-index-access-control-lists-and-rbac-push-api#create-an-index-with-permission-filter-fields
+        text: |
+          {
+            "fields": [
+              { "name": "UserIds", "type": "Collection(Edm.String)", "permissionFilter": "userIds", "filterable": true, "retrievable": false },
+              { "name": "GroupIds", "type": "Collection(Edm.String)", "permissionFilter": "groupIds", "filterable": true, "retrievable": false },
+              { "name": "RbacScope", "type": "Edm.String", "permissionFilter": "rbacScope", "filterable": true, "retrievable": false },
+              { "name": "DocumentId", "type": "Edm.String", "key": true }
+            ],
+            "permissionFilterOption": "enabled"
+          }
+    note: "An app token alone carries no user context, so the knowledge base can enforce source permissions only when the request carries the end user's Entra token."
+  approvedModelsPolicy:
+    verified: "2026-12-03"
+    steps:
+      - "In the Foundry portal model catalog, open each approved model and copy its Model ID, then end it with a slash or keep its version, for example azureml://registries/azure-openai/models/<model>/ or .../versions/<n>."
+      - "In the Azure portal, select Policy, then Authoring › Definitions, and search for Foundry model deployments should only use approved models."
+      - "Select Assign, set the Scope to the subscription or resource group, and enter an Assignment name."
+      - "Select Next or the Parameters tab, clear Only show parameters that need input or review, and set Effect to Deny."
+      - "Fill Allowed Asset Ids with the approved model IDs in quotes separated by commas, and leave Allowed Models Publishers empty unless a whole publisher is approved."
+      - "Select Review + create, check the assignment, and select Create."
+      - "Try to deploy a model that is not on the list and confirm the Deploy action is blocked with the policy reason."
+    code:
+      - lang: cli
+        label: "Azure CLI, policy assignment"
+        url: https://learn.microsoft.com/en-us/azure/foundry/how-to/model-deployment-policy#assign-the-approved-models-policy
+        text: |
+          POLICY_ID=$(az policy definition list \
+            --query "[?displayName=='Foundry model deployments should only use approved models'].id" \
+            --output tsv)
+
+          az policy assignment create \
+            --name "allow-only-approved-models" \
+            --display-name "Allow only approved models" \
+            --scope "/subscriptions/<subscription-id>" \
+            --policy "$POLICY_ID" \
+            --params '{
+              "effect": { "value": "Deny" },
+              "allowedPublishers": { "value": [] },
+              "allowedAssetIds": { "value": [
+                "azureml://registries/<registry>/models/<model>/",
+                "azureml://registries/<registry>/models/<model>/versions/<version>"
+              ] }
+            }'
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/subscription_policy_assignment.html.markdown
+        text: |
+          # Foundry model deployments should only use approved models
+          resource "azurerm_subscription_policy_assignment" "approved_models" {
+            name                 = "allow-only-approved-models"
+            subscription_id      = "/subscriptions/${var.subscription_id}"
+            policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/aafe3651-cb78-4f68-9f81-e7e41509110f"
+
+            parameters = jsonencode({
+              effect            = { value = "Deny" }
+              allowedPublishers = { value = [] }
+              allowedAssetIds   = { value = ["azureml://registries/<registry>/models/<model>/"] }
+            })
+          }
+    note: "Each asset ID is matched as a prefix, so an ID without a trailing slash or version also admits later models whose names start the same way, and a model router deployment needs every routed model to comply."
+  modelEligibilityPolicy:
+    verified: "2026-12-03"
+    steps:
+      - "In the Azure portal, select Policy, then Authoring › Definitions, and search for Foundry model deployments should meet eligibility requirements."
+      - "Select Assign, and on the Basics tab set the Scope to the production subscription and an Assignment name."
+      - "On the Parameters tab, clear Only show parameters that need input or review and set Effect to Deny."
+      - "Set Only Allow Direct From Azure to true and Deny Preview Models to true."
+      - "Select Review + create and then Create."
+      - "Try to deploy a preview model in the subscription and confirm the Deploy action is blocked with the eligibility reason."
+    code:
+      - lang: cli
+        label: "Azure CLI, policy assignment"
+        url: https://learn.microsoft.com/en-us/azure/foundry/how-to/model-deployment-policy#assign-the-eligibility-policy
+        text: |
+          POLICY_ID=$(az policy definition list \
+            --query "[?displayName=='Foundry model deployments should meet eligibility requirements'].id" \
+            --output tsv)
+
+          az policy assignment create \
+            --name "foundry-model-eligibility" \
+            --display-name "Foundry model eligibility" \
+            --scope "/subscriptions/<subscription-id>" \
+            --policy "$POLICY_ID" \
+            --params '{
+              "effect": { "value": "Deny" },
+              "onlyAllowDirectFromAzure": { "value": true },
+              "denyPreviewModels": { "value": true }
+            }'
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/subscription_policy_assignment.html.markdown
+        text: |
+          # Foundry model deployments should meet eligibility requirements
+          resource "azurerm_subscription_policy_assignment" "model_eligibility" {
+            name                 = "foundry-model-eligibility"
+            subscription_id      = "/subscriptions/${var.subscription_id}"
+            policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/8791d062-ba96-4c34-b604-8538f7e30ca0"
+
+            parameters = jsonencode({
+              effect                   = { value = "Deny" }
+              onlyAllowDirectFromAzure = { value = true }
+              denyPreviewModels        = { value = true }
+            })
+          }
+    note: "Both parameters default to false, so an assignment that leaves them unset restricts nothing even with effect Deny."
+  deniedToolsPolicy:
+    verified: "2026-12-03"
+    steps:
+      - "In the Azure portal, open Policy and select Authoring › Definitions."
+      - "Search for [Preview]: Microsoft Foundry agents and toolboxes should not use denied tools, confirm its definition ID is 7740c22b-07ef-4bac-9f5a-e38d188f80b7, and select Assign."
+      - "Select the Foundry account, or the subscription that must keep traffic on the firm's network, as the scope."
+      - "On Parameters, clear Only show parameters that need input or review, set Effect to Deny, and set Denied Tool Types to web_search, bing_grounding, bing_custom_search and sharepoint_grounding."
+      - "Select Review + create, then Create, and wait up to 30 minutes for the assignment to take effect."
+      - "Try to save a toolbox, or a prompt agent without the Copilot harness, that uses web_search, and confirm the save is blocked."
+    code:
+      - lang: cli
+        label: "Azure CLI, policy assignment"
+        url: https://learn.microsoft.com/en-us/cli/azure/policy/assignment#az-policy-assignment-create
+        text: |
+          # [Preview]: Microsoft Foundry agents and toolboxes should not use denied tools
+          az policy assignment create \
+            --name "foundry-denied-tools" \
+            --policy "7740c22b-07ef-4bac-9f5a-e38d188f80b7" \
+            --scope "/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.CognitiveServices/accounts/<foundry-resource>" \
+            --params '{
+              "effect": { "value": "Deny" },
+              "deniedToolTypes": { "value": ["web_search", "bing_grounding", "bing_custom_search", "sharepoint_grounding"] },
+              "deniedMcpEndpoints": { "value": [] },
+              "deniedMcpConnectors": { "value": [] }
+            }'
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/resource_policy_assignment.html.markdown
+        text: |
+          resource "azurerm_resource_policy_assignment" "foundry_denied_tools" {
+            name                 = "foundry-denied-tools"
+            resource_id          = var.foundry_account_id
+            policy_definition_id = "/providers/Microsoft.Authorization/policyDefinitions/7740c22b-07ef-4bac-9f5a-e38d188f80b7"
+
+            parameters = jsonencode({
+              effect              = { value = "Deny" }
+              deniedToolTypes     = { value = ["web_search", "bing_grounding", "bing_custom_search", "sharepoint_grounding"] }
+              deniedMcpEndpoints  = { value = [] }
+              deniedMcpConnectors = { value = [] }
+            })
+          }
+    note: "The definition checks only the tools saved on agents and toolboxes, so it neither blocks runtime tool calls nor inspects hosted-agent code, and project toolControls are still needed to block runtime use of these tools."
+  modelDeploymentType:
+    verified: "2026-12-03"
+    steps:
+      - "Decide per project whether prompts may be processed in any Azure region (Global), within the US, EU or APAC data zone (Data Zone), or within the resource's Azure geography (Standard or Regional Provisioned)."
+      - "In the Foundry portal, go to Build › Catalog › Model Catalog, select the model, and select Deploy › Custom settings."
+      - "Choose the deployment type that matches the decision (for example Data Zone Standard or Standard), and select Deploy."
+      - "Select Models in the left pane and confirm each deployment's type and that its status is Succeeded."
+      - "In infrastructure code, set the deployment's SKU name to DataZoneStandard, DataZoneProvisionedManaged, Standard or ProvisionedManaged, never GlobalStandard, for projects bound to a geography."
+    code:
+      - lang: cli
+        label: "Azure CLI, deployment create with SKU name"
+        url: https://learn.microsoft.com/en-us/cli/azure/cognitiveservices/account/deployment#az-cognitiveservices-account-deployment-create
+        text: |
+          az cognitiveservices account deployment create \
+            --resource-group <resource-group> \
+            --name <foundry-resource> \
+            --deployment-name <deployment-name> \
+            --model-name <model-name> \
+            --model-version "<model-version>" \
+            --model-format <model-format> \
+            --sku-name DataZoneStandard \
+            --sku-capacity 1
+      - lang: terraform
+        label: "Terraform, hashicorp/azurerm"
+        url: https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/cognitive_deployment.html.markdown
+        text: |
+          resource "azurerm_cognitive_deployment" "model" {
+            name                 = "<deployment-name>"
+            cognitive_account_id = var.foundry_account_id
+
+            model {
+              format  = "<model-format>"
+              name    = "<model-name>"
+              version = "<model-version>"
+            }
+
+            sku {
+              name = "DataZoneStandard"
+            }
+          }
+      - lang: bicep
+        label: "Bicep, deployments@2026-11-01 sku.name"
+        url: https://learn.microsoft.com/en-us/azure/templates/microsoft.cognitiveservices/2026-11-01/accounts/deployments
+        text: |
+          param accountName string
+
+          resource account 'Microsoft.CognitiveServices/accounts@2026-11-01' existing = {
+            name: accountName
+          }
+
+          resource deployment 'Microsoft.CognitiveServices/accounts/deployments@2026-11-01' = {
+            parent: account
+            name: '<deployment-name>'
+            sku: {
+              name: 'DataZoneStandard'
+              capacity: 1
+            }
+            properties: {
+              model: {
+                format: '<model-format>'
+                name: '<model-name>'
+                version: '<model-version>'
+              }
+            }
+          }
+    note: "Data at rest stays in the resource's Azure geography for every type, but Global types may process prompts in any Azure region, and not every model offers every deployment type in every region."
+  a365LoggingEnabled:
+    verified: "2026-12-03"
+    steps:
+      - "List the firm's Foundry resources and record for each whether agent activity data may go to Agent 365."
+      - "For each resource whose data must stay in the firm's workspace, set properties.a365LoggingEnabled to false with az resource update, Azure PowerShell, a REST PATCH or Terraform azapi."
+      - "Read the resource back and confirm a365LoggingEnabled is false; the read-only a365Status shows the licensing and consent result."
+      - "Check hosted agents that package and configure the Agent 365 SDK themselves, because an explicit SDK configuration overrides the resource setting."
+      - "Start new hosted agent sessions, since the change applies to sessions that start after it."
+      - "Where logging stays on and hosted agents send egress through a firewall, allow agent365.svc.cloud.microsoft on TCP port 443."
+      - "Check every new Foundry resource, because a365LoggingEnabled defaults to true when Agent 365 is enabled for the tenant."
+    code:
+      - lang: cli
+        label: "Azure CLI, az resource update"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-agent-365-data-collection#disable-data-collection-on-a-foundry-resource
+        text: |
+          az resource update \
+            --resource-group <resource-group> \
+            --name <foundry-resource> \
+            --resource-type Microsoft.CognitiveServices/accounts \
+            --api-version 2026-03-15-preview \
+            --set properties.a365LoggingEnabled=false
+      - lang: terraform
+        label: "Terraform, azure/azapi update_resource"
+        url: https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/configure-agent-365-data-collection#disable-data-collection-on-a-foundry-resource
+        text: |
+          terraform {
+            required_providers {
+              azapi = {
+                source = "Azure/azapi"
+              }
+            }
+          }
+
+          resource "azapi_update_resource" "disable_agent365" {
+            type        = "Microsoft.CognitiveServices/accounts@2026-03-15-preview"
+            resource_id = var.foundry_account_id
+
+            body = {
+              properties = {
+                a365LoggingEnabled = false
+              }
+            }
+          }
+    note: "The page names Azure Policy as the way to enforce the setting but publishes no definition or alias, so no policy block is given, and the setting covers every project and prompt agent in the resource."
