@@ -19,6 +19,7 @@ import { loadControlCrosswalks } from "./lib/control-crosswalks";
 import { loadEnablement, loadOrgControls } from "./lib/enablement";
 import { standIn } from "../src/components/drawing/crossings";
 import { checkSettings, loadClouds, loadProductStatus } from "./lib/products";
+import { loadImplementations, writeImplementations } from "./lib/implement";
 import { loadSpecializations } from "./lib/specializations";
 import { loadThreatModels } from "./lib/threat-models";
 import { loadFeed, publicFeed } from "./lib/feed";
@@ -44,6 +45,7 @@ import type {
   Guidance,
   Incident,
   Persona,
+  ProductSetting,
   Risk,
   RiskOverlay,
   SecurityTool,
@@ -345,6 +347,9 @@ async function main() {
     toolIds: new Set(tools.map((t) => t.id)),
     services: tools.filter((t) => t.platform).map((t) => ({ id: t.id, platform: t.platform!, architecture: t.architecture, mitigations: (t.settings ?? []).flatMap((s) => s.mitigations) })),
   });
+  // How to implement each setting row: data/implement/, checked against the rows, served from public/data/implement/.
+  const rowsOf = new Map<string, ProductSetting[]>([...tools.map((t) => [t.id, t.settings ?? []] as const), ...clouds.map((c) => [c.id, c.settings] as const)]);
+  const implementations = await loadImplementations(ROOT, { rows: (id) => rowsOf.get(id), fail });
   // A product that is a service of one platform: that platform exists and hosts the pattern.
   for (const t of tools.filter((x) => x.platform)) {
     const cloud = clouds.find((c) => c.id === t.platform);
@@ -593,11 +598,13 @@ async function main() {
     enablement,
     threatModels,
     atlasTechniques,
+    implemented: implementations.map((p) => p.product),
   };
 
   await mkdir(OUT_DIR, { recursive: true });
   await writeFile(join(OUT_DIR, "dataset.json"), JSON.stringify(dataset) + "\n");
   await writeFeed(feed, loadedFeed.overviews, securityTools);
+  await writeImplementations(ROOT, implementations);
 
   const authored = overlays.filter((o) => o.source === "authored").length;
   console.log(

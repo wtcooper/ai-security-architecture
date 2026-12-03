@@ -422,7 +422,8 @@ others; a design is an outcome, and every flow that happens in any design stays 
   SDK, a flag of the inference server) carries `builtWith: <its name>`, so the page says it
   applies if the box is built with that.
 - A setting row may carry a `check` (`command`, `expect`, `url`): one read-only command from the
-  vendor's command reference. Never a command that creates or changes anything.
+  vendor's command reference. Never a command that creates or changes anything: how to set the
+  row goes in `data/implement/<product>.yaml` (see its README), keyed by the row's id.
 - Hosting options are compared, never ranked: each row is a plain sentence from the vendor's own
   page, the same rows for every option. Running your code on your own cluster or on the
   platform's own runtime keeps the pattern's trust boundaries, so it is a variant; a

@@ -965,11 +965,47 @@ export interface ProductSetting {
   practice?: true;
 }
 
+/** The languages an implementation's code is written in, as its block is labelled. */
+export const IMPLEMENT_LANGS = ["terraform", "cli", "json", "yaml", "bicep", "powershell", "bash", "python", "typescript", "toml", "hcl", "rego", "xml", "ini"] as const;
+export type ImplementLang = (typeof IMPLEMENT_LANGS)[number];
+
+/** Code that applies a setting's recommended value: complete once its <placeholders> are filled. */
+export interface ImplementCode {
+  lang: ImplementLang;
+  /** What it is, in a few words: "Terraform, hashicorp/aws", "AWS CLI", "managed-settings.json". */
+  label: string;
+  /** The reference page every resource, argument, command, flag or key in it is spelled as on. */
+  url: string;
+  text: string;
+}
+
+/**
+ * How to put one setting row's recommended value in place (data/implement/<product>.yaml): the
+ * screen's clicks in order, and the code where the vendor has a way to apply it as code. Kept out
+ * of the dataset every page loads: the build writes it to public/data/implement/<product>.json,
+ * and Enable fetches it when a control is opened.
+ */
+export interface Implementation {
+  /** When the steps, names and code were checked against their pages, e.g. "2026-12-03". */
+  verified: string;
+  /** One click or field per step, with the screen's own labels, in the order the screen gives them. */
+  steps?: string[];
+  code?: ImplementCode[];
+  /** One sentence where it matters: a prerequisite, a limit, or that there is no API for it. */
+  note?: string;
+}
+
+/** One product's implementations, by setting id, as public/data/implement/<product>.json holds them. */
+export interface ProductImplementations {
+  product: string;
+  settings: Record<string, Implementation>;
+}
+
 /**
  * How to look at a setting without changing it. The command only reads, is taken from the
  * vendor's command reference, and has not been run by this project: a reader runs it in their own
- * account. There is deliberately no command that creates or changes anything, because how an
- * organisation deploys is its own decision.
+ * account. What changes a setting is its Implementation (data/implement/), kept apart so a check
+ * stays safe to run anywhere.
  */
 export interface SettingCheck {
   /** One line to paste, with identifiers as <placeholders>. */
@@ -1862,4 +1898,6 @@ export interface Dataset {
   threatModels: ThreatModel[];
   /** The ATLAS techniques the threat models use: id -> name and tactics, from the vendored release. */
   atlasTechniques: Record<string, AtlasTechnique>;
+  /** The tools and platforms with a file under data/implement/: public/data/implement/<id>.json is there to fetch. */
+  implemented?: string[];
 }

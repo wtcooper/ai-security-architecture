@@ -252,7 +252,7 @@ export function ChooseBuild({
   onPickFramework,
   withPlatform = true,
 }: {
-  /** False where the platform is picked above, as Variant 2's "All options" does: the choices start at the hosting, and its comparison starts folded. */
+  /** False where the platform is picked above: the choices start at the hosting, and its comparison starts folded. */
   withPlatform?: boolean;
   archetype: Archetype;
   products: Product[];

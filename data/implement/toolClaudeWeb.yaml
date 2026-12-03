@@ -1,0 +1,354 @@
+product: toolClaudeWeb
+settings:
+  requireSso:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner or Primary Owner, open claude.ai Organization settings › Organization and access (claude.ai/admin-settings/organization)."
+      - "In the Domains section, click Add or edit domains, add each company domain with the + button and click Save."
+      - "Click Verify next to each domain, enter the domain and click Continue, then add the TXT record value that begins with anthropic-domain-verification- at your DNS provider."
+      - "Click Refresh until each domain shows the green Verified badge."
+      - "In the Authentication section, click Setup SSO and follow the WorkOS setup guide for your identity provider."
+      - "At the end of the guide, run Test Single Sign-on and confirm it reports no errors."
+      - "In your IdP, assign the Anthropic app to every person and group that uses Claude."
+      - "In your IdP, apply a sign-on policy to the Anthropic app that requires MFA."
+      - "Back in the Authentication section, toggle on Require SSO for Claude."
+    note: "Anthropic documents no API for this: the SSO connection is made through the WorkOS flow in the admin console, and MFA is enforced by your IdP, not by Claude."
+  shortenedSessionLength:
+    verified: "2026-12-03"
+    steps:
+      - "Sign in to the Enterprise organization as an Admin or above and open Organization settings › Organization and access."
+      - "Locate the Session security section."
+      - "Click Enable next to Shortened session length."
+      - "Select 7 days from the dropdown."
+      - "Click Enable to confirm."
+    note: "Console setting only, with no documented API; sessions older than seven days expire at once, and a member of several organisations gets the shortest duration among them."
+  userProvisioning:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner, open Organization settings › Organization and access (claude.ai/admin-settings/organization) and find User provisioning."
+      - "Click Setup SCIM next to SCIM directory sync and follow the WorkOS setup guide, copying its values into your IdP's Anthropic application."
+      - "In your IdP, assign the group that grants Claude to the Anthropic application, with everyone who needs access in it."
+      - "Select SCIM directory sync."
+      - "Click Save changes, review the preview of how many users will be removed, and confirm."
+      - "Turn on Enable group mappings."
+      - "Click Add next to each role and select the IdP group for it, including a group mapped to Owner that contains you."
+      - "Click Save changes."
+    note: "SCIM is configured through the WorkOS flow and your IdP; Anthropic documents no SCIM endpoint or attribute mapping of its own, and the Primary Owner is exempt from SCIM removal."
+  restrictOrgCreation:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner, open Organization settings › Organization and access."
+      - "In the Domains section, check that each domain shows Verified."
+      - "Under Security, toggle on Restrict organization creation."
+    note: "Console setting only; the toggle appears only once a domain is verified."
+  migrateAccounts:
+    verified: "2026-12-03"
+    steps:
+      - "On Organization settings › Organization and access, check that the domain shows Verified, Restrict organization creation is on, Require SSO for Claude is on and the provisioning mode is JIT or SCIM."
+      - "Scroll down to Security and toggle Migrate accounts using your domain on."
+      - "In the preview of affected accounts, export the list as a CSV."
+      - "Compare the accounts marked as not in your IdP with your IdP and add everyone who needs access there."
+      - "Read the one-way warning and confirm to start the 30-day migration window."
+    note: "Cannot be reversed and has no documented API; anyone not in your IdP by the deadline loses their personal account and its data."
+  tenantRestrictions:
+    verified: "2026-12-03"
+    steps:
+      - "In claude.ai, open Organization settings › Organization and scroll to the bottom of the page to copy the Organization ID."
+      - "In your TLS-inspecting proxy, create a rule named Claude Tenant Restriction for claude.ai, api.anthropic.com, claude.com and anthropic.com."
+      - "Set the rule's Action to Inject Header."
+      - "Set Header Name to anthropic-allowed-org-ids and Header Value to your organization UUID (comma-separated, no spaces, for more than one)."
+      - "Set the rule to overwrite the header on every request rather than add it only if absent."
+      - "Turn on TLS inspection for those four hosts."
+      - "Apply the rule to the traffic of managed devices."
+      - "From the corporate network, sign in with a personal account and check that Claude returns 403 with error_code tenant_restriction_violation."
+    note: "Anthropic documents the header and its format, not a configuration for any proxy product, so the rule is written in your proxy's own policy (Cato, Cloudflare Gateway, Island, Netskope, Prisma Access, Zscaler and others are listed as supported)."
+  ipAllowlist:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner or Primary Owner, open claude.ai Organization settings › Organization and access."
+      - "Turn on the IP allowlist toggle."
+      - "Click Add IP range and enter the public egress addresses or CIDR ranges of your offices, VPN and proxies, separated by commas, then press Enter."
+      - "Add the address your proxy sends bridge.claudeusercontent.com out through, if it differs from the one for claude.ai and api.anthropic.com."
+      - "Add the address you are connecting from now, if it is not already listed."
+      - "Select Allow owners to access this settings page from any IP address."
+      - "Click Save and confirm."
+      - "After the change applies (up to 15 minutes), ask users on each listed network to confirm they can still open Claude."
+    note: "Anthropic documents no API for the allowlist (beta, Enterprise); changes to it are recorded in the Compliance API Activity Feed, and organisations with an IP allowlist cannot use file transfers with connectors."
+  memberSignOut:
+    verified: "2026-12-03"
+    steps:
+      - "Before you need it, have the primary owner open Organization settings › API, click Create key in the Keys section, name it, select write:members and read:members, click Create and store the secret in your secrets manager."
+      - "When a session is stolen or a device lost, first sign the person out of your identity provider or disable their account there."
+      - "Look up the member's id by email address with the Admin API."
+      - "Send Sign Out User for that id with the anthropic-beta header admin-user-sign-out-2026-10-08."
+      - "If the request returns 503, send it again until it returns 200."
+      - "Check the Activity Feed or audit log export for a sign-in after the request, and send it again after 5 minutes if there is one or the person used an app such as Claude Code."
+      - "Where the member must stay out, keep them blocked in your IdP or remove them from the organization."
+      - "Without a key, an Owner uses Sign out everywhere on the Members page of Organization settings instead."
+    code:
+      - lang: bash
+        label: Admin API (beta), look up the member and sign them out
+        url: https://platform.claude.com/docs/en/manage-claude/user-management
+        text: |
+          # Key with write:members and read:members, from Organization settings > API
+          # 1. Find the member's id by email address (check the response is the right person)
+          curl "https://api.anthropic.com/v1/organizations/users?email=<member-email>" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21"
+
+          # 2. Sign the member out everywhere (no request body)
+          curl -X POST "https://api.anthropic.com/v1/organizations/users/<user-id>/sign_out" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: admin-user-sign-out-2026-10-08"
+    note: "Signing out does not end API keys, Claude Code cloud sessions or routines, and the primary owner cannot be signed out this way."
+  chatCapability:
+    verified: "2026-12-03"
+    steps:
+      - "In your IdP, put the people rolled out to Claude in the groups that SCIM syncs to Claude and map those groups to the Custom role under Enable group mappings."
+      - "Open Organization settings › Roles."
+      - "Click the role for those groups, or click Add role and name it."
+      - "In the groups selector, select the synced groups rolled out to Claude."
+      - "On the Capabilities tab, toggle Chat on."
+      - "Click Save role."
+      - "For roles of groups that are not rolled out, toggle Chat off and click Save role."
+      - "Check a member with Organization settings › Members › the ⋮ menu › View effective role."
+    note: "Custom roles are edited only in the console (the Admin API reads them but cannot change them); changes take up to 15 minutes, and members on User, Admin or Owner keep Chat."
+  customRetention:
+    verified: "2026-12-03"
+    steps:
+      - "Log in as an Owner or Primary Owner and open Organization settings › Data and privacy."
+      - "Set the retention period for chats to 30 days."
+      - "Set the periods for projects and artifacts to your records-retention schedule instead of indefinite."
+      - "Save your changes."
+    note: "Anthropic documents no API to set retention; data outside a shortened period is scheduled for permanent deletion as soon as you save, and project retention governs chats inside projects."
+  memory:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Capabilities."
+      - "Turn memory off for the organization."
+    note: "Article 11817273 now says this organisation-wide setting is on by default and that memory starts on for members of most organisations created on or after 31 October 2026; turning it off does not delete existing entries, and Anthropic documents no API for it."
+  inferenceHooks:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Data and privacy and turn on Allow for your organization in the Inference hooks section."
+      - "Open the Inference hooks section to reach the Data and privacy / Inference hooks settings page."
+      - "Click Configure, enter your AI security server's https:// Endpoint URL and click Next."
+      - "Copy the signing secret, which is shown once, into your secrets store and click Next."
+      - "Add the Custom request headers your server authenticates with, click Test connection, then click Save."
+      - "Under Failure handling, set Mode to Shadow mode."
+      - "Under Rollout, set Requests inspected (%) to 100."
+      - "Turn on Enforce verdicts and confirm, leaving Validate tool calls on."
+      - "After the monitor-only period, set Mode to Block the request or Allow the request, either of which enforces deny verdicts."
+    note: "Configured only in the console, with no documented API; Block the request fails closed when your server cannot answer, and Allow the request lets those requests through uninspected."
+  connectorDomainRestriction:
+    verified: "2026-12-03"
+    steps:
+      - "Open Organization settings › Organization and access."
+      - "Scroll to Connector domain restriction."
+      - "Toggle on Restrict verified-domain connectors to your enterprise."
+    note: "Console setting only; it applies to new connections from the listed connectors and does not disconnect existing ones."
+  connectorToolPolicy:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner, open Organization settings › Connectors."
+      - "Select a connector and open its Tools tab (connect the service to your own account first if no tools are listed)."
+      - "For the write/delete tools category, or each send, create, update and delete tool, select Needs approval."
+      - "For each tool no one uses, select Blocked."
+      - "Repeat for every connector in the list."
+    note: "Anthropic documents no API for the tool policy; it is the ceiling over every role grant and member choice."
+  connectorFileTransfers:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Connectors."
+      - "Under File transfers, leave File uploads to connectors and File downloads from connectors off."
+      - "Once the directory connectors members use are approved for files, turn on File downloads from connectors."
+      - "Turn on File uploads to connectors only when files may leave for those apps."
+      - "Ask users to start a new chat or Claude Code session."
+    note: "Each setting applies to the whole organisation, with no documented API; organisations with HIPAA settings, ZDR, CMEK, Access Transparency or an IP allowlist cannot use file transfers, and sending is not available where inference hooks are allowed."
+  roleConnectorPermissions:
+    verified: "2026-12-03"
+    steps:
+      - "Open Organization settings › Roles."
+      - "Open the role assigned to the group, or click Add role."
+      - "Select the Connectors tab."
+      - "Set the All connectors row to Blocked."
+      - "Set each connector the group's work needs to Needs approval or Always allow, or to Custom to set its tools one by one."
+      - "Click Save role."
+      - "Check a member of the group with Organization settings › Members › the ⋮ menu › View effective role."
+    note: "Console only (the Admin API reads custom roles but cannot change them); the stricter of role grant and organisation-wide tool policy applies, and changes take up to 15 minutes."
+  managedAuthorization:
+    verified: "2026-12-03"
+    steps:
+      - "Open Organization settings › Connectors and select a connector that supports auto-connect."
+      - "On the Configuration tab, click Set up next to Auto-connect."
+      - "On the Connect step, choose IdP-managed as the Identity source and confirm your identity provider connection."
+      - "Follow the setup guide to configure the connector in your identity provider and turn on enterprise-managed auth in the connector's own admin settings."
+      - "Click Test connection."
+      - "On the Roles step, select the roles that get the connector."
+      - "On the Scopes step, choose the permissions Claude can request when members connect."
+      - "Click Save & turn on."
+      - "On each selected custom role's Connectors tab (Organization settings › Roles), set How members connect to Auto-connect and narrow the connector's scopes to what that role needs."
+      - "Repeat these steps for every other connector in the auto-connect list that your organisation uses."
+    note: "The screen now calls this Auto-connect (article 15537633, retitled), IdP-managed needs SSO with Okta, WorkOS or Descope, and Anthropic documents no API for it."
+  m365ConnectorAssignment:
+    verified: "2026-12-03"
+    steps:
+      - "Sign in to the Microsoft Entra admin center (entra.microsoft.com) and select Enterprise Applications, removing the application type filter next to the search box."
+      - "Search for and click M365 MCP Server for Claude."
+      - "Go to Properties, set Assignment required? to Yes and save."
+      - "Select Users and groups, then Add user/group, select the Claude user group and click Assign."
+      - "Repeat the same steps for M365 MCP Client for Claude with the same group."
+      - "On M365 MCP Server for Claude, go to Permissions and, under the Admin consent tab, revoke each Microsoft Graph permission no group needs with … › Revoke permission › Yes, revoke."
+    code:
+      - lang: powershell
+        label: Graph PowerShell, Assignment required on both apps
+        url: https://learn.microsoft.com/en-us/graph/api/serviceprincipal-update?view=graph-rest-1.0
+        text: |
+          # Sign-in and display-name lookup as spelled on Microsoft's assign-user-or-group-access-portal page
+          Connect-MgGraph -Scopes "Application.ReadWrite.All", "AppRoleAssignment.ReadWrite.All"
+          foreach ($app_name in @("M365 MCP Server for Claude", "M365 MCP Client for Claude")) {
+            $sp = Get-MgServicePrincipal -Filter "displayName eq '$app_name'"
+            $params = @{
+              appRoleAssignmentRequired = $true
+            }
+            Update-MgServicePrincipal -ServicePrincipalId $sp.Id -BodyParameter $params
+          }
+      - lang: powershell
+        label: Graph PowerShell, assign the Claude group to both apps
+        url: https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal
+        text: |
+          Connect-MgGraph -Scopes "Application.ReadWrite.All", "AppRoleAssignment.ReadWrite.All"
+          $groupId = "<claude-user-group-object-id>"
+          foreach ($app_name in @("M365 MCP Server for Claude", "M365 MCP Client for Claude")) {
+            $sp = Get-MgServicePrincipal -Filter "displayName eq '$app_name'"
+            # <default-access-app-role-id>: the all-zero Default Access id on this page, used when $sp.AppRoles is empty
+            $params = @{
+              "PrincipalId" = $groupId
+              "ResourceId"  = $sp.Id
+              "AppRoleId"   = "<default-access-app-role-id>"
+            }
+            New-MgGroupAppRoleAssignment -GroupId $groupId -BodyParameter $params
+          }
+    note: "The app names are Anthropic's (article 12542951) and the cmdlets Microsoft's; Global Administrators can still sign in whatever Assignment required says."
+  googleWorkspaceTrust:
+    verified: "2026-12-03"
+    steps:
+      - "In the Google Admin console (admin.google.com), go to Menu › Security › Access and data control › API controls."
+      - "Click Manage App Access."
+      - "For Configured apps, click Configure new app."
+      - "Enter Claude, click Search and click the Claude app in the results."
+      - "For Scope, leave the top organizational unit selected and click Continue."
+      - "For Access to Google data, select Blocked, click Continue, then Finish."
+      - "Once the Google Workspace connectors are approved, return to API controls › Manage App Access, point to the Claude app in the configured app list and click Change access."
+      - "Keep the top organizational unit, click Next, choose Trusted, click Next and then Change access."
+      - "Wait about 15 minutes for Google's policy to propagate before members connect."
+    note: "Anthropic's article still names the older Manage third-party app access and Add app › OAuth App Name labels; the labels here are Google's current ones, and Anthropic documents no code for it."
+  publishingPolicy:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner, open Organization settings › Plugins & skills and select the Policy tab."
+      - "Under Publishing, choose Requires review."
+      - "Review each submission on the Requests tab and click Approve or Request changes."
+    note: "Set it explicitly: Enterprise organisations that never chose a setting now start on Open where scanning is on; Anthropic documents no API for this policy."
+  userCreatedSkills:
+    verified: "2026-12-03"
+    steps:
+      - "Open Organization settings › Plugins & skills and select the Policy tab."
+      - "Leave User-created skills turned on."
+      - "Turn on Skill and plugin security scanning (Enterprise)."
+      - "On Enterprise plans with custom roles, turn on the Create skills capability only on the roles that may create skills, then click Save role."
+    note: "Console setting only, with no documented API; turning User-created skills off is the regulated-team option and leaves provisioned and Anthropic skills available."
+  pluginScanning:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner or Primary Owner, go to Organization settings › Plugins & skills and select the Policy tab."
+      - "Turn on Skill and plugin security scanning."
+      - "If you use custom roles, turn on the Skill and plugin security scanning capability on each role and click Save role."
+      - "Check scan results on the Inventory and Requests tabs."
+    note: "Scanning is an organisation setting in claude.ai with no documented API to set it (the Plugins API only reports content_scan); it is not offered to CMEK, ZDR or HIPAA organisations."
+  allowNetworkEgress:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner, open Organization settings › Capabilities."
+      - "Under Code execution and file creation, toggle Allow network egress on."
+      - "Choose the option Allow network egress to package managers and specific domains."
+      - "Add your package mirror and each host analysis needs as a domain, one at a time."
+    note: "Console setting only, with no documented API; connectors, including file transfers with connectors, can still send data whatever this setting says."
+  artifactExternalSharing:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Artifacts."
+      - "Turn off External sharing."
+      - "Turn off Email invitations outside your organization."
+      - "When a team asks to share one artifact, find it under Published artifacts, open its menu and select Allow external sharing."
+      - "Confirm by selecting Allow external sharing."
+    note: "Console setting only; turning External sharing off also stops existing public links, except for artifacts allowed individually."
+  claudeMeetings:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Products › Claude Meetings (beta)."
+      - "Enterprise: set Claude Meetings to on for roles that include Meetings."
+      - "Enterprise: open Organization settings › Roles and open the role of each group whose calls may be transcribed."
+      - "Enterprise: on the Capabilities tab, turn on Claude Meetings (beta) and click Save role."
+      - "Team: set Claude Meetings to off unless every member's calls may be transcribed."
+    note: "Console setting only, with no documented API; not available to ZDR, HIPAA-ready or CMEK organisations."
+  projectsBeta:
+    verified: "2026-12-03"
+    steps:
+      - "Team: before 9 December 2026, open Organization settings › Projects and click Keep disabled."
+      - "After the review, turn on Project coordinator on the same page."
+      - "Open Organization settings › Claude Code and leave Remote Control off unless threads may run on members' computers."
+      - "Enterprise: turn on the Projects (beta) capability only on the custom roles reviewed for it and click Save role."
+    note: "Console setting only, with no documented API; data exports do not include the new version of projects yet."
+  meetingsExternalGuests:
+    verified: "2026-12-03"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Products › Claude Meetings (beta)."
+      - "Set Meetings with external guests to internal meetings only."
+      - "Enterprise: leave the Meetings with external guests capability off on every custom role."
+    note: "Console setting only; each member also has a Meetings with external guests setting under Settings › Capabilities › Meetings."
+  meetingsMemberConnectors:
+    verified: "2026-12-03"
+    steps:
+      - "Open Organization settings › Products › Claude Meetings (beta) and turn Members' connectors in meetings off."
+      - "Open Organization settings › Connectors and, on each connector's Tools tab, set write and send tools to Needs approval."
+      - "Return to Organization settings › Products › Claude Meetings (beta) and turn Members' connectors in meetings on."
+    note: "Console setting only, with no documented API; in a call Claude asks each member the first time and a yes applies from then on."
+  complianceApi:
+    verified: "2026-12-03"
+    steps:
+      - "As the primary owner, open claude.ai Organization settings › API and enable the Compliance API by accepting the EFS and Enterprise Data Controls terms."
+      - "In the Keys section, click Create key and name it."
+      - "Select read:compliance_activities and read:compliance_user_data and click Create."
+      - "Copy the secret, which starts with sk-ant-api01- and is shown once, into your secrets manager."
+      - "Only when deletion is needed, create a second key with delete:compliance_user_data alone and click Confirm and create key."
+      - "Point your SIEM and eDiscovery collectors at the Activity Feed and the chats endpoints with the read key."
+    code:
+      - lang: bash
+        label: Compliance API, pull the Activity Feed
+        url: https://platform.claude.com/docs/en/manage-claude/compliance-activity-feed
+        text: |
+          # Compliance Access Key with read:compliance_activities
+          # Activity Feed since your last poll (newest first); while has_more is true,
+          # repeat with --data-urlencode "after_id=<last_id>"
+          curl --fail-with-body -sS -G \
+            "https://api.anthropic.com/v1/compliance/activities" \
+            -H "x-api-key: $ANTHROPIC_COMPLIANCE_ACCESS_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            --data-urlencode "created_at.gte=<last-poll-time>" \
+            --data-urlencode "limit=100"
+      - lang: bash
+        label: Compliance API, list chats changed since last poll
+        url: https://platform.claude.com/docs/en/manage-claude/compliance-content-data
+        text: |
+          # Compliance Access Key with read:compliance_user_data
+          # Chats changed since your last poll, then each chat's /messages for the content
+          curl --fail-with-body -sS -G \
+            "https://api.anthropic.com/v1/compliance/apps/chats" \
+            -H "x-api-key: $ANTHROPIC_COMPLIANCE_ACCESS_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            --data-urlencode "order_by=updated_at" \
+            --data-urlencode "updated_at.gte=<last-poll-time>" \
+            --data-urlencode "limit=100"
+    note: "Turning the Compliance API off stops activity recording, and activity not recorded while it is off cannot be recovered."

@@ -1,15 +1,14 @@
 /**
- * Enable in three steps, by component: the one model the three variants on the review patterns
- * render. Step 2 lists the components of the drawing in data-flow order, each with the controls
- * put in place there; step 3 the shared services (the governance boxes that carry a control:
- * identity, secrets, policy, supply chain, observability), each with the controls put in place
- * there, then Processes. Under each control, the risks it addresses on this pattern and the
+ * Enable by component, in three steps, on every pattern. Step 2 lists the components of the
+ * drawing in data-flow order, each with the controls put in place there; step 3 the shared
+ * services (the governance boxes: identity, secrets, policy, supply chain, observability), each
+ * with the controls the organisation runs there once (SHARED_SERVICE) or pinned there, then
+ * Processes. Under each control, the risks it addresses on this pattern and the
  * settings that deliver it on what was chosen.
  *
- * Step 1's choices are read here too, so every variant offers the same ones and each sets the
- * state the address carries (`cloud`, `host`, `stack`, `addons`, `tool`): the recommended stack and
- * its alternatives (stackChoices), the ways of hosting (hostingChoices), the frameworks
- * (frameworkChoices) and what can fill one component (componentChoices).
+ * Step 1's choices are read here too, and each sets the state the address carries (`cloud`,
+ * `host`, `stack`, `addons`, `tool`): the recommended stack and its alternatives (stackChoices),
+ * the ways of hosting (hostingChoices) and the frameworks (frameworkChoices).
  *
  * Nothing here is new data: the components and controls are the pattern's own pins, the risks are
  * the control's risks this pattern pins, the settings are the product's own rows (optionsFor), and
@@ -18,7 +17,6 @@
  */
 import {
   bindingFor,
-  boxesFilledBy,
   boxProduct,
   defaultBuilders,
   hostingInEffect,
@@ -42,41 +40,20 @@ import { namesProduct, type Archetype, type HostingKind, type MitigationPin, typ
 
 // --- The gate ------------------------------------------------------------------------------
 
-/** How Enable is laid out: three variants of the steps for the owner to compare, or "By control" (the tab every pattern has). */
-export type EnableLayout = "1" | "2" | "3" | "controls";
+/** How Enable is laid out: by component (the three steps, the default) or by control (one table, by category). */
+export type EnableLayout = "components" | "controls";
 
 export const LAYOUTS: { id: EnableLayout; label: string; hint: string }[] = [
-  { id: "1", label: "Variant 1", hint: "Choice lines: one line per choice, the recommended in bold, the alternatives as chips" },
-  { id: "2", label: "Variant 2", hint: "Stack cards: at most three stacks, every option behind one link" },
-  { id: "3", label: "Variant 3", hint: "Choose in place: each component's product is changed where it is configured" },
-  { id: "controls", label: "By control", hint: "The Enable tab every other pattern has" },
+  { id: "components", label: "By component", hint: "Three steps: choose what you are enabling, configure each component, set the enterprise controls" },
+  { id: "controls", label: "By control", hint: "Every control in one table, by category" },
 ];
 
-/** The layouts the owner compared before (A · Sections, B · Tables, C · Side panel): an old link to one lands on Variant 1. */
-const RETIRED = ["a", "b", "c"];
-
 /**
- * The patterns the variants are offered on, one per surface, for the owner's review: the hosted
- * chat agent, the third-party coding agents and the enterprise AI chat bought as a service. Gated
- * here in code, not by a field on the pattern; every other pattern's Enable tab is "By control"
- * alone, with no selector.
+ * The layout an address names: `?layout=controls` (or an older link's `?view=controls`) is "By
+ * control"; anything else, including the retired variants' `?layout=1|2|3|a|b|c`, is "By component".
  */
-export const LAYOUT_PATTERNS: readonly string[] = ["archChatAgent", "archCodingAgentThirdParty", "archEnterpriseAiChat"];
-
-export const offersLayouts = (archetypeId: string) => LAYOUT_PATTERNS.includes(archetypeId);
-
-/**
- * The layout an address names: `?layout=1|2|3|controls`, an older `?layout=a|b|c` (Variant 1), or
- * an older link's `?view=controls` (the checklist's toggle), so it still lands on "By control".
- * Variant 1 by default where the variants are offered; "By control" everywhere else.
- */
-export function layoutFrom(archetypeId: string, layout: string | null | undefined, view?: string | null): EnableLayout {
-  if (!offersLayouts(archetypeId)) return "controls";
-  const asked = layout?.trim().toLowerCase();
-  const named = LAYOUTS.find((l) => l.id === asked);
-  if (named) return named.id;
-  if (asked && RETIRED.includes(asked)) return "1";
-  return view === "controls" ? "controls" : "1";
+export function layoutFrom(layout: string | null | undefined, view?: string | null): EnableLayout {
+  return layout?.trim().toLowerCase() === "controls" || view === "controls" ? "controls" : "components";
 }
 
 // --- Where a control is put in place --------------------------------------------------------
@@ -94,6 +71,37 @@ export const PROCESS_CONTROLS: ReadonlySet<string> = new Set([
   "AML.M0035",
   "D3-ORA",
 ]);
+
+/**
+ * Controls the organisation runs once as a shared service, wherever the drawing pins them: who
+ * someone is and what they may use (identity), the credentials and keys (secrets), seeing and
+ * stopping what runs (observability), and what is let in (supply chain). They go under that
+ * service in step 3, by the governance box of the same name, so step 2 keeps what is configured
+ * in a component itself. A small explicit list, like PROCESS_CONTROLS; a control not on it is put
+ * in place where it is pinned. The drawing still shows each where it is pinned.
+ */
+export const SHARED_SERVICE: Readonly<Record<string, string>> = {
+  "D3-MFA": "govIdentity",
+  "D3-APA": "govIdentity",
+  "D3-AA": "govIdentity",
+  "D3-CTS": "govIdentity",
+  "D3-CH": "govSecrets",
+  "D3-CR": "govSecrets",
+  "AML.M0012": "govSecrets",
+  "cap-agent-tracing": "govObservability",
+  "AML.M0024": "govObservability",
+  "cap-agent-kill-switch": "govObservability",
+  "cap-shadow-ai-discovery": "govObservability",
+  "cap-agent-tool-registry": "govSupplyChain",
+  "D3-FA": "govSupplyChain",
+  "AML.M0023": "govSupplyChain",
+  "AML.M0014": "govSupplyChain",
+  "AML.M0013": "govSupplyChain",
+  "D3-AI": "govSupplyChain",
+  "D3-AVE": "govSupplyChain",
+  "D3-SYSVA": "govSupplyChain",
+  "cap-model-documentation": "govSupplyChain",
+};
 
 /**
  * Boxes that are control points: what passes through them is checked there. A control pinned on an
@@ -212,6 +220,8 @@ export function boughtBoxes(archetype: Archetype, product: Product): string[] {
 export interface ShownSetting {
   product: Product;
   setting: ProductSetting;
+  /** Set out in full under an earlier control: that control, and the component or service it is in. */
+  same?: { control: string; section: string };
 }
 
 /** One control as a line shows it. */
@@ -280,7 +290,8 @@ export function componentModel(
   const placed = new Map<string, Map<string, MitigationPin[]>>();
   for (const pin of archetype.pins.mitigations) {
     const box = enforcedAt(pin);
-    const section = PROCESS_CONTROLS.has(pin.mitigation) || !blocks.has(box) ? PROCESSES : box;
+    const service = SHARED_SERVICE[pin.mitigation];
+    const section = PROCESS_CONTROLS.has(pin.mitigation) ? PROCESSES : service && blocks.has(service) ? service : blocks.has(box) ? box : PROCESSES;
     const here = placed.get(section) ?? new Map<string, MitigationPin[]>();
     placed.set(section, here);
     here.set(pin.mitigation, [...(here.get(pin.mitigation) ?? []), pin]);
@@ -301,12 +312,24 @@ export function componentModel(
     settings: home.get(id) === section ? settingsHere(sources, id) : [],
   });
   const controlsOf = (section: string) => [...placed.get(section)!.entries()].map(([id, pins]) => line(section, id, pins)).sort((a, b) => a.n - b.n);
-  return order.map((id): Section => {
+  const sections = order.map((id): Section => {
     if (id !== PROCESSES) return { id, kind: governance(id) ? "service" : "component", title: blocks.get(id)!.title, fill: fill(id), boxes: [id], controls: controlsOf(id) };
     // Processes lights the boxes its controls are pinned on.
     const boxes = [...new Set(archetype.pins.mitigations.filter((p) => placed.get(PROCESSES)!.has(p.mitigation)).map(enforcedAt).filter((b) => blocks.has(b)))];
     return { id, kind: "processes", title: PROCESSES_TITLE, boxes, controls: controlsOf(id) };
   });
+  // One setting can deliver several controls: it is set out in full under the first, and every
+  // later control says it is the same setting, and where.
+  const first = new Map<string, { control: string; section: string }>();
+  for (const s of sections)
+    for (const c of s.controls)
+      for (const row of c.settings) {
+        const key = `${row.product.id}:${row.setting.id}`;
+        const seen = first.get(key);
+        if (seen) row.same = seen;
+        else first.set(key, { control: c.id, section: s.title });
+      }
+  return sections;
 }
 
 /** The steps the sections are in: the components in step 2, the shared services and Processes in step 3. */
@@ -448,56 +471,4 @@ export function frameworkChoices(products: Product[], platform: CloudProduct | n
   return products.flatMap((p) =>
     p.kind === "tool" ? [{ id: p.id, name: p.tool.name, recommended: isDefaultBuilder(p.tool.name, defaults), on: framework?.id === p.id, why: p.tool.builder?.what }] : [],
   );
-}
-
-/** One product that can fill a component, as the component's menu lists it. */
-export interface OptionChoice {
-  name: string;
-  kind: "open" | "commercial";
-  url: string;
-  note?: string;
-  recommended: boolean;
-  on: boolean;
-  /** The stack that puts it in the box, and in a few words how; none where no pack carries it. */
-  next?: Stack;
-  via?: string;
-}
-
-/**
- * What can fill one component on a platform, each with the stack that puts it there, so the
- * choice is the same state step 1 sets: an add-on that carries it (switched on), the recommended
- * stack (for the recommended product), or a platform pack that carries it. A product no pack
- * carries is listed with its own page, and chosen by nothing here.
- */
-export function componentChoices(archetype: Archetype, platform: CloudProduct, blockId: string, stack: Stack): OptionChoice[] {
-  const binding = bindingFor(platform, blockId);
-  const options = binding?.options ?? [];
-  if (!options.length || isControlBox(archetype, blockId)) return [];
-  const { platform: packs, addons } = packsFor(platform);
-  const names = (s: Stack) => fillFor(archetype, platform, blockId, s)?.names ?? [];
-  const now = names(stack);
-  const recommended = fillFor(archetype, platform, blockId, NO_STACK);
-  // The add-ons that cover this box are let go of where something else is put there.
-  const others = stack.addons.filter((a) => !boxesFilledBy(platform, a).includes(blockId));
-  return options.map((o) => {
-    const ways: { stack: Stack; via: string }[] = [
-      ...addons
-        .filter((p) => o.packs?.includes(p.id))
-        .map((p) => ({ stack: stack.addons.includes(p.id) ? stack : toggleAddon(archetype, platform, stack, p.id), via: o.name.includes(packShort(p)) ? "an add-on" : `${packShort(p)} add-on` })),
-      { stack: { pack: null, addons: others }, via: "the recommended stack" },
-      { stack: NO_STACK, via: "the recommended stack" },
-      ...packs.filter((p) => o.packs?.includes(p.id)).map((p) => ({ stack: { pack: p.id, addons: others }, via: `with ${packShort(p)}` })),
-    ];
-    const way = ways.find((w) => names(w.stack).includes(o.name));
-    return {
-      name: o.name,
-      kind: o.kind,
-      url: o.url,
-      note: o.note,
-      recommended: Boolean(recommended?.recommended && recommended.names.includes(o.name)),
-      on: now.includes(o.name),
-      next: way?.stack,
-      via: way?.via,
-    };
-  });
 }

@@ -13,12 +13,14 @@ MITRE entry (`D3-OTF`) or an authored `cap-*` specialisation of one
 `mitigation`. The entry's job is to say, for each of those, whether the vendor lets an
 administrator switch it on and exactly where.
 
-The registry renders in two places. On the pattern the product instantiates, step 2 (**Tool
-settings**) of the **Enable** tab shows one pill per product and, for the one picked, its own
-`settings[]` table; a product with no `settings[]` yet falls back to its `controls[]` record,
-one row per control the pattern pins, grouped by NIST CSF category, each reading Built-in
-(`native`), Partial (`partial`) or Not in tool (`external` or `none`). Search (⌘K) finds
-every product by name and opens those settings on its pattern.
+The registry renders in two places. On the pattern the product instantiates, the **Enable**
+tab's step 1 shows one pill per product; once one is picked, each control in steps 2 and 3 lists
+that product's `settings[]` rows that deliver it, and opening a row shows where it is, the value
+to set, why, a read-only check, and how to set it (from `data/implement/<product>.yaml`). The
+**By control** layout keeps the older table: a product with no `settings[]` yet falls back to
+its `controls[]` record, one row per control the pattern pins, grouped by NIST CSF category,
+each reading Built-in (`native`), Partial (`partial`) or Not in tool (`external` or `none`).
+Search (⌘K) finds every product by name and opens those settings on its pattern.
 Nothing in the taxonomy links back to a product, so an entry earns its place by being right
 about that drawing's pinned mitigations, not by being cross-referenced elsewhere.
 
@@ -131,13 +133,24 @@ architectures with their surface).
    (what it is, where inference runs, what leaves the device), `facts` with the canonical labels
    from `references/schema.md`, `variants` with urls, `riskNotes` for the pinned risks this
    product changes the shape of, `advisories`, `sources`. Add the vendor to `vendors.yaml` if new.
-5. **Validate.** `npx tsx scripts/build-data.ts` from the repo root (`npm run data` runs the same
+5. **Write how to set each row** in `data/implement/<product id>.yaml`, following
+   `data/implement/README.md`: for each `settings[]` row, the console clicks (at most ten, one
+   click or field each) and, where the vendor documents one, the IaC, CLI, policy or config text
+   that sets the row's recommended value, every name spelled as on the cited reference page,
+   identifiers as `<placeholders>`, never a secret or an account id. A practice row gets steps,
+   and code only when the practice is code. Then hand the file to an **independent verifier**
+   (a separate subagent given only the file, the rows and the README, not your notes) that
+   re-fetches every url, checks every name and value against it, and edits the file; commit only
+   what it passed, and fix any row it finds out of date in the registry file too, with its
+   source. The build checks the shape (`scripts/lib/implement.ts`), not the truth.
+6. **Validate.** `npx tsx scripts/build-data.ts` from the repo root (`npm run data` runs the same
    script); fix every error naming your file. Then `npm run audit` and read section 5b of
    `docs/AUDIT.md`: the "Unaddressed" column should be empty for your entity.
-6. **Look at it.** `npm run dev` and open `/patterns/<slug>/?tool=<id>`: the second step of
-   Enable opens on your product. Check that every setting sits under the heading of the
-   control it delivers and names that control, that the value to set reads as an instruction
-   someone could follow, and open a few rows for the path, the default and the vendor's page.
+7. **Look at it.** `npm run dev` and open `/patterns/<slug>/?tab=enable&tool=<id>`: step 1 of
+   Enable shows your product picked. Open a component in step 2 and a control in it: check
+   that every setting sits under the control it delivers, that "Set <name> to <value>" reads as
+   an instruction someone could follow, and open a few lines for the path, the default, the
+   implementation and the vendor's page.
    Quote any value that is a bare number or true/false in the YAML: the build rejects one
    that is not text. Without a browser, confirm the compiled entry instead (the dataset is
    written by `npm run data` and never committed, so commit only the files under `data/`):
@@ -172,6 +185,7 @@ about ninety wrong ones (`docs/VALIDATION-2026-09-10-TOOLING.md`). What it learn
 ## Refreshing an existing entity
 
 Re-fetch every URL in the entity under the rules above. Update facts that changed, bump `asOf`
-and each row's `verified`, and record retired surfaces as exclusions rather than deleting history
+and each row's `verified`, re-verify the product's `data/implement/` entries for every row you
+changed, and record retired surfaces as exclusions rather than deleting history
 silently. Keep the id — guidance documents reference it, and old
 `/reference?tool=<id>` and `/enable?…&tool=<id>` links forward to it on its pattern's Enable tab.

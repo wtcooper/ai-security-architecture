@@ -225,7 +225,8 @@ test("a pattern opens on How it works, with a link to Enable; a tab link opens t
   assert.deepEqual(labels.slice(0, 5), ["How it works", "Threat model", "Enable", "Data flows", "Incidents"]);
   assert.match(page(arch.id, "tab=threats"), /role="tab"[^>]*aria-selected="true"[^>]*>Threat model/, "the threat model has its own address");
   assert.match(home, new RegExp(`>Risks<span[^>]*>\\s*${arch.risks.length}<`), "the risks are a section of How it works");
-  assert.match(page(arch.id, "tab=enable"), /id="controls"/);
+  assert.match(page(arch.id, "tab=enable"), /id="enable-steps"/, "Enable is by component");
+  assert.match(page(arch.id, "tab=enable&layout=controls"), /id="controls"/, "or by control");
   // An old link to the Risks tab lands on How it works.
   assert.match(page(arch.id, "tab=risks"), /role="tab"[^>]*aria-selected="true"[^>]*>How it works/);
   assert.match(page(arch.id, "tab=flows"), /Boundary crossings/);
@@ -238,8 +239,11 @@ test("a pattern opens on How it works, with a link to Enable; a tab link opens t
   assert.doesNotMatch(home, /data-drawing="boundaries" data-active/, "the drawing does not take the wheel until clicked");
   const tool = toolsForArchetype(arch.id)[0];
   const linked = page(arch.id, `tool=${tool.id}`);
-  assert.match(linked, /id="tools"/);
-  assert.match(linked, new RegExp(`id="setting-${tool.id}-|not catalogued row by row`), "the product's settings are open");
+  assert.match(linked, /id="enable-steps"/);
+  assert.match(linked, new RegExp(`Choose what you’re enabling<span[^>]*>(built with )?${tool.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/'/g, "&#x27;")}<`), "step 1 names the product chosen");
+  const byControl = page(arch.id, `tool=${tool.id}&layout=controls`);
+  assert.match(byControl, /id="tools"/);
+  assert.match(byControl, new RegExp(`id="setting-${tool.id}-|not catalogued row by row`), "by control, the product's settings are open");
 });
 
 test("a pattern page shows its summary and examples in the header; How it works is the overview, the description and three folds", () => {

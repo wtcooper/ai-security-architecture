@@ -51,10 +51,12 @@ So the baseline:
    from the vendor's command reference that shows the setting's current value (`command`, with
    identifiers as `<placeholders>`), what a passing result looks like (`expect`) and the
    reference page for the command (`url`). It reads and changes nothing: the build refuses a
-   command that is not a get, describe, list or show, or that has a pipe or a redirect. There is
-   deliberately no command that creates or changes a setting, because how an organisation
-   deploys is its own. No check in this catalogue has been run by this project; the page says
-   so beside each one. A control built in the organisation's own code has no check.
+   command that is not a get, describe, list or show, or that has a pipe or a redirect, so a
+   check stays safe to run anywhere. What changes a setting is kept apart from the row, in
+   `data/implement/<product>.yaml` (rules in its README): the console clicks, and the IaC, CLI or
+   policy text that sets the row's recommended value, each sourced and independently verified.
+   No check or implementation in this catalogue has been run by this project; the page says so
+   beside each one. A control built in the organisation's own code has no check.
 7. **A practice is not a setting.** A row whose "value" is really a process, an arrangement with
    the vendor, an architecture choice or code you write (a runbook action, a report run monthly,
    "every server only through the gateway", a hook in your agent) is marked `practice: true`. It

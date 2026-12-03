@@ -65,6 +65,9 @@ export const {
   meta,
 } = dataset;
 
+/** The tools and platforms whose settings have implementations to fetch (public/data/implement/<id>.json). */
+export const implementedProducts: ReadonlySet<string> = new Set(dataset.implemented ?? []);
+
 const index = <T extends { id: string }>(items: T[]) => new Map(items.map((i) => [i.id, i]));
 
 export const componentById = index(components);
