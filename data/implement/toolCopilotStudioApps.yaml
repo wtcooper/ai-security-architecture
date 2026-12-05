@@ -1,0 +1,348 @@
+product: toolCopilotStudioApps
+settings:
+  buildAppsInCopilot:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, select Copilot › Settings."
+      - "Select the View all tab and search for Build apps in Copilot."
+      - "In the Build apps in Copilot screen, select Specific users and groups."
+      - "Choose the security group of trained makers."
+      - "Select Save, then close the Build apps in Copilot screen."
+    note: "Console only, with no documented API; it governs app building in Cowork only, while Copilot Studio app creation is scoped with PAC CLI and Copilot Code through spending policies."
+  studioAppCreation:
+    verified: "2026-12-05"
+    steps:
+      - "Copy the object ID of the trained makers' Microsoft Entra security group."
+      - "Sign in to the Power Platform CLI as a Power Platform administrator."
+      - "Run pac admin update-tenant-settings with --setting-name powerPlatform.powerapps.enabledGroupsManagedAppsMcsPreview and the group's object ID as --setting-value."
+      - "Reload Copilot Studio to pick up the setting."
+    code:
+      - lang: cli
+        label: "Power Platform CLI, scope app creation to a group"
+        url: https://learn.microsoft.com/en-us/microsoft-365/admin/manage/apps/?view=o365-worldwide#scope-access-to-copilot-studio-app-creation-with-security-groups
+        text: |
+          pac admin update-tenant-settings --setting-name powerPlatform.powerapps.enabledGroupsManagedAppsMcsPreview --setting-value '<makers-security-group-object-id>'
+    note: "Several groups go in as one comma-separated string of object IDs, and an open Copilot Studio tab keeps the cached settings for up to 15 minutes."
+  copilotCodeSpendingPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft 365 admin center and go to Copilot › Cost management › Configuration."
+      - "Select + Add spending policy."
+      - "Name the policy and set its scope to the trained makers' security group, not All users."
+      - "In Select agents and services, select Copilot Code."
+      - "Set a monthly per-user limit and the policy alerts."
+      - "Review the billing method and select Create spending policy."
+      - "Open each existing spending policy scoped to All users and clear Copilot Code under Select agents and services, then save it."
+    note: "Console only, with no documented API; Copilot Code has no separate on or off switch, so anyone in a spending policy that selects it can build apps, and usage-based billing has to be on first."
+  cliAppCreation:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center and go to Copilot › Settings › Managed apps."
+      - "Select Allow app creation with the Copilot Managed Runtime command line interface (CLI)."
+      - "Select Environment groups and confirm the setting is off for every group except the professional developers' group."
+      - "Go to Manage › Environment groups and select the professional developers' group."
+      - "Open Rules, then the Allow app creation with the Copilot Managed Runtime command line interface (CLI) rule."
+      - "Enable the setting and save the change."
+      - "Select Publish rules in the command bar."
+    note: "Console only, with no documented API; the setting is off by default, and a published environment group rule locks the same setting on the group's environments."
+  orgWideSharing:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, select Apps › Settings."
+      - "Select Environment groups, and then select a group whose apps reach confidential data."
+      - "Select Sharing to open the Manage app sharing panel."
+      - "Turn off Allow organization-wide sharing."
+      - "Repeat for every environment group whose apps reach confidential data."
+    note: "Console only, with no documented API; owners can still share with specific people and security groups, and the rule covers only Copilot Managed Runtime apps in the group."
+  guestSharing:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, select Apps › Settings."
+      - "Select Environment groups, and then select the group."
+      - "Select Sharing to open the Manage app sharing panel."
+      - "Confirm Allow sharing with guest users is off, or turn it off."
+      - "Repeat for every environment group."
+    note: "Console only, with no documented API; it is off by default, and Microsoft lists as a known issue that guests cannot open these apps even when it is on."
+  environmentSecurityGroup:
+    verified: "2026-12-05"
+    steps:
+      - "In the Power Platform admin center, select Manage › Environments."
+      - "Select the environment that publishes apps with confidential data, and then select Edit."
+      - "In Edit details, under Security group, select the edit icon."
+      - "Find and select the owning team's group, then select Done."
+      - "Select Save."
+    code:
+      - lang: terraform
+        label: "Terraform, microsoft/power-platform environment"
+        url: https://github.com/microsoft/terraform-provider-power-platform/blob/main/docs/resources/environment.md
+        text: |
+          resource "powerplatform_environment" "apps" {
+            display_name     = "<environment-name>"
+            location         = "<location>"
+            environment_type = "Production"
+            dataverse = {
+              language_code     = "1033"
+              currency_code     = "<currency-code>"
+              security_group_id = "<owning-team-group-object-id>"
+            }
+          }
+    note: "Users outside the group lose access to the environment's managed apps, so review membership first; sharing an app does not bypass the group, and the Terraform resource does not support service principal authentication."
+  adminRoles:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, go to Roles › Role assignments."
+      - "Select Power Platform Administrator."
+      - "On the Assigned tab, select Add users, choose each member of the small app-governance group, and select Add."
+      - "Go back to Role assignments and select AI Reader, or Global Reader for people who already need tenant-wide read access."
+      - "On the Assigned tab, select Add users or Add groups, choose the reviewers and help-desk staff, and select Add."
+    code:
+      - lang: powershell
+        label: "Graph PowerShell, tenant-scope role assignments"
+        url: https://learn.microsoft.com/en-us/powershell/module/microsoft.graph.identity.governance/new-mgrolemanagementdirectoryroleassignment
+        text: |
+          Import-Module Microsoft.Graph.Identity.Governance
+          Connect-MgGraph -Scopes "RoleManagement.ReadWrite.Directory"
+          # One assignment per governor (Power Platform Administrator) and per reviewer (AI Reader)
+          $params = @{
+            "@odata.type"    = "#microsoft.graph.unifiedRoleAssignment"
+            roleDefinitionId = "<power-platform-administrator-role-id>"
+            principalId      = "<governor-user-object-id>"
+            directoryScopeId = "/"
+          }
+          New-MgRoleManagementDirectoryRoleAssignment -BodyParameter $params
+          $params = @{
+            "@odata.type"    = "#microsoft.graph.unifiedRoleAssignment"
+            roleDefinitionId = "<ai-reader-role-id>"
+            principalId      = "<reviewer-user-object-id>"
+            directoryScopeId = "/"
+          }
+          New-MgRoleManagementDirectoryRoleAssignment -BodyParameter $params
+    note: "Global and Dynamics 365 administrators also get Manage access, so review those assignments separately without removing break-glass accounts; AI administrator can edit spending policies, so reviewers get AI reader or Global reader."
+  conditionalAccess:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Entra admin center as a Conditional Access Administrator and browse to Entra ID › Conditional Access › Policies."
+      - "Select New policy and give it a name."
+      - "Under Assignments, select Users or workload identities, and under Include choose the group of people who build and run apps."
+      - "Under Exclude, select Users and groups and choose the emergency access or break-glass accounts."
+      - "Under Target resources › Resources (formerly cloud apps) › Include, select All resources (formerly 'All cloud apps')."
+      - "Under Access controls › Grant, select Grant access, then Require authentication strength and Multifactor authentication strength, and select Select."
+      - "Set Enable policy to Report-only and select Create."
+      - "After reviewing the report-only results, set Enable policy to On."
+    code:
+      - lang: json
+        label: "Graph, POST /identity/conditionalAccess/policies body"
+        url: https://learn.microsoft.com/en-us/graph/api/conditionalaccessroot-post-policies?view=graph-rest-1.0
+        text: |
+          {
+            "displayName": "<app-builders-and-users> require MFA",
+            "state": "enabledForReportingButNotEnforced",
+            "conditions": {
+              "clientAppTypes": ["all"],
+              "applications": {
+                "includeApplications": ["All"]
+              },
+              "users": {
+                "includeGroups": ["<app-builders-and-users-group-id>"],
+                "excludeUsers": ["<break-glass-account-1-id>", "<break-glass-account-2-id>"]
+              }
+            },
+            "grantControls": {
+              "operator": "OR",
+              "builtInControls": ["mfa"]
+            }
+          }
+    note: "The Copilot Managed Runtime pages name no app-specific Conditional Access target, only that apps follow existing policies, so this targets the people; the body starts report-only and its state moves to enabled after review."
+  connectorsAndMcpServers:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, go to Apps › Settings › Environment groups."
+      - "Select the group and open Connectors and MCP servers, leaving the policy Microsoft-curated until a reviewed request arrives."
+      - "For a reviewed request, open the requesting app's environment group and select Edit this policy in the Connectors and MCP servers flyout."
+      - "Read the warning dialog and confirm the switch to full control."
+      - "Select Add connectors and add only the requested connector."
+      - "Select the connector name and turn off every action the app does not need."
+      - "Save the policy."
+    note: "Console only, with no documented API in this experience; Edit this policy stops Microsoft's automatic updates to that group's connectors, MCP servers and action controls, and changing them can affect existing apps."
+  sharedConnectionActions:
+    verified: "2026-12-05"
+    steps:
+      - "Default to per-user connections; add a shared connection only where every app user needs the same data source."
+      - "For a shared connection, run ms app add data-source and choose a connection signed in with a dedicated account that reaches only the app's data."
+      - "Open ms.config.json and find the shared connection under connectionReferences, marked by a populated sharedConnectionId."
+      - "Under dataSets, give each table an allowedActions list, with get alone where the app only reads."
+      - "For connector actions, run ms connector list-actions --connector <connector-id> and copy the exact id of each action the app calls."
+      - "Add only those ids to allowedActions on the connection's entry under connectionReferences."
+      - "Commit and push ms.config.json, then build and deploy the app."
+      - "Have someone who does not own the connection try the deployed app and confirm only the intended tasks work."
+    code:
+      - lang: json
+        label: "ms.config.json, read-only table under dataSets"
+        url: https://learn.microsoft.com/en-us/microsoft-365/copilot-managed-runtime/developer/apps/shared-connections?view=o365-worldwide
+        text: |
+          {
+            "<table-name>": {
+              "tableName": "<table-name>",
+              "allowedActions": ["get"]
+            }
+          }
+    note: "The app reaches the data with the shared connection's credentials, so allowing get does not limit which rows each user reads, and deployment fails while a shared table has an empty allowedActions list."
+  externalArtifacts:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center and go to Copilot › Settings › Managed apps."
+      - "Select External artifacts in managed apps."
+      - "Select Environment groups, then select each group in turn."
+      - "Confirm the setting is disabled, or turn it off, and save the change."
+    note: "Console only, with no documented API; it is off by default, a published environment group rule locks the environment setting, and with it off ms app deploy --artifact stops with an error."
+  secretScanning:
+    verified: "2026-12-05"
+    steps:
+      - "Keep each app on its platform-managed Git repository, where every push is scanned."
+      - "For a rejection on a real credential, rotate the credential where it was issued, remove it from every commit in the push, and push again."
+      - "For a false positive, add one exception to .grs/secrets-allowlist.json with the patternId from the rejection message, a single-file path and a reason."
+      - "After each push, review every commit that changed .grs/secrets-allowlist.json on each branch, since each branch has its own copy."
+      - "Remove any exception with no path or a misspelled path, which applies to every file in the branch."
+    code:
+      - lang: json
+        label: ".grs/secrets-allowlist.json, one narrow exception"
+        url: https://learn.microsoft.com/en-us/microsoft-365/copilot-managed-runtime/developer/apps/secret-scanning?view=o365-worldwide
+        text: |
+          {
+            "version": 1,
+            "allowlist": [
+              {
+                "patternId": "<pattern-id-from-rejection>",
+                "path": "<repo-relative-path-of-one-file>",
+                "reason": "<why the value is not a working credential>"
+              }
+            ]
+          }
+    note: "Scanning covers only platform-managed repositories, not external GitHub ones, and anyone who can push to a branch can change its exceptions, so the review is the control."
+  contentSecurityPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, go to Apps › Settings › Environment groups and select the group."
+      - "Open Content security policy."
+      - "Leave Enforce content security policy on, and turn on Reporting for apps."
+      - "For a reviewed addition, apply it first in a development or test group under Configure directives, as a specific origin such as https://<origin> on the one directive that needs it."
+      - "In the production group, add the same origin and turn off Enforce content security policy so it runs report-only."
+      - "Review the reports of content the policy would block."
+      - "Turn Enforce content security policy back on."
+    note: "Console only, with no documented API here; custom values append to a directive's default except where the default is 'none', which they replace, and Microsoft warns against * or 'unsafe-inline' for scripts."
+  publishTestedBuild:
+    verified: "2026-12-05"
+    steps:
+      - "Commit and push the change, then open the preview with ms app play --mode preview --commit <sha>."
+      - "Run the app's main scenarios in the preview with representative test accounts."
+      - "If the build failed, run ms app build-status, fix the code and push again."
+      - "When the scenarios pass, run ms app deploy --commit <sha> for that tested commit."
+      - "For an app built in Copilot Studio, select Publish only after the same scenarios pass in its live preview."
+      - "To roll back, find the last good commit in git log and run ms app deploy --commit <last-good-sha>."
+    code:
+      - lang: cli
+        label: "Copilot Managed Runtime CLI, deploy a tested commit"
+        url: https://learn.microsoft.com/en-us/microsoft-365/copilot-managed-runtime/developer/apps/dev-inner-loop?view=o365-worldwide
+        text: |
+          ms app play --mode preview --commit <tested-sha>
+          ms app deploy --commit <tested-sha>
+          # Roll back to the last good build
+          ms app deploy --commit <last-good-sha>
+    note: "With no switches, ms app deploy takes the local Git HEAD, so naming the tested commit keeps an untested one from going live."
+  allApps:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, go to Apps › All apps and open the Copilot Managed Runtime tab."
+      - "Clear any filter pills so the view holds every app."
+      - "Select Choose columns and add Created by, Last modified on, Last modified by, App ID and Owner ID."
+      - "Select Export to download the view as a CSV file."
+      - "Reconcile each app's Owner and Environment group in the export with the app register and the month's leavers."
+      - "Open each app whose owner left and check its Data & tools tab for connectors and data sources."
+      - "Reassign each leaver's app to a new owner, or select the three-dot menu on its row and select Block."
+    note: "Console only, with no documented inventory API on this page; Export downloads the current view, and new or changed apps take up to 15 minutes to appear."
+  blockApp:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, go to Apps › All apps."
+      - "Find the app with Search by keyword or the Owner filter."
+      - "Select the three-dot menu on the app's row, or open its detail panel."
+      - "Select Block."
+      - "After the investigation, select Delete only if the app is to be removed, and confirm the dialog."
+    note: "Needs a Manage role; Block keeps the app and its data and can be undone, while Delete is permanent, and Purview records the block as AdminSetQuarantineStateCopilotManagedRuntimeApp."
+  purviewAudit:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Purview portal and select Solutions › Audit."
+      - "If a banner is shown, select Start recording user and admin activity."
+      - "On the Search page, select the Date and time range (UTC)."
+      - "In Activities - operations names, enter CreatedCopilotManagedRuntimeApp,CreatedCopilotManagedRuntimeAppShareLink,EditedCopilotManagedRuntimeAppPermission,DeployedCopilotManagedRuntimeApp,UploadedCopilotManagedRuntimeAppBuild."
+      - "Under Record types, select CopilotManagedRuntime, then select Search."
+      - "Open the completed search job and confirm the app events appear."
+      - "Register the SIEM's Entra application with the ActivityFeed.Read permission and grant admin consent."
+      - "Start an Audit.General subscription on the Office 365 Management Activity API with the SIEM's webhook address."
+    code:
+      - lang: powershell
+        label: "Exchange Online PowerShell, unified audit on"
+        url: https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/set-adminauditlogconfig
+        text: |
+          # Run in Exchange Online PowerShell
+          Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true
+      - lang: bash
+        label: "Office 365 Management Activity API, start feed"
+        url: https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-reference
+        text: |
+          # TOKEN is an Entra access token for https://manage.office.com with ActivityFeed.Read
+          curl -X POST \
+            "https://manage.office.com/api/v1.0/<tenant-id>/activity/feed/subscriptions/start?contentType=Audit.General&PublisherIdentifier=<publisher-tenant-id>" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"webhook": {"address": "https://<siem-webhook-host>/o365/", "authId": "<auth-id>", "expiration": ""}}'
+    note: "App events use the Copilot workload and record type CopilotManagedRuntime (519), searching needs the Audit Logs or View-Only Audit Logs role, and they sit in Audit.General, the Management API content type for other workloads."
+  platformAdminActivity:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Purview portal and select Solutions › Audit."
+      - "On the Search page, under Record types, select PowerPlatformAdministratorActivity."
+      - "In Activities - operations names, enter NewEnvironmentGroup,DeleteEnvironmentGroup,UpdateEnvironmentGroup,EnvironmentAddedToEnvironmentGroup,EnvironmentRemovedFromEnvironmentGroup."
+      - "Select Search, then open the job and confirm the environment group events appear."
+      - "Collect them through the same Audit.General subscription the SIEM uses for the app events."
+    code:
+      - lang: bash
+        label: "Office 365 Management Activity API, start feed"
+        url: https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-reference
+        text: |
+          # Skip if the Audit.General subscription is already running for the app events
+          # TOKEN is an Entra access token for https://manage.office.com with ActivityFeed.Read
+          curl -X POST \
+            "https://manage.office.com/api/v1.0/<tenant-id>/activity/feed/subscriptions/start?contentType=Audit.General&PublisherIdentifier=<publisher-tenant-id>" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"webhook": {"address": "https://<siem-webhook-host>/o365/", "authId": "<auth-id>", "expiration": ""}}'
+    note: "Power Platform admin activity collection is on by default and cannot be turned off, the record type also holds environment group rule changes, and searching needs the Audit Logs or View-Only Audit Logs role."
+  makerCountry:
+    verified: "2026-12-05"
+    steps:
+      - "In the Power Platform admin center, select Manage › Environments and note the Region of the environments each maker builds in."
+      - "In the Microsoft Entra admin center, select Entra ID › Users, then the maker."
+      - "Select Edit properties › Contact information."
+      - "Set Country or region to the two-letter code for that geography, such as FR or DE, and save."
+      - "In a Multi-Geo tenant, set the maker's preferred data location to that geography instead, with Microsoft Graph PowerShell."
+      - "For users synced from on-premises Active Directory, set the country attribute there and let it sync."
+    code:
+      - lang: powershell
+        label: "Graph PowerShell, maker Country or region"
+        url: https://learn.microsoft.com/en-us/powershell/module/microsoft.graph.users/update-mguser
+        text: |
+          Connect-MgGraph -Scopes "User.ReadWrite.All"
+          Update-MgUser -UserId "<maker-upn>" -Country "<two-letter-code>"
+          # Multi-Geo tenants only: uncomment to set preferred data location, which takes priority over Country
+          # Update-MgUser -UserId "<maker-upn>" -PreferredDataLocation "<geo-code>"
+    note: "A spelled-out name such as France is ignored, an unrecognized two-letter code stops app building, and usage location has no effect on where app-building data is placed."
+  copilotDataSharing:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Tenant settings."
+      - "Select Data sharing for Dynamics 365 Copilot and Power Platform Copilot AI Features."
+      - "Turn off the Enable Data Sharing toggle, or leave it off."
+      - "Select Save."
+    note: "Console setting only, with no documented API or cmdlet for this tenant setting; it is disabled by default, so the step is to confirm it has not been turned on."

@@ -1,0 +1,559 @@
+product: toolGeminiEnterprise
+settings:
+  identityProvider:
+    verified: "2026-12-05"
+    steps:
+      - 'Where staff sign in with a corporate identity provider, federate it to Google over OIDC or SAML 2.0, which Google Identity requires of a third-party provider.'
+      - 'In the Google Cloud console, go to the Gemini Enterprise page and click Settings › Authentication.'
+      - 'Click Add identity provider for the location your apps use (global, us or eu); authentication is configured per location.'
+      - 'Click Add identity provider and select Google Identity as the identity provider type.'
+      - 'Click Save changes.'
+      - 'Only where a location ingests Microsoft 365 data, set up Workforce Identity Federation with Microsoft Entra ID, map google.subject to the lowercase email, and select 3rd party identity with that pool instead.'
+    note: 'Changing provider later gives users new IDs, so they lose their chat history, and ingestion data stores must be deleted and recreated.'
+  appLevelIam:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the IAM page and select the Gemini Enterprise project.'
+      - 'Remove the Gemini Enterprise User (roles/discoveryengine.agentspaceUser) role from every user and group that holds it on the project.'
+      - 'Click Grant access, enter the users'' group in New principals, select Gemini Enterprise Restricted User in Select a role, and click Save.'
+      - 'For each app, call getIamPolicy on the app and copy the etag from the response.'
+      - 'Call setIamPolicy on the app with every binding you keep plus roles/discoveryengine.agentspaceUser for the groups that need the app, as in the code below.'
+      - 'Wait a few minutes for the change to propagate, then check that a user outside those groups cannot open the app.'
+    code:
+      - lang: bash
+        label: Discovery Engine REST, setIamPolicy on an app
+        url: https://docs.cloud.google.com/gemini/enterprise/docs/iam-policy-for-apps
+        text: |
+          curl -X POST \
+            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "policy": {
+                "etag": "<etag>",
+                "bindings": [
+                  {
+                    "role": "roles/discoveryengine.agentspaceUser",
+                    "members": ["group:<app-users-group-email>"]
+                  }
+                ]
+              }
+            }' \
+            "https://<endpoint-location>-discoveryengine.googleapis.com/v1/projects/<project-id>/locations/<location>/collections/default_collection/engines/<app-id>:setIamPolicy"
+    note: 'Project-level Gemini Enterprise User overrides app-level policies, and setIamPolicy replaces the whole policy, so keep every existing binding in the request.'
+  licenseAssignment:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Gemini Enterprise page and click Manage users.'
+      - 'Select the Multi-region of the existing license.'
+      - 'Check that Assign licenses automatically is not selected, so a user without a license is refused at sign-in.'
+      - 'Click Add users.'
+      - 'Enter the email addresses of the approved users, as they sign in to the app, select the subscription, and click Submit.'
+      - 'Repeat for each multi-region, since licences are specific to a project and location.'
+    code:
+      - lang: bash
+        label: Discovery Engine REST, batchUpdateUserLicenses
+        url: https://docs.cloud.google.com/gemini/enterprise/docs/licenses
+        text: |
+          curl -X POST \
+            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H "Content-Type: application/json" \
+            -H "X-Goog-User-Project: <project-id>" \
+            "https://<endpoint-location>-discoveryengine.googleapis.com/v1/projects/<project-id>/locations/<location>/userStores/default_user_store:batchUpdateUserLicenses" \
+            -d '{
+              "inlineSource": {
+                "userLicenses": [
+                  {
+                    "userPrincipal": "<user-email>",
+                    "licenseConfig": "projects/<project-number>/locations/<location>/licenseConfigs/<subscription-id>"
+                  }
+                ],
+                "updateMask": "userPrincipal,licenseConfig"
+              },
+              "deleteUnassignedUserLicenses": false
+            }'
+    note: 'Licences are assigned to individual email addresses, so expand your approved group into its members when you assign them.'
+  workforcePoolAdmins:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the IAM page for the organization and list who holds IAM Workforce Identity Pool Admin (roles/iam.workforcePoolAdmin) or IAM Workforce Pool Editor (roles/iam.workforcePoolEditor).'
+      - 'Go to the Privileged Access Manager page, select the organization, click the Entitlements tab and click Create.'
+      - 'Enter an entitlement name, add the two workforce pool roles, set a short maximum grant duration and click Next.'
+      - 'In the Add requesters section, enter the named administrators or their group, require a justification, and click Next.'
+      - 'In the Add approvers section, enter a security approver group, click Next, then click Create Entitlement.'
+      - 'Once the entitlement is ready, remove the standing grants of both roles on the IAM page.'
+      - 'Route Admin Activity audit logs where protoPayload.methodName="google.iam.admin.v1.WorkforcePools.UpdateWorkforcePoolProvider" to your SIEM and alert on every entry.'
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/privileged_access_manager_entitlement.html.markdown
+        text: |
+          resource "google_privileged_access_manager_entitlement" "workforce_pool_admin" {
+            entitlement_id       = "workforce-pool-admin"
+            location             = "global"
+            max_request_duration = "3600s"
+            parent               = "organizations/<org-id>"
+            requester_justification_config {
+              unstructured {}
+            }
+            eligible_users {
+              principals = ["group:<identity-admins-group-email>"]
+            }
+            privileged_access {
+              gcp_iam_access {
+                role_bindings {
+                  role = "roles/iam.workforcePoolAdmin"
+                }
+                role_bindings {
+                  role = "roles/iam.workforcePoolEditor"
+                }
+                resource      = "//cloudresourcemanager.googleapis.com/organizations/<org-id>"
+                resource_type = "cloudresourcemanager.googleapis.com/Organization"
+              }
+            }
+            approval_workflow {
+              manual_approvals {
+                require_approver_justification = true
+                steps {
+                  approvals_needed = 1
+                  approvers {
+                    principals = ["group:<security-approvers-group-email>"]
+                  }
+                }
+              }
+            }
+          }
+  allowedDomainsForApps:
+    verified: "2026-12-05"
+    steps:
+      - 'Set the AllowedDomainsForApps policy to a comma-separated list of your Workspace domains, as in the code below.'
+      - 'On Windows, deploy it with Group Policy from the Google Chrome ADMX template, or as the registry value in the code below.'
+      - 'On macOS, add the key to the com.google.Chrome configuration profile you deploy with your MDM.'
+      - 'On Linux, save the JSON file in /etc/opt/chrome/policies/managed.'
+      - 'Where browsers you do not manage use the corporate network, have your web proxy add the X-GoogApps-Allowed-Domains header with the same list.'
+      - 'On a test device, open chrome://policy and check that AllowedDomainsForApps shows your domains, then check that a personal Google account cannot sign in.'
+    code:
+      - lang: powershell
+        label: Windows registry
+        url: https://chromeenterprise.google/policies/allowed-domains-for-apps/
+        text: |
+          $key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name 'AllowedDomainsForApps' -PropertyType String -Value '<your-domain>,<your-other-domain>' -Force
+      - lang: xml
+        label: macOS, com.google.Chrome preference
+        url: https://chromeenterprise.google/policies/allowed-domains-for-apps/
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>AllowedDomainsForApps</key>
+            <string>&lt;your-domain&gt;,&lt;your-other-domain&gt;</string>
+          </dict>
+          </plist>
+      - lang: json
+        label: Linux, /etc/opt/chrome/policies/managed
+        url: https://chromeenterprise.google/policies/allowed-domains-for-apps/
+        text: |
+          {
+            "AllowedDomainsForApps": "<your-domain>,<your-other-domain>"
+          }
+    note: 'The policy makes Chrome add the X-GoogApps-Allowed-Domains header to every request to google.com domains, and users cannot override it.'
+  vpcServiceControls:
+    verified: "2026-12-05"
+    steps:
+      - 'In Access Context Manager, create a basic access level: for Create conditions in choose Basic mode, set When condition is met, return to TRUE, and under IP Subnetworks select Public IP with your corporate egress ranges.'
+      - 'Where you hold Chrome Enterprise Premium, add device type and operating system conditions to the access level for managed devices.'
+      - 'Create a service perimeter, or use an existing one, and add the Gemini Enterprise project to its protected resources.'
+      - 'Add the Discovery Engine API (discoveryengine.googleapis.com) to the perimeter''s restricted services and attach the access level.'
+      - 'Run the perimeter in dry run mode first, review the violations it records, then enforce it.'
+      - 'Before anyone creates a new data store, add its source to the allowed data sources constraint and its organization-specific domains to the egress domains constraint.'
+      - 'Delete and recreate data stores that existed before the perimeter, which is the way the page gives to bring them under it.'
+      - 'From a network outside the access level, check that the Gemini Enterprise web app and the API are refused.'
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google (dry run)
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/access_context_manager_service_perimeter.html.markdown
+        text: |
+          resource "google_access_context_manager_access_level" "corp_network" {
+            parent = "accessPolicies/<access-policy-id>"
+            name   = "accessPolicies/<access-policy-id>/accessLevels/corp_network"
+            title  = "corp_network"
+            basic {
+              conditions {
+                ip_subnetworks = ["<corporate-egress-cidr>"]
+              }
+            }
+          }
+
+          resource "google_access_context_manager_service_perimeter" "gemini_enterprise" {
+            parent = "accessPolicies/<access-policy-id>"
+            name   = "accessPolicies/<access-policy-id>/servicePerimeters/gemini_enterprise"
+            title  = "gemini_enterprise"
+            # Dry run; move this block to status once the logged violations are understood.
+            spec {
+              resources           = ["projects/<project-number>"]
+              restricted_services = ["discoveryengine.googleapis.com"]
+              access_levels       = [google_access_context_manager_access_level.corp_network.name]
+            }
+            use_explicit_dry_run_spec = true
+          }
+    note: 'With the perimeter in force, creating new data stores is blocked until their sources and domains are in the managed constraints, while existing data stores keep working.'
+  allowedEgressFqdns:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Organization Policies page and select the organization or project.'
+      - 'In the Filter field, enter discoveryengine.managed.allowedEgressFqdns and click the policy name.'
+      - 'Click Manage Policy, select Override parent''s policy and set Enforcement to On.'
+      - 'Next to the allowedEgressFqdns parameter, click Edit and change the Value Type to User-defined.'
+      - 'Click Add item for each domain of each approved connector''s instance, authorization and token URLs (for custom MCP, the server URL), entering the domain only, not the URL.'
+      - 'For projects outside a VPC Service Controls perimeter, click Edit next to the enforcedProjects parameter and add their project numbers.'
+      - 'Click Set Policy.'
+      - 'Try to create a data store for an unlisted domain and check that it fails with Operation denied by org policy.'
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/org_policy_policy.html.markdown
+        text: |
+          resource "google_org_policy_policy" "allowed_egress_fqdns" {
+            name   = "organizations/<org-id>/policies/discoveryengine.managed.allowedEgressFqdns"
+            parent = "organizations/<org-id>"
+            spec {
+              rules {
+                enforce    = "TRUE"
+                parameters = jsonencode({ "allowedEgressFqdns" : ["<connector-instance-domain>", "<connector-auth-domain>"] })
+              }
+            }
+          }
+    note: 'The constraint applies to projects inside a VPC Service Controls perimeter and to those listed in enforcedProjects, and missing domains break OAuth sign-in, token exchange and syncs.'
+  allowedDataSources:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Organization Policies page and select the organization or project.'
+      - 'In the Filter field, enter discoveryengine.managed.allowedDataSources and click the policy name.'
+      - 'Click Manage Policy, select Override parent''s policy and set Enforcement to On.'
+      - 'Click edit next to allowedDataSources and set Value Type to User-defined.'
+      - 'Add the value of each approved connector type, such as jira, box or custom_mcp, exactly as the Value for allowedDataSources column of the third-party data source page gives it.'
+      - 'For projects outside a VPC Service Controls perimeter, update the enforcedProjects parameter with them in the format projects/<project_name>/.'
+      - 'Click Set Policy.'
+      - 'Try to create a data store for an unlisted source and check that it fails with Operation denied by org policy.'
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/org_policy_policy.html.markdown
+        text: |
+          resource "google_org_policy_policy" "allowed_data_sources" {
+            name   = "organizations/<org-id>/policies/discoveryengine.managed.allowedDataSources"
+            parent = "organizations/<org-id>"
+            spec {
+              rules {
+                enforce    = "TRUE"
+                parameters = jsonencode({ "allowedDataSources" : ["<approved-source>", "<other-approved-source>"] })
+              }
+            }
+          }
+    note: 'Adding a source also permits its well-known essential domains, such as graph.microsoft.com, so only organization-specific domains need the egress constraint.'
+  customMcpConstraint:
+    verified: "2026-12-05"
+    steps:
+      - 'Leave the Disable custom MCP server connector for Gemini Enterprise constraint enforced at the organization level, which blocks custom MCP data stores by default.'
+      - 'Once a project''s MCP servers are registered and reviewed, go to the Organization Policies page and select that project, not the organization.'
+      - 'In the Filter field, enter Disable custom MCP server connector for Gemini Enterprise and click the policy name.'
+      - 'Click Manage Policy and select Override parent''s policy.'
+      - 'Add a new rule, set the enforcement toggle to OFF and click Set Policy.'
+      - 'Check that the policy status shows Not enforced for that project and is still enforced elsewhere.'
+      - 'Where the project is in a perimeter or in enforcedProjects, also add custom_mcp to allowedDataSources and the server''s domains to allowedEgressFqdns.'
+    note: 'Google documents this constraint only by its console name, with no constraint ID for gcloud or Terraform, so override it in the console.'
+  dataStoreActions:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Gemini Enterprise page and click Data Stores in the navigation menu.'
+      - 'Select a data store, then select Actions from the navigation menu to see the actions enabled for it.'
+      - 'To add an action a team needs, click Enable actions, select it from the list and click Enable actions.'
+      - 'To remove an action, such as any delete action, select it in the table and click Disable actions.'
+      - 'Enable read and draft-creating actions first, and record which team asked for each action that writes.'
+      - 'Repeat for every data store that has actions.'
+    note: 'The manage-actions page documents adding and disabling actions in the console only.'
+  customMcpVpcEgress:
+    verified: "2026-12-05"
+    steps:
+      - 'In the gateway project, enable the APIs and grant the Agent Gateway service agent the roles that the setup page lists.'
+      - 'In the Google Cloud console, go to Network attachments, click Create network attachment, choose the Network, Region (us-central1, or europe-west1 for eu apps) and Subnetwork, and copy its Resource URI.'
+      - 'For public MCP servers that allowlist source addresses, reserve static external IPv4 addresses and create a Cloud Router and a Cloud NAT gateway that uses them.'
+      - 'Write the agent connectivity template, with vpcEgress ALL_TRAFFIC for public servers behind Cloud NAT or PRIVATE_RANGES_ONLY for private ones, and import it with the command below.'
+      - 'Write the Agent Gateway file that references the template and import it with the command below.'
+      - 'Create and import an authorization policy for the gateway, since egress through it is blocked with HTTP 403 until one is bound.'
+      - 'Add a firewall rule in the MCP server''s VPC network that allows ingress only from the network attachment''s subnet to the server''s TCP port.'
+      - 'In the custom MCP data store''s MCP Server Configuration, select Route egress through Agent Gateway and enter the app''s Engine resource name.'
+      - 'Run gcloud network-services agent-gateways describe to check that the gateway references your template, and check that the network attachment shows an accepted connection.'
+    code:
+      - lang: yaml
+        label: agw-connectivity-template.yaml
+        url: https://docs.cloud.google.com/gemini/enterprise/docs/connectors/custom-mcp-server/set-up-vpc-custom-mcp-server
+        text: |
+          name: projects/<gateway-project-number>/locations/us-central1/agentConnectivityTemplates/<template-name>
+          accessPath: AGENT_TO_ANYWHERE
+          deploymentModel: CENTRALIZED
+          egressNetworkConfig:
+            networkAttachment: projects/<project-id>/regions/us-central1/networkAttachments/<attachment-name>
+            dnsPeeringConfig:
+              domains:
+                - <private-domain-suffix>.
+              targetNetwork: projects/<project-id>/global/networks/<network-name>
+            vpcEgress: PRIVATE_RANGES_ONLY
+      - lang: yaml
+        label: Agent Gateway file
+        url: https://docs.cloud.google.com/gemini/enterprise/docs/connectors/custom-mcp-server/set-up-vpc-custom-mcp-server
+        text: |
+          name: <gateway-name>
+          protocols:
+            - MCP
+          googleManaged:
+            governedAccessPath: AGENT_TO_ANYWHERE
+          agentConnectivityTemplate: projects/<gateway-project-number>/locations/us-central1/agentConnectivityTemplates/<template-name>
+      - lang: cli
+        label: gcloud
+        url: https://docs.cloud.google.com/gemini/enterprise/docs/connectors/custom-mcp-server/set-up-vpc-custom-mcp-server
+        text: |
+          gcloud network-services agent-connectivity-templates import <template-name> \
+            --source="agw-connectivity-template.yaml" \
+            --location=us-central1 \
+            --project=<gateway-project-id>
+
+          gcloud network-services agent-gateways import <gateway-name> \
+            --source="<gateway-file>.yaml" \
+            --location=us-central1 \
+            --project=<gateway-project-id>
+    note: 'Only query-time tool calls to custom MCP servers, actions and agents pass the gateway; model inference, data store retrieval and connector ingestion do not.'
+  m365DataStoreActions:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Gemini Enterprise page, click Data stores in the navigation menu, then click Create data store.'
+      - 'In the Source section, search for Microsoft 365 and click Select.'
+      - 'In the Actions section, under Select Microsoft 365 actions to enable, select the read-only actions the teams need besides Get my profile, which is preselected.'
+      - 'Select actions that send mail, share files or post to Teams only for a reviewed use, and do not use Select all actions.'
+      - 'Click Continue only once the list is final, since the selection sets the Microsoft Graph permissions that users are asked to consent to.'
+      - 'To change actions later, use the data store''s Actions page, then re-authorize the connection, as new actions fail with HTTP 403 until you do.'
+      - 'With OAuth 2.0 (Bring Your Own App), also grant the Entra app registration the permission each new action needs.'
+    note: 'The Microsoft 365 data store page documents choosing actions in the console only.'
+  m365Authentication:
+    verified: "2026-12-05"
+    steps:
+      - 'In your Microsoft Entra tenant, register an application for the connector and grant it only the Microsoft Graph permissions of the actions you will enable.'
+      - 'Note the application''s tenant ID and client ID, and create a client secret.'
+      - 'When you create the Microsoft 365 data store, in the Data section expand Authentication settings and, for Select your authentication method, choose OAuth 2.0 (Bring Your Own App).'
+      - 'Enter the Tenant ID, Client ID and Client Secret, and set Microsoft 365 Environment Type to Standard, or to US Government for tenants on login.microsoftonline.us.'
+      - 'Click Verify Auth, sign in with the account the connector should act as, and grant consent.'
+      - 'Under Advanced options, set Microsoft 365 Cloud Environment to GCC High or DoD where your tenant uses one of them.'
+    note: 'Bring Your Own App is also the only method that allows Enable Static IP Addresses for the data store.'
+  modelArmor:
+    verified: "2026-12-05"
+    steps:
+      - 'On the Model Armor page, click Create Template for user prompts and, in the Location type section, select the multi-region that maps to the app (US or EU for a global app).'
+      - 'In the Detections section, turn on malicious URL detection, prompt injection and jailbreak detection and Sensitive Data Protection, and in the Enforcement mode section select Inspect and block.'
+      - 'Create a second template for response outputs the same way, with responsible AI filters on and prompt injection and jailbreak detection left off.'
+      - 'Leave Configure logging off in both templates, and rely on Data Access audit logs for screening verdicts.'
+      - 'If the templates are in another project, grant Model Armor User (roles/modelarmor.user) there to service-<project-number>@gcp-sa-discoveryengine.iam.gserviceaccount.com.'
+      - 'In the Google Cloud console, go to the Gemini Enterprise page, click the app, then click Configurations › Assistant.'
+      - 'Click Enable Model Armor and enter each template''s Resource name under Model Armor template for user prompts and Model Armor templates for response outputs.'
+      - 'Click Save and publish.'
+      - 'Send a test prompt injection to the assistant and check that it is blocked with an error message.'
+    code:
+      - lang: bash
+        label: Discovery Engine REST, assistant customerPolicy
+        url: https://docs.cloud.google.com/gemini/enterprise/docs/enable-model-armor
+        text: |
+          curl -X PATCH \
+            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H "Content-Type: application/json" \
+            -H "X-Goog-User-Project: <project-id>" \
+            "https://<endpoint-location>-discoveryengine.googleapis.com/v1/projects/<project-id>/locations/<location>/collections/default_collection/engines/<app-id>/assistants/default_assistant?update_mask=customerPolicy" \
+            -d '{
+              "customerPolicy": {
+                "modelArmorConfig": {
+                  "userPromptTemplate": "projects/<template-project-id>/locations/<template-location>/templates/<prompt-template-id>",
+                  "responseTemplate": "projects/<template-project-id>/locations/<template-location>/templates/<response-template-id>",
+                  "failureMode": "FAIL_OPEN"
+                }
+              }
+            }'
+    note: 'The user prompt template also screens content from the out-of-the-box connectors, and template and app regions cannot be changed after creation.'
+  modelArmorFailureMode:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Gemini Enterprise page, click the app, then click Configurations › Assistant.'
+      - 'Leave Allow user interactions during Model Armor processing failure on, so the assistant keeps answering unscreened while Model Armor is unavailable.'
+      - 'Click Save and publish.'
+      - 'When you set the templates through the API, always send failureMode, as in the code below, since leaving it unset means FAIL_CLOSED.'
+    code:
+      - lang: bash
+        label: Discovery Engine REST, assistant customerPolicy
+        url: https://docs.cloud.google.com/gemini/enterprise/docs/enable-model-armor
+        text: |
+          curl -X PATCH \
+            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H "Content-Type: application/json" \
+            -H "X-Goog-User-Project: <project-id>" \
+            "https://<endpoint-location>-discoveryengine.googleapis.com/v1/projects/<project-id>/locations/<location>/collections/default_collection/engines/<app-id>/assistants/default_assistant?update_mask=customerPolicy" \
+            -d '{
+              "customerPolicy": {
+                "modelArmorConfig": {
+                  "userPromptTemplate": "<prompt-template-resource-name>",
+                  "responseTemplate": "<response-template-resource-name>",
+                  "failureMode": "FAIL_OPEN"
+                }
+              }
+            }'
+  sensitiveDataContentPolicies:
+    verified: "2026-12-05"
+    steps:
+      - 'In Sensitive Data Protection, create a content policy for your detectors (credentials, national IDs, client account numbers) in the region that matches the apps and connectors.'
+      - 'Note its full name, in the form projects/<project-id>/locations/<location>/contentPolicies/<policy-id>.'
+      - 'In the Google Cloud console, go to the Gemini Enterprise page and click Data Stores.'
+      - 'Click the name of each ingestion connector and enter the policy''s full name in the Content policy field, where it applies right away.'
+      - 'Go back to the Gemini Enterprise page, click the app, then click Security.'
+      - 'In the Sensitive Data Protection configuration, under the Assistant setting, select the content policy, or click Enter manually and paste its path.'
+      - 'Click Save.'
+      - 'Upload a file containing a harmless test value your policy matches to the app''s chat and check that the upload is blocked.'
+    note: 'Content policies work in every edition except Business and can add latency to connector results.'
+  crossDomainDocuments:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Gemini Enterprise page and click the name of the app.'
+      - 'Click Configurations and then click the Feature Management tab.'
+      - 'Turn off Include cross-domain documents.'
+      - 'Click Save.'
+      - 'Repeat for every app connected to a Google Drive data store.'
+    note: 'Google names prompt injection from external documents and manipulation of search results as the risks of turning this on.'
+  webGrounding:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Gemini Enterprise page and click the name of the app.'
+      - 'Click Configurations and select the Assistant tab.'
+      - 'In the Enable web grounding section, switch the toggle on and select Enterprise web search (Data Residency compliant).'
+      - 'In the Default web search state section, choose whether new queries start with web search on; users can change it for each search.'
+      - 'Click Save and publish.'
+    code:
+      - lang: bash
+        label: Discovery Engine REST, assistants.patch
+        url: https://docs.cloud.google.com/gemini/enterprise/docs/reference/rest/v1/projects.locations.collections.engines.assistants
+        text: |
+          curl -X PATCH \
+            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H "Content-Type: application/json" \
+            -H "X-Goog-User-Project: <project-id>" \
+            "https://<endpoint-location>-discoveryengine.googleapis.com/v1/projects/<project-id>/locations/<location>/collections/default_collection/engines/<app-id>/assistants/default_assistant?updateMask=webGroundingType" \
+            -d '{"webGroundingType": "WEB_GROUNDING_TYPE_ENTERPRISE_WEB_SEARCH"}'
+  chatHistoryRetention:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Gemini Enterprise page and click the name of the app.'
+      - 'Click Configurations and select the Assistant tab.'
+      - 'In the Chat history retention period section, select 30 days.'
+      - 'Click Save and publish.'
+      - 'Tell users that chats are deleted 30 days after they were created, even ones they used yesterday.'
+    note: 'The configure-assistant page documents this setting in the console only, with a choice of 1, 30, 60, 90, 120 or 180 days.'
+  sessionSharing:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Gemini Enterprise page and click the name of the app.'
+      - 'Click Configurations and then click the Feature Management tab.'
+      - 'Turn on Enable session sharing.'
+      - 'Click Save.'
+      - 'Tell users that whoever they share a conversation with sees every prompt and response in it.'
+    note: 'The Engine API lists a session-sharing key in its features map, but no Google guide shows it being set, so use the console.'
+  skillSharingWithoutApproval:
+    verified: "2026-12-05"
+    steps:
+      - 'Review and approve any pending skill share requests first, so users do not have to resubmit them.'
+      - 'In the Google Cloud console, go to the Gemini Enterprise page and click the name of the app.'
+      - 'Click Configurations and then click the Feature Management tab.'
+      - 'Keep Enable skill sharing on if users should share skills, and turn off Enable skill sharing without admin approval.'
+      - 'Click Save.'
+      - 'Review each pending skill share request before approving it.'
+    note: 'The Engine API lists a skill-sharing-without-admin-approval key in its features map, but no Google guide shows it being set, so use the console.'
+  observability:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Gemini Enterprise page and click the name of the app.'
+      - 'Click Configurations, then click the Observability tab.'
+      - 'Turn on Enable instrumentation of OpenTelemetry traces and logs, and leave Enable logging of prompt inputs and response outputs off.'
+      - 'Go to the Log Router page, select Create sink and enter a Sink name.'
+      - 'Under Select sink service, choose the destination your SIEM reads, such as a Pub/Sub topic, and select Create sink.'
+      - 'Grant the sink''s service account permission to write to the destination.'
+      - 'Ask a test question in the app and check that its trace appears in Trace Explorer and its logs reach the SIEM.'
+    code:
+      - lang: bash
+        label: Discovery Engine REST, engine observabilityConfig
+        url: https://docs.cloud.google.com/gemini/enterprise/docs/manage-observability-settings
+        text: |
+          curl -X PATCH \
+            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H "Content-Type: application/json" \
+            -H "X-Goog-User-Project: <project-id>" \
+            "https://<endpoint-location>-discoveryengine.googleapis.com/v1alpha/projects/<project-id>/locations/<location>/collections/default_collection/engines/<app-id>?updateMask=observabilityConfig" \
+            -d '{
+              "observabilityConfig": {
+                "observabilityEnabled": true,
+                "sensitiveLoggingEnabled": false
+              }
+            }'
+    note: 'The app-level toggle covers the Core Assistant only; Workflow Builder and Deep Research agents have their own toggle on each agent''s Configuration tab.'
+  promptLogging:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Gemini Enterprise page and click the name of the app.'
+      - 'Click Configurations, then click the Observability tab.'
+      - 'Leave Enable logging of prompt inputs and response outputs off in normal running.'
+      - 'For an investigation, restrict access to the project''s logs to the investigators first, then turn the setting on.'
+      - 'Turn it off again when the investigation ends.'
+    code:
+      - lang: bash
+        label: Discovery Engine REST, engine observabilityConfig
+        url: https://docs.cloud.google.com/gemini/enterprise/docs/manage-observability-settings
+        text: |
+          curl -X PATCH \
+            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H "Content-Type: application/json" \
+            -H "X-Goog-User-Project: <project-id>" \
+            "https://<endpoint-location>-discoveryengine.googleapis.com/v1alpha/projects/<project-id>/locations/<location>/collections/default_collection/engines/<app-id>?updateMask=observabilityConfig" \
+            -d '{
+              "observabilityConfig": {
+                "observabilityEnabled": true,
+                "sensitiveLoggingEnabled": false
+              }
+            }'
+    note: 'When on, Cloud Logging records the full content of prompts and responses, including personal data.'
+  dataAccessAuditLogs:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Audit Logs page under IAM & Admin and select the Gemini Enterprise project.'
+      - 'In the Data Access audit logs configuration table, select the Discovery Engine API in the Service column.'
+      - 'In the Permission types tab, select Data Read and Data Write, then click Save.'
+      - 'Go to the Log Router page, select Create sink and enter a Sink name.'
+      - 'Under Select sink service, choose the destination your SIEM reads, such as a Pub/Sub topic.'
+      - 'In Build inclusion filter, enter protoPayload.serviceName="discoveryengine.googleapis.com" and select Create sink.'
+      - 'Grant the sink''s service account permission to write to the destination.'
+      - 'Ask a test question in the app and check in Logs Explorer that entries for protoPayload.serviceName="discoveryengine.googleapis.com" appear.'
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/google_project_iam.html.markdown
+        text: |
+          resource "google_project_iam_audit_config" "discoveryengine" {
+            project = var.project_id
+            service = "discoveryengine.googleapis.com"
+            audit_log_config {
+              log_type = "DATA_READ"
+            }
+            audit_log_config {
+              log_type = "DATA_WRITE"
+            }
+          }
+      - lang: cli
+        label: gcloud
+        url: https://docs.cloud.google.com/logging/docs/export/configure_export_v2
+        text: |
+          gcloud logging sinks create gemini-enterprise-audit \
+            "pubsub.googleapis.com/projects/<project-id>/topics/<siem-topic>" \
+            --log-filter='protoPayload.serviceName="discoveryengine.googleapis.com"'

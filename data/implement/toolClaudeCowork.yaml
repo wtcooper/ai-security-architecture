@@ -1,0 +1,444 @@
+product: toolClaudeCowork
+settings:
+  requireSso:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, open claude.ai Organization settings › Organization and access (claude.ai/admin-settings/organization)."
+      - "In the Domains section, click Add or edit domains, add each company domain with the + button and click Save."
+      - "Click Verify next to each domain, enter the domain and click Continue, then add the TXT record value that begins with anthropic-domain-verification- at your DNS provider."
+      - "Click Refresh until each domain shows the green Verified badge."
+      - "In the Authentication section, click Setup SSO and follow the WorkOS setup guide for your identity provider."
+      - "At the end of the guide, run Test Single Sign-on and confirm it reports no errors."
+      - "In your IdP, assign the Anthropic app to every person and group that uses Claude Desktop or Cowork."
+      - "In your IdP, apply a sign-on policy to the Anthropic app that requires MFA."
+      - "Back in the Authentication section, toggle on Require SSO for Claude."
+    note: "Anthropic documents no API for this: the SSO connection is made through the WorkOS flow in the admin console, and MFA is enforced by your IdP, not by Claude."
+  shortenedSessionLength:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Enterprise organization as an Admin or above and open Organization settings › Organization and access."
+      - "Locate the Session security section."
+      - "Click Enable next to Shortened session length."
+      - "Select 7 days from the dropdown."
+      - "Click Enable to confirm."
+    note: "Console setting only, with no documented API; sessions older than seven days expire at once, and a member of several organisations gets the shortest duration among them."
+  userProvisioning:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open Organization settings › Organization and access (claude.ai/admin-settings/organization) and find User provisioning."
+      - "Click Setup SCIM next to SCIM directory sync and follow the WorkOS setup guide, copying its values into your IdP's Anthropic application."
+      - "In your IdP, assign the group that grants Claude to the Anthropic application, with everyone who needs access in it."
+      - "Select SCIM directory sync."
+      - "Click Save changes, review the preview of how many users will be removed, and confirm."
+      - "Turn on Enable group mappings."
+      - "Click Add next to each role and select the IdP group for it, including a group mapped to Owner that contains you."
+      - "Click Save changes."
+    note: "SCIM is configured through the WorkOS flow and your IdP; Anthropic documents no SCIM endpoint or attribute mapping of its own, and the Primary Owner is exempt from SCIM removal."
+  restrictOrgCreation:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open Organization settings › Organization and access."
+      - "In the Domains section, check that each domain shows Verified."
+      - "Under Security, toggle on Restrict organization creation."
+    note: "Console setting only; the toggle appears only once a domain is verified."
+  migrateAccounts:
+    verified: "2026-12-05"
+    steps:
+      - "On Organization settings › Organization and access, check that the domain shows Verified, Restrict organization creation is on, Require SSO for Claude is on and the provisioning mode is JIT or SCIM."
+      - "Scroll down to Security and toggle Migrate accounts using your domain on."
+      - "In the preview of affected accounts, export the list as a CSV."
+      - "Compare the accounts marked as not in your IdP with your IdP and add everyone who needs access there."
+      - "Read the one-way warning and confirm to start the 30-day migration window."
+    note: "Cannot be reversed and has no documented API; anyone not in your IdP by the deadline loses their personal account and its data."
+  forceLoginOrgUUID:
+    verified: "2026-12-05"
+    steps:
+      - "In claude.ai, open Organization settings › Organization and access, scroll to the bottom of the page and copy the Organization ID."
+      - "macOS: add forceLoginOrgUUID as a string holding that ID to a computer-level configuration profile for the com.anthropic.claudefordesktop domain, as in the XML below, and deploy it with your MDM tool (Jamf Pro, Kandji, Intune)."
+      - "Windows: write forceLoginOrgUUID as a string value (REG_SZ) holding that ID under HKLM\\SOFTWARE\\Policies\\Claude with Group Policy, Intune or the PowerShell below."
+      - "Keep every other Claude Desktop key in the same machine-level profile or HKLM key, since Claude Desktop ignores HKCU values while HKLM holds one."
+      - "On a test computer, quit and reopen Claude Desktop, because it reads the key only at launch."
+      - "Go to Help > Troubleshooting > Generate Diagnostic Report to check the value the app read."
+      - "Sign in with an account outside your organisation and check that Claude Desktop shows \"This account is not approved by your enterprise admin\"."
+    code:
+      - lang: xml
+        label: macOS profile, com.anthropic.claudefordesktop domain
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>forceLoginOrgUUID</key>
+            <string>&lt;your-org-uuid&gt;</string>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, HKLM\SOFTWARE\Policies\Claude
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          New-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Claude' -Name forceLoginOrgUUID -PropertyType String -Value '<your-org-uuid>' -Force
+    note: "A value Claude Desktop cannot read as an organisation ID blocks everyone on that computer with \"Sign-in is blocked by this device's configuration\", and Cowork tasks take the check from this Claude Desktop key, not from Claude Code's."
+  tenantRestrictions:
+    verified: "2026-12-05"
+    steps:
+      - "In claude.ai, open Organization settings › Organization and access and scroll to the bottom of the page to copy the Organization ID."
+      - "In your TLS-inspecting proxy, create a rule named Claude Tenant Restriction for claude.ai, api.anthropic.com, claude.com and anthropic.com."
+      - "Set the rule's Action to Inject Header."
+      - "Set Header Name to anthropic-allowed-org-ids and Header Value to your organization UUID (comma-separated, no spaces, for more than one)."
+      - "Set the rule to overwrite the header on every request rather than add it only if absent."
+      - "Turn on TLS inspection for those four hosts."
+      - "Apply the rule to the traffic of managed devices, Claude Desktop included."
+      - "From the corporate network, sign in to Claude Desktop with a personal account and check that Claude returns 403 with error_code tenant_restriction_violation."
+    note: "Anthropic documents the header and its format, not a configuration for any proxy product, so the rule is written in your proxy's own policy (Cato, Cloudflare Gateway, Island, Netskope, Prisma Access, Zscaler and others are listed as supported)."
+  enableCowork:
+    verified: "2026-12-05"
+    steps:
+      - "Log in to your Enterprise organization as an Owner or Primary Owner, navigate to Organization settings › Cowork and check that the Enable for your organization toggle under Cowork is on."
+      - "Navigate to Organization settings › Roles and click \"Add role\"."
+      - "Enter a name for the role and select the groups that Cowork is being rolled out to."
+      - "On the Capabilities tab, toggle Cowork on and click \"Save role\"."
+      - "Click each other custom role, choose Only selected for Capability access if it is set to All capabilities or All generally available, keep its other capabilities on, toggle Cowork off and click \"Save role\"."
+      - "Set the role of the members of those groups, other than Owners and Primary Owners, to \"Custom\" (with SCIM group mappings, map their IdP group to \"Custom\")."
+      - "Allow up to 15 minutes for role changes to take effect, then check a member with View effective role in Organization settings › Members."
+    note: "Custom roles are Enterprise-only and govern only members whose role is Custom, so on Team plans the toggle turns Cowork on or off for everyone; Anthropic documents no API for either."
+  secureVmFeaturesEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Leave secureVmFeaturesEnabled unset (it defaults to true) in the Claude Desktop policy for the computers where staff use Cowork."
+      - "In your MDM tool, create a device group for the computers that must not run Cowork."
+      - "macOS: deploy to that group a configuration profile for the com.anthropic.claudefordesktop domain that sets secureVmFeaturesEnabled to false, as in the XML below."
+      - "Windows: set secureVmFeaturesEnabled to 0 as a DWORD under HKLM\\SOFTWARE\\Policies\\Claude on that group, with Group Policy, Intune or the PowerShell below."
+      - "Keep every other Claude Desktop key you deploy in the same machine-level profile or HKLM key."
+      - "On a test computer in the group, quit and reopen Claude Desktop and go to Help > Troubleshooting > Generate Diagnostic Report to check the value the app read."
+    code:
+      - lang: xml
+        label: macOS profile, computers that must not run Cowork
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>secureVmFeaturesEnabled</key>
+            <false/>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, computers that must not run Cowork
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Claude" -Name "secureVmFeaturesEnabled" -Value 0 -Type DWord
+    note: "The key (Enable Cowork access in desktop) works per computer for every account, while Enable for your organization and custom roles control Cowork per account; setting any Claude Desktop key also hides the Release channel setting."
+  allowedWorkspaceFolders:
+    verified: "2026-12-05"
+    steps:
+      - "macOS: add allowedWorkspaceFolders to a computer-level configuration profile for the com.anthropic.claudefordesktop domain as a string holding a JSON array of the allowed folders, as in the XML below."
+      - "Windows: write allowedWorkspaceFolders as a string value (REG_SZ) holding the same JSON array under HKLM\\SOFTWARE\\Policies\\Claude with Group Policy, Intune or the PowerShell below, doubling each backslash inside the JSON."
+      - "List only the folders staff work in, such as their Documents and Desktop folders, and never a home folder or a whole drive."
+      - "Keep every other Claude Desktop key in the same machine-level profile or HKLM key, since Claude Desktop ignores HKCU values while HKLM holds one."
+      - "On a test computer, quit and reopen Claude Desktop and go to Help > Troubleshooting > Generate Diagnostic Report to check the value the app read."
+      - "Start a Cowork task and check that a folder outside the list cannot be connected."
+      - "Enterprise, for the account rather than the computer: in Organization settings › Capabilities › Allow workspace folders, choose \"Allow only the folders on the list\" with the same folders (Claude Desktop 4.29.0 or later; a device policy that sets the key wins on that computer)."
+    code:
+      - lang: xml
+        label: macOS profile, com.anthropic.claudefordesktop domain
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>allowedWorkspaceFolders</key>
+            <string>["&lt;folder-path-1&gt;","&lt;folder-path-2&gt;"]</string>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, HKLM\SOFTWARE\Policies\Claude
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          New-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Claude' -Name allowedWorkspaceFolders -PropertyType String -Value '["<folder-path-1>","<folder-path-2>"]' -Force
+    note: "Article 12622667 types the key as a JSON string array; the Claude Desktop configuration reference also accepts objects with path and mode, and says a leading ~ expands to the user's home folder."
+  desktopSessionCleanupPeriodDays:
+    verified: "2026-12-05"
+    steps:
+      - "Add \"desktopSessionCleanupPeriodDays\": 30 to Claude Code's managed settings, as in the code below."
+      - "Deploy it with your device-management tooling as managed-settings.json in /Library/Application Support/ClaudeCode/ (macOS), /etc/claude-code/ (Linux) or C:\\Program Files\\ClaudeCode\\ (Windows), or in the com.anthropic.claudecode profile or the HKLM\\SOFTWARE\\Policies\\ClaudeCode Settings value."
+      - "Check that no managed or user settings set cleanupPeriodDays above 30, since a transcript is deleted only once it is older than both values."
+      - "Update Claude Code on managed computers to v2.1.248 or later, which the key needs."
+    code:
+      - lang: json
+        label: managed-settings.json
+        url: https://code.claude.com/docs/en/settings-reference#desktopsessioncleanupperioddays
+        text: |
+          {
+            "desktopSessionCleanupPeriodDays": 30
+          }
+    note: "Without this key Claude Code keeps Claude Desktop and Cowork transcripts at any age, and the cases listed under Cleaned up automatically use cleanupPeriodDays instead and ignore it."
+  inferenceHooks:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Data and privacy and turn on Allow for your organization in the Inference hooks section."
+      - "Open the Inference hooks section to reach the Data and privacy / Inference hooks settings page."
+      - "Click Configure, enter your AI security server's https:// Endpoint URL and click Next."
+      - "Copy the signing secret, which is shown once, into your secrets store and click Next."
+      - "Add the Custom request headers your server authenticates with, click Test connection, then click Save."
+      - "Under Failure handling, set Mode to Shadow mode."
+      - "Under Rollout, set Requests inspected (%) to 100."
+      - "Turn on Enforce verdicts and confirm, leaving Validate tool calls on."
+      - "After the monitor-only period, set Mode to Block the request or Allow the request, either of which enforces deny verdicts."
+    note: "Configured only in the console, with no documented API; Block the request fails closed when your server cannot answer, and Allow the request lets those requests through uninspected."
+  connectorToolPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open Organization settings › Connectors."
+      - "Select a connector and open its Tools tab (connect the service to your own account first if no tools are listed)."
+      - "For the write/delete tools category, or each send, create, update and delete tool, select Needs approval."
+      - "For each tool no one uses, select Blocked."
+      - "Repeat for every connector in the list."
+    note: "Anthropic documents no API for the tool policy; it is the ceiling over every role grant and member choice, and in Cowork write-capable tools still need per-task approval while Allow \"Always allow\" for connector tools is off."
+  allowAlwaysAllowConnectorTools:
+    verified: "2026-12-05"
+    steps:
+      - "Log in to your Team or Enterprise organization as an Owner or Primary Owner and navigate to Organization settings › Cowork."
+      - "Under Permissions, find Allow \"Always allow\" for connector tools."
+      - "Leave the toggle off, or turn it off if it was turned on."
+      - "In a test Cowork task, call a write-capable connector tool and check that \"Allow for all tasks\" is grayed out in the approval dialog."
+    note: "Off by default and no custom role grant can override it, though read-only tools are exempt only when the connector annotates them as read-only; Anthropic documents no API for it."
+  allowAutomaticallyApprove:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Capabilities."
+      - "Find Allow \"Automatically approve\" mode and leave it on, or turn it back on if it was turned off."
+      - "Check that \"Automatically approve\" appears in the mode selector of a test Cowork task."
+    note: "The setting is on by default and only lets members switch to the mode, in which a safety check reviews each action; Anthropic documents no API for it."
+  startInAutomaticallyApprove:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Capabilities."
+      - "Turn off Start new tasks in \"Automatically approve\" mode."
+      - "Start a new task, including one in the Cowork side panel in Chrome, and check that it starts in \"Manually approve\"."
+    note: "The setting is on by default on both plans (on Enterprise it applies so far only in the Cowork side panel in Chrome), members who already picked a mode keep it, and scheduled tasks are not affected."
+  managedAuthorization:
+    verified: "2026-12-05"
+    steps:
+      - "Open Organization settings › Connectors and select a connector that supports auto-connect."
+      - "On the Configuration tab, click Set up next to Auto-connect."
+      - "On the Connect step, choose IdP-managed as the Identity source and confirm your identity provider connection."
+      - "Follow the setup guide to configure the connector in your identity provider and turn on enterprise-managed auth in the connector's own admin settings."
+      - "Click Test connection."
+      - "On the Roles step, select the roles that get the connector."
+      - "On the Scopes step, choose the permissions Claude can request when members connect."
+      - "Click Save & turn on."
+      - "To narrow a role's scopes, open that custom role's Connectors tab in Organization settings › Roles and narrow the connector's permissions to what the role needs."
+      - "Repeat these steps for every other connector in the auto-connect list that your organisation uses."
+    note: "The screen calls this Auto-connect; IdP-managed needs SSO with Okta, WorkOS or Descope, Claude-issued needs no identity provider but checks only organisation membership, and Anthropic documents no API for it."
+  isLocalDevMcpEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "macOS: add isLocalDevMcpEnabled with the value false to the configuration profile for the com.anthropic.claudefordesktop preference domain, as in the XML below."
+      - "Windows: set isLocalDevMcpEnabled to 0 as a DWORD under HKLM\\SOFTWARE\\Policies\\Claude, as in the PowerShell below."
+      - "Deploy the profile or registry value to every managed computer with your MDM tool (Jamf Pro, Kandji, Intune) or Group Policy."
+      - "Enterprise: in claude.ai, also turn off Allow local MCP servers in Organization settings › Plugins › Connectors, which follows the account."
+      - "On a test computer, quit and reopen Claude Desktop."
+      - "Go to Help > Troubleshooting > Generate Diagnostic Report, click Export to file and check that managed-config.txt lists isLocalDevMcpEnabled as false."
+    code:
+      - lang: xml
+        label: macOS profile, com.anthropic.claudefordesktop domain
+        url: https://claude.com/docs/cowork/hipaa-setup#deploy-the-claude-desktop-policy
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>isLocalDevMcpEnabled</key>
+            <string>false</string>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, HKLM\SOFTWARE\Policies\Claude
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Claude" -Name "isLocalDevMcpEnabled" -Value 0 -Type DWord
+    note: "Members can no longer add local MCP servers to chat or Cowork, plugins' local MCP servers stop loading too (your organisation's included), and Claude Desktop skips its setup for Claude in Chrome, so Cowork cannot drive that extension."
+  desktopExtensionAllowlist:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, go to claude.ai Organization settings › Connectors and find Allowed extensions, under Desktop extension allowlist or, on some Enterprise plans, Claude Desktop."
+      - "Select Add desktop extensions, select an approved extension and select Add to your team; repeat for each approved extension."
+      - "For your own extension, select Upload desktop extension (or Add › Custom › Desktop), choose the .mcpb file, then open its three-dot menu › See details and select Add to your team."
+      - "Turn on the Limit the desktop extensions that your team can install on their desktop. toggle and check that Claude shows Allowlist enabled."
+      - "Check that device policy does not set isDesktopExtensionEnabled or isDesktopExtensionDirectoryEnabled to false, so the allowlist can populate."
+      - "Ask members whose extensions show Not allowed in your current organization to install approved ones again from the directory."
+    note: "Console setting only, with no documented API; the allowlist follows the account, not the computer, needs Claude Desktop 0.13.91 or later and does not guard against tampering with an installed extension's files."
+  strictKnownMarketplaces:
+    verified: "2026-12-05"
+    steps:
+      - "In claude.ai, open Organization settings › Claude Code › Managed settings as an Owner or Primary Owner."
+      - "Add strictKnownMarketplaces to the configuration JSON with one source object per approved marketplace, as in the code below, and save it; claude.ai applies this list itself when anyone adds a marketplace from Customize in Cowork."
+      - "Add the same key to each computer's Claude Code policy (the com.anthropic.claudecode profile, the HKLM\\SOFTWARE\\Policies\\ClaudeCode Settings value or managed-settings.json), since Cowork sessions read only the device's policy, never server-managed settings."
+      - "In Cowork, open Customize, try to add a marketplace from an unapproved repository and check that it is refused."
+    code:
+      - lang: json
+        label: Managed settings JSON (console or file)
+        url: https://code.claude.com/docs/en/settings-reference#strictknownmarketplaces
+        text: |
+          {
+            "strictKnownMarketplaces": [
+              { "source": "github", "repo": "<your-org>/<your-marketplace-repo>" }
+            ]
+          }
+    note: "A github entry must match the repo and ref exactly (an entry without ref matches only sources without one), and an empty list blocks every source including the official marketplace."
+  publishingPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open Organization settings › Plugins & skills and select the Policy tab."
+      - "Under Publishing, choose Requires review."
+      - "Review each submission on the Requests tab and click Approve or Request changes."
+    note: "Set it explicitly: Enterprise organisations that never chose a setting now start on Open where scanning is on; Anthropic documents no API for this policy."
+  pluginScanning:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, go to Organization settings › Plugins & skills and select the Policy tab."
+      - "Turn on Skill and plugin security scanning."
+      - "If you use custom roles, turn on the Skill and plugin security scanning capability on each role and click Save role."
+      - "Check scan results on the Inventory and Requests tabs."
+    note: "Scanning is an organisation setting in claude.ai with no documented API to set it (the Plugins API only reports content_scan); skills and plugins already in the organisation before it was turned on are not scanned."
+  browserBlocklist:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to Claude with your Owner or Primary Owner account."
+      - "Navigate to Organization settings › Claude in Chrome."
+      - "Add your banking and payment sites to the Blocklist."
+      - "Add your HR and payroll systems to the Blocklist."
+      - "Add your admin consoles to the Blocklist."
+      - "In a Cowork task, type a blocked URL into the built-in browser and check that the page shows the \"This site is blocked by your organization's policy\" banner."
+    note: "The same list governs Claude in Chrome and Cowork's built-in browser, on top of Anthropic's default blocked categories, and Anthropic documents no API for it."
+  allowNetworkEgress:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open Organization settings › Capabilities."
+      - "Under Code execution and file creation, toggle Allow network egress on."
+      - "Under Domain allowlist, select the package managers option, not All domains."
+      - "Add your package mirror and each host Cowork tasks need under Additional allowed domains, one at a time."
+      - "Start a new Cowork task to check the change, since network settings apply when a session is created."
+    note: "Console setting only, with no documented API; it does not cover web fetch, web search or MCP connections, Claude in Chrome and connector file transfers included."
+  otlpEndpoint:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, go to Organization settings › Data and privacy."
+      - "Under Monitoring, find the Cowork and Cowork in the cloud item."
+      - "In OTLP endpoint, enter your OpenTelemetry collector's URL."
+      - "In OTLP protocol, select http/json or http/protobuf to match your collector."
+      - "In OTLP headers, enter the authentication header your collector requires, such as Authorization=Bearer with a send-only token."
+      - "Save your settings."
+      - "Open the collector to users' devices, since local Cowork runs the exporter on the device and sends events over its network connection."
+      - "Start a new Cowork session and check that its events reach the collector, since running sessions keep the old configuration."
+    note: "Article 14477985 still says Organization settings › Cowork, while the Cowork monitoring reference puts these fields under Data and privacy › Monitoring; headers are encrypted at rest, and Anthropic documents no API for them."
+  otlpContentCapture:
+    verified: "2026-12-05"
+    steps:
+      - "macOS: add otlpContentCapture with the value [] (the two characters) to the configuration profile for the com.anthropic.claudefordesktop domain, as in the XML below."
+      - "Windows: write otlpContentCapture as a string value (REG_SZ) of [] under HKLM\\SOFTWARE\\Policies\\Claude, as in the PowerShell below."
+      - "Deploy the profile or registry value to every managed computer that runs Cowork, alongside your other Claude Desktop keys."
+      - "On a test computer, quit and reopen Claude Desktop, since the key takes effect when Claude Desktop restarts."
+      - "Run a Cowork task and check that the events your collector receives carry no prompt text, model responses or tool inputs."
+    code:
+      - lang: xml
+        label: macOS profile, com.anthropic.claudefordesktop domain
+        url: https://claude.com/docs/cowork/hipaa-setup#deploy-the-claude-desktop-policy
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>otlpContentCapture</key>
+            <string>[]</string>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, HKLM\SOFTWARE\Policies\Claude
+        url: https://claude.com/docs/cowork/hipaa-setup#deploy-the-claude-desktop-policy
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          New-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Claude' -Name otlpContentCapture -PropertyType String -Value '[]' -Force
+    note: "An empty string is read as unset, and user email addresses, API error messages and workspace.host_paths (connected folder paths) are sent whatever the key says, so redact them at the collector where they are sensitive."
+  complianceApi:
+    verified: "2026-12-05"
+    steps:
+      - "As the Primary Owner, go to claude.ai › Organization settings › API and enable the Compliance API; accepting the EFS and Enterprise Data Controls terms turns it on."
+      - "In the Keys section of the same page, click Create key and name it."
+      - "Select the read:compliance_user_data scope only and click Create."
+      - "Copy the secret, shown once, into your secrets manager."
+      - "Have your eDiscovery or SIEM job call the local session endpoints with the key in ANTHROPIC_COMPLIANCE_ACCESS_KEY, as in the code below, keeping sessions whose product_surface is cowork."
+    code:
+      - lang: bash
+        label: "Compliance API: list and read local sessions"
+        url: https://platform.claude.com/docs/en/manage-claude/compliance-sessions
+        text: |
+          # List local sessions created since a date
+          curl --fail-with-body -sS -G \
+            "https://api.anthropic.com/v1/compliance/apps/sessions/local" \
+            -H "x-api-key: $ANTHROPIC_COMPLIANCE_ACCESS_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            --data-urlencode "created_at.gte=<rfc3339-timestamp>" \
+            --data-urlencode "limit=100"
+
+          # Read one session's transcript
+          curl --fail-with-body -sS \
+            "https://api.anthropic.com/v1/compliance/apps/sessions/local/<session-id>/messages" \
+            -H "x-api-key: $ANTHROPIC_COMPLIANCE_ACCESS_KEY" \
+            -H "anthropic-version: 2026-10-21"
+    note: "Local Cowork history also stays on users' computers outside Anthropic's retention policies, and deletion endpoints for local sessions are not available yet."
+  disableAutoUpdates:
+    verified: "2026-12-05"
+    steps:
+      - "macOS: add disableAutoUpdates set to false and autoUpdaterEnforcementHours set to 72 to the configuration profile for the com.anthropic.claudefordesktop domain, as in the XML below."
+      - "Windows: set disableAutoUpdates to 0 and autoUpdaterEnforcementHours to 72 as DWORD values under HKLM\\SOFTWARE\\Policies\\Claude, as in the PowerShell below."
+      - "Only where your MDM pins and ships Claude Desktop versions itself, set disableAutoUpdates to true instead and push each new version."
+      - "Deploy the profile or registry values to every managed computer, alongside your other Claude Desktop keys."
+      - "Enterprise: leave Auto-updates on in Organization settings › Capabilities for computers without a device policy."
+      - "On a test computer, quit and reopen Claude Desktop and go to Help > Troubleshooting > Generate Diagnostic Report to check the values the app read."
+    code:
+      - lang: xml
+        label: macOS profile, com.anthropic.claudefordesktop domain
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>disableAutoUpdates</key>
+            <false/>
+            <key>autoUpdaterEnforcementHours</key>
+            <integer>72</integer>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, HKLM\SOFTWARE\Policies\Claude
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Claude" -Name "disableAutoUpdates" -Value 0 -Type DWord
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Claude" -Name "autoUpdaterEnforcementHours" -Value 72 -Type DWord
+    note: "autoUpdaterEnforcementHours applies only while auto-updates are on, and setting any Claude Desktop policy key hides the Release channel setting so the computer follows Stable."
+  memberSpendLimit:
+    verified: "2026-12-05"
+    steps:
+      - "In claude.ai, go to Organization settings › Groups and click \"Add group\" (or \"SCIM Sync\" for IdP groups) to set up a group for the members who use Cowork."
+      - "Go to Organization settings › Usage and select the \"By group/tier\" tab."
+      - "Find the group, click the menu button to its right, then \"Edit limit\"."
+      - "Select \"Member limit\" and enter the monthly amount per member."
+      - "Click \"Save\"."
+      - "Repeat for every group whose members use the agent."
+    note: "An individual spend limit takes precedence over a group limit, groups and group limits are on Enterprise plans, and the Spend Limits API only reads group limits and sets per-user overrides."

@@ -1,0 +1,631 @@
+product: toolGeminiCli
+settings:
+  twoStepVerification:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Admin console, go to Menu › Reporting › User Reports › Security and check that the users who hold Gemini Code Assist licences are enrolled in 2-Step Verification.'
+      - 'Go to Menu › Security › Authentication › 2-step verification, signed in as a super administrator.'
+      - 'At the side, select the organizational unit or configuration group that holds the Code Assist licences.'
+      - 'Check the Allow users to turn on 2-Step Verification box.'
+      - 'For Enforcement, select On.'
+      - 'Click Save, or Override for an organizational unit.'
+      - 'Where those users sign in through a federated identity provider instead, require MFA in the sign-on policy of the IdP application that signs them in to Google.'
+    note: 'The Admin console is the only route Google''s 2-Step Verification page documents for Enforcement; it names no API or command-line equivalent.'
+  authEnforcedType:
+    verified: "2026-12-05"
+    steps:
+      - 'Add security.auth.enforcedType with the value oauth-personal to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine where an API key was the chosen method and check that it prompts to switch to Sign in with Google.'
+      - 'Run gemini -p with a test prompt on that machine before re-authenticating and check that it exits with an error.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/cli/enterprise/
+        text: |
+          {
+            "security": {
+              "auth": {
+                "enforcedType": "oauth-personal"
+              }
+            }
+          }
+    note: 'Google''s enterprise page warns that system settings prevent accidental misuse and are not a boundary against a user with local administrator rights.'
+  codeAssistAllowedDomains:
+    verified: "2026-12-05"
+    steps:
+      - 'Route traffic from managed devices through a person-in-the-middle (PITM) proxy that can intercept and modify HTTPS traffic.'
+      - 'Configure the proxy to intercept all outgoing requests to https://cloudcode-pa.googleapis.com, naming the endpoint without wildcards.'
+      - 'Configure the proxy to inject the X-GeminiCodeAssist-Allowed-Domains header into each of those requests, with your domains comma-separated and without the @ symbol.'
+      - 'Generate a certificate for the proxy''s SSL/TLS interception and install it on user devices as trusted.'
+      - 'Sign in to Gemini CLI on a test device with a Google account outside the list and check that the request is rejected with a message that the administrator restricts Gemini Code Assist on that domain.'
+    note: 'Google documents only this proxy method, with no API, and a header that resolves to no valid domain applies no restriction.'
+  googAppsAllowedDomains:
+    verified: "2026-12-05"
+    steps:
+      - 'Route all traffic outbound to *.google.com through your web proxy servers.'
+      - 'Enable SSL interception on the proxy server.'
+      - 'Deploy the internal root certificate authority the proxy uses to every client device and mark it as trusted.'
+      - 'For each *.google.com request, add the HTTP header X-GoogApps-Allowed-Domains with a comma-separated list of your primary and secondary Workspace domains.'
+      - 'Add gserviceaccounts.com to the list where authenticated service accounts sign in through the proxy.'
+      - 'Create a proxy policy that stops users inserting their own X-GoogApps-Allowed-Domains header.'
+      - 'From a test device on the network, sign in to Google with a personal account and check for the error This account is not allowed to sign in within this network.'
+    note: 'Google documents no API for this header, which your proxy adds; Google Cloud services honour it, so it also restricts sign-in to the Google Cloud console and the gcloud CLI.'
+  automaticLicenseAssignment:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Admin for Gemini page.'
+      - 'Select Manage Gemini Code Assist, and then select Manage Subscription.'
+      - 'Select License Management, and then select Manage Automatic License Assignment.'
+      - 'In the Manage automatic license assignment dialog, select Disable automatic license management, then select Confirm change.'
+      - 'Back on Admin for Gemini, select Manage Gemini Code Assist › Modify Subscription and check that License Assignment shows Manually Assign Licenses.'
+      - 'Select Add licensed user and add the account of each member of the group that grants Code Assist, or call the assign method below.'
+      - 'Grant the licensed users the Gemini for Google Cloud User and Service Usage Consumer IAM roles.'
+    code:
+      - lang: bash
+        label: licensePool.assign API (curl)
+        url: https://docs.cloud.google.com/gemini/docs/codeassist/manage-licenses
+        text: |
+          cat > users.json <<'EOF'
+          {
+            "usernames": ["<user-email>", "<another-user-email>"]
+          }
+          EOF
+
+          curl -X POST --data-binary @users.json \
+            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H "X-Goog-User-Project: <project-id>" \
+            -H "Content-Type: application/json" \
+            "https://cloudcommerceconsumerprocurement.googleapis.com/v1/billingAccounts/<billing-account-id>/orders/<order-id>/licensePool:assign/"
+    note: 'Turning automatic assignment off is documented in the console only, and manual assignment takes individual Google Account addresses, not a group; Workforce Identity Federation users are not supported.'
+  systemSettingsPath:
+    verified: "2026-12-05"
+    steps:
+      - 'Install the wrapper script below as gemini in a directory that comes earlier on users'' PATH than the real Gemini CLI binary, for example /usr/local/bin/gemini.'
+      - 'Make the wrapper owned by root, executable and not writable by users.'
+      - 'Deploy your managed system settings.json to the path the wrapper exports.'
+      - 'On Windows, add the PowerShell line below to the system-wide PowerShell profile.'
+      - 'On a test machine, export GEMINI_CLI_SYSTEM_SETTINGS_PATH pointing at another file, run gemini and check that a key from the managed file still applies.'
+    code:
+      - lang: bash
+        label: Wrapper script, /usr/local/bin/gemini
+        url: https://geminicli.com/docs/cli/enterprise/
+        text: |
+          #!/bin/bash
+          # Enforce the path to the corporate system settings file.
+          export GEMINI_CLI_SYSTEM_SETTINGS_PATH="/etc/gemini-cli/settings.json"
+
+          # Find the original gemini executable.
+          REAL_GEMINI_PATH=$(type -aP gemini | grep -v "^$(type -P gemini)$" | head -n 1)
+
+          if [ -z "$REAL_GEMINI_PATH" ]; then
+            echo "Error: The original 'gemini' executable was not found." >&2
+            exit 1
+          fi
+
+          exec "$REAL_GEMINI_PATH" "$@"
+      - lang: powershell
+        label: System-wide PowerShell profile line
+        url: https://geminicli.com/docs/cli/enterprise/
+        text: |
+          $env:GEMINI_CLI_SYSTEM_SETTINGS_PATH="C:\ProgramData\gemini-cli\settings.json"
+    note: 'Google''s enterprise page says the wrapper makes bypassing the managed settings significantly more difficult, not impossible, and that its patterns are no boundary against a user with local administrator rights.'
+  usageStatistics:
+    verified: "2026-12-05"
+    steps:
+      - 'Add privacy.usageStatisticsEnabled set to false to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on each device, since the setting is read only at startup.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/reference/configuration/
+        text: |
+          {
+            "privacy": {
+              "usageStatisticsEnabled": false
+            }
+          }
+  sessionRetention:
+    verified: "2026-12-05"
+    steps:
+      - 'Add general.sessionRetention with enabled true and maxAge "30d" to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Leave general.sessionRetention.maxCount unset, so the age limit is the one that applies.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/reference/configuration/
+        text: |
+          {
+            "general": {
+              "sessionRetention": {
+                "enabled": true,
+                "maxAge": "30d"
+              }
+            }
+          }
+    note: 'These are the defaults; setting them in the system file stops a user or project settings file raising the period, because the system file takes precedence over both.'
+  envVarRedaction:
+    verified: "2026-12-05"
+    steps:
+      - 'List the names of your vault and cloud token environment variables that developers'' shells hold.'
+      - 'Add security.environmentVariableRedaction with enabled true and those names in blocked to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine, ask it to run env in the shell and check that the blocked variables are redacted.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/reference/configuration/
+        text: |
+          {
+            "security": {
+              "environmentVariableRedaction": {
+                "enabled": true,
+                "blocked": ["<VAULT_TOKEN_VARIABLE>", "<CLOUD_TOKEN_VARIABLE>"]
+              }
+            }
+          }
+    note: 'Google calls the redaction best effort: besides the blocked list it catches names containing TOKEN, SECRET, PASSWORD, KEY, AUTH, CREDENTIAL, PRIVATE or CERT and values that match known secret formats.'
+  beforeModelHook:
+    verified: "2026-12-05"
+    steps:
+      - 'Install your DLP or AI-security inspector as a command at a root-owned path on every device; it reads the request JSON on stdin and prints {"decision": "deny", "reason": "..."} on a match, or exits with code 2.'
+      - 'Add the command under hooks.BeforeModel in the system settings.json, as in the code below.'
+      - 'In the same file, set hooksConfig.enabled to true, so a user or project settings file cannot switch the hooks system off.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine and run /hooks panel to check the hook is listed.'
+      - 'Send a prompt holding a string your inspector detects and check that the turn is aborted before the request leaves.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/hooks/reference/
+        text: |
+          {
+            "hooks": {
+              "BeforeModel": [
+                {
+                  "hooks": [
+                    {
+                      "name": "dlp-inspector",
+                      "type": "command",
+                      "command": "<path-to-your-inspector>",
+                      "timeout": 5000
+                    }
+                  ]
+                }
+              ]
+            },
+            "hooksConfig": {
+              "enabled": true
+            }
+          }
+    note: 'Hooks run with the user''s privileges, project and user hooks rank above system hooks, and /hooks disable turns one off, so treat the hook as a guard rail beside a network-side control.'
+  afterToolHook:
+    verified: "2026-12-05"
+    steps:
+      - 'Install your injection classifier as a command at a root-owned path on every device; it reads tool_response on stdin and prints {"decision": "deny", "reason": "..."} when it finds injected instructions.'
+      - 'Add the command under hooks.AfterTool in the system settings.json, matching web_fetch, google_web_search and MCP tools, as in the code below.'
+      - 'In the same file, set hooksConfig.enabled to true, so a user or project settings file cannot switch the hooks system off.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine and run /hooks panel to check the hook is listed.'
+      - 'Ask it to fetch a test page holding a planted instruction and check that the model receives your reason text instead of the page.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/hooks/reference/
+        text: |
+          {
+            "hooks": {
+              "AfterTool": [
+                {
+                  "matcher": "web_fetch|google_web_search|mcp_.*",
+                  "hooks": [
+                    {
+                      "name": "injection-classifier",
+                      "type": "command",
+                      "command": "<path-to-your-classifier>",
+                      "timeout": 5000
+                    }
+                  ]
+                }
+              ]
+            },
+            "hooksConfig": {
+              "enabled": true
+            }
+          }
+    note: 'A deny or exit code 2 replaces the tool result the model sees and the turn continues; users can still turn the hook off with /hooks disable, so record its decisions centrally.'
+  autoMemory:
+    verified: "2026-12-05"
+    steps:
+      - 'Add experimental.autoMemory set to false to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on each device, since the setting is read only at startup.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/reference/configuration/
+        text: |
+          {
+            "experimental": {
+              "autoMemory": false
+            }
+          }
+    note: 'False is the default; the system file stops a user or project settings file turning Auto Memory on.'
+  folderTrust:
+    verified: "2026-12-05"
+    steps:
+      - 'Add security.folderTrust.enabled set to true to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine in a folder it has not seen and check that the trust dialog offers Trust folder, Trust parent folder and Don''t trust.'
+      - 'Choose Don''t trust in a test repository that has a .gemini/settings.json and check that its MCP servers do not connect.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/cli/trusted-folders/
+        text: |
+          {
+            "security": {
+              "folderTrust": {
+                "enabled": true
+              }
+            }
+          }
+    note: 'The settings reference gives true as the default while the Trusted folders page says the feature is disabled by default, so set it in the system file; choices are saved in ~/.gemini/trustedFolders.json.'
+  adminPolicies:
+    verified: "2026-12-05"
+    steps:
+      - 'Create the admin policy directory: /etc/gemini-cli/policies (Linux), /Library/Application Support/GeminiCli/policies (macOS) or C:\ProgramData\gemini-cli\policies (Windows).'
+      - 'On Linux and macOS, make the directory owned by root and not writable by group or others (for example chmod 755).'
+      - 'On Windows, remove Write, Modify and Full Control for Users and Everyone on the folder, disabling inheritance in Advanced Security Settings where it is inherited.'
+      - 'Write the rules below, with your own secret paths and deploy command, to a .toml file in that directory and deploy it with your device-management tooling.'
+      - 'Restart Gemini CLI on a test machine and check that it shows no security warning about the policy directory.'
+      - 'Ask it to read ~/.ssh/config and check that the call is denied.'
+      - 'Ask it to run git push and check that it asks for confirmation.'
+    code:
+      - lang: toml
+        label: Admin policy file, policies/org.toml
+        url: https://geminicli.com/docs/reference/policy-engine/
+        text: |
+          # Admin tier: outranks user, extension and default rules.
+          [[rule]]
+          toolName = ["read_file", "read_many_files", "grep_search"]
+          argsPattern = '(\.env|\.ssh/|\.aws/|\.config/gcloud/)'
+          decision = "deny"
+          priority = 900
+          denyMessage = "Reading secret files is blocked by your administrator."
+
+          [[rule]]
+          toolName = "run_shell_command"
+          commandPrefix = ["rm -rf", "git push --force", "git reset --hard"]
+          decision = "deny"
+          priority = 900
+
+          [[rule]]
+          toolName = "run_shell_command"
+          commandPrefix = ["git push", "<your-deploy-command>"]
+          decision = "ask_user"
+          priority = 800
+    note: 'Policies in the standard directory are ignored if it fails the ownership check, and once .toml files are found there the CLI ignores --admin-policy and adminPolicyPaths; ask_user counts as deny in non-interactive runs.'
+  disableYoloMode:
+    verified: "2026-12-05"
+    steps:
+      - 'Add security.disableYoloMode set to true to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine with gemini --yolo and check that a file write still asks for confirmation.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/cli/enterprise/
+        text: |
+          {
+            "security": {
+              "disableYoloMode": true
+            }
+          }
+    note: 'The setting disables YOLO mode even when --yolo or --approval-mode=yolo is passed, and needs a restart to take effect.'
+  disableAlwaysAllow:
+    verified: "2026-12-05"
+    steps:
+      - 'Open the system settings.json your device-management tooling deploys to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Leave security.disableAlwaysAllow out of the file, and delete it if it is there.'
+      - 'Redeploy the file and restart Gemini CLI on a test machine.'
+      - 'Trigger a shell command and check which options the tool confirmation dialog offers.'
+    note: 'No code block: false is the default, and with Code Assist sign-in the Management Console''s Strict Mode, on by default, sets admin.secureModeEnabled, which the settings reference says removes the Always allow options.'
+  enablePermanentToolApproval:
+    verified: "2026-12-05"
+    steps:
+      - 'Add security.enablePermanentToolApproval set to false to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine, trigger a file write and check that the confirmation dialog does not offer Allow for all future sessions.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/reference/configuration/
+        text: |
+          {
+            "security": {
+              "enablePermanentToolApproval": false
+            }
+          }
+    note: 'False is the default; the system file stops a user or project settings file turning on the Allow for all future sessions option.'
+  sandbox:
+    verified: "2026-12-05"
+    steps:
+      - 'Pick the device groups that cannot use security.toolSandboxing; deploy this setting to those groups only.'
+      - 'Install Docker or Podman on those Linux and Windows devices; macOS uses the built-in Seatbelt sandbox.'
+      - 'Add tools.sandbox set to true to the system settings.json for those groups, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Remove GEMINI_SANDBOX from the shell profiles and launchers your tooling manages, because the -s flag and GEMINI_SANDBOX take precedence over the settings file.'
+      - 'Restart Gemini CLI on a test machine, ask it to write a file outside the project directory and check that the write fails.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/cli/sandbox/
+        text: |
+          {
+            "tools": {
+              "sandbox": true
+            }
+          }
+    note: 'The settings reference calls tools.sandbox the legacy full-process sandbox; on macOS the default Seatbelt profile, permissive-open, still allows network access.'
+  toolSandboxing:
+    verified: "2026-12-05"
+    steps:
+      - 'Add security.toolSandboxing set to true to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on each device, since the change takes effect only after a restart.'
+      - 'On a test machine, ask it to write outside the project directory and check that a Sandbox Expansion Request dialog appears instead of the write going through.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/reference/configuration/
+        text: |
+          {
+            "security": {
+              "toolSandboxing": true
+            }
+          }
+    note: 'The settings reference gives false as the default while the sandbox page describes turning it off, so set it explicitly; a user can still approve a Sandbox Expansion Request for a single command.'
+  sandboxNetworkAccess:
+    verified: "2026-12-05"
+    steps:
+      - 'Add tools.sandboxNetworkAccess set to false to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine and ask it to run curl against a public host; check that the command fails or raises a Sandbox Expansion Request.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/reference/configuration/
+        text: |
+          {
+            "tools": {
+              "sandboxNetworkAccess": false
+            }
+          }
+    note: 'False is the default; the system file stops a user or project settings file giving the sandbox network access, and the setting needs a restart.'
+  sandboxProxyCommand:
+    verified: "2026-12-05"
+    steps:
+      - 'Write a proxy script from Google''s example proxy script that allows HTTPS CONNECT on port 443 only to googleapis.com, which the sandboxed CLI itself calls, and your package mirror and source hosts, and answers 403 Forbidden to everything else.'
+      - 'On macOS, install the script at a root-owned path; for Docker or Podman, build it into a custom sandbox image and set GEMINI_SANDBOX_IMAGE to that image, since the proxy command runs in a container from the sandbox image.'
+      - 'Set GEMINI_SANDBOX_PROXY_COMMAND to the script''s path in the environment your device-management tooling sets for users, as in the first block below.'
+      - 'On macOS, also set SEATBELT_PROFILE to permissive-proxied, the profile that keeps write restrictions and sends network through the proxy, as in the second block.'
+      - 'In a sandboxed session on a test machine, run curl against a host that is not on the list and check that the connection is refused.'
+    code:
+      - lang: bash
+        label: Environment set by device management
+        url: https://geminicli.com/docs/examples/proxy-script/
+        text: |
+          export GEMINI_SANDBOX_PROXY_COMMAND="<path-to-your-proxy-script>"
+          # Docker or Podman only: the custom sandbox image that holds the script
+          export GEMINI_SANDBOX_IMAGE="<your-sandbox-image>"
+      - lang: bash
+        label: Environment set by device management, macOS
+        url: https://geminicli.com/docs/cli/sandbox/
+        text: |
+          export SEATBELT_PROFILE=permissive-proxied
+    note: 'Google documents GEMINI_SANDBOX_PROXY_COMMAND only on its example proxy script page, whose sample listens on port 8877 and allows HTTPS to listed domains only.'
+  browserAllowedDomains:
+    verified: "2026-12-05"
+    steps:
+      - 'Add agents.browser.allowedDomains to the system settings.json with the three default entries plus your own source and documentation hosts, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on each device, since the setting is read only at startup.'
+      - 'On a test machine, ask the browser agent to open a site not on the list and check that it refuses to navigate.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/reference/configuration/
+        text: |
+          {
+            "agents": {
+              "browser": {
+                "allowedDomains": [
+                  "github.com",
+                  "*.google.com",
+                  "localhost",
+                  "<your-source-host>",
+                  "<your-docs-host>"
+                ]
+              }
+            }
+          }
+  browserConfirmSensitiveActions:
+    verified: "2026-12-05"
+    steps:
+      - 'Add agents.browser.confirmSensitiveActions set to true to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine, ask the browser agent to fill a form on an allowed test page and check that it asks for confirmation first.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/reference/configuration/
+        text: |
+          {
+            "agents": {
+              "browser": {
+                "confirmSensitiveActions": true
+              }
+            }
+          }
+    note: 'The settings reference names fill_form and evaluate_script as the sensitive actions, and the setting needs a restart.'
+  browserBlockFileUploads:
+    verified: "2026-12-05"
+    steps:
+      - 'Add agents.browser.blockFileUploads set to true to the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine, ask the browser agent to upload a local file on an allowed test page and check that the upload is blocked.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/reference/configuration/
+        text: |
+          {
+            "agents": {
+              "browser": {
+                "blockFileUploads": true
+              }
+            }
+          }
+  mcpAllowed:
+    verified: "2026-12-05"
+    steps:
+      - 'Define every approved server in mcpServers in the system settings.json, with includeTools listing only the tools you approve.'
+      - 'Add the names of those servers to mcp.allowed in the same file, as in the code below.'
+      - 'Make each local command those servers run, its parent directories and the scripts it calls owned by root (or SYSTEM or Administrators on Windows) and not writable by other users.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine and check that a server defined only in the user''s ~/.gemini/settings.json does not start.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/cli/enterprise/
+        text: |
+          {
+            "mcp": {
+              "allowed": ["<approved-server>"]
+            },
+            "mcpServers": {
+              "<approved-server>": {
+                "command": "<root-owned-path-to-server-start-script>",
+                "includeTools": ["<approved-tool>", "<another-approved-tool>"]
+              }
+            }
+          }
+    note: 'The CLI skips a system-defined server whose command fails the ownership check, and mcp.allowed auto-approves tool calls from listed servers, so keep includeTools tight; avoid underscores in server names.'
+  allowedExtensions:
+    verified: "2026-12-05"
+    steps:
+      - 'Write a regex for each approved extension source, such as your organisation''s repository URL prefix.'
+      - 'Add the patterns to security.allowedExtensions in the system settings.json, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Restart Gemini CLI on a test machine and run gemini extensions install with a repository outside the list; check that it is refused as not allowed by the allowedExtensions security setting.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/reference/configuration/
+        text: |
+          {
+            "security": {
+              "allowedExtensions": [
+                "^https://github\\.com/<your-org>/"
+              ]
+            }
+          }
+    note: 'A non-empty list allows only extensions whose source matches one of its patterns and overrides the blockGitExtensions setting; the setting needs a restart.'
+  telemetry:
+    verified: "2026-12-05"
+    steps:
+      - 'In your telemetry project, enable the Cloud Trace, Cloud Monitoring and Cloud Logging APIs.'
+      - 'Grant the developers'' accounts Cloud Trace Agent, Monitoring Metric Writer and Logs Writer in that project.'
+      - 'Set OTLP_GOOGLE_CLOUD_PROJECT to the telemetry project''s ID in the environment your device-management tooling sets.'
+      - 'Add telemetry with enabled true, target gcp and useCliAuth true to the system settings.json, as in the code below, so the CLI exports with the credentials each developer signed in with.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Run Gemini CLI on a test machine and check in Logs Explorer that gemini_cli.tool_call entries arrive with their decision attribute.'
+      - 'Route those logs to your SIEM with a Log Router sink.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/cli/telemetry/
+        text: |
+          {
+            "telemetry": {
+              "enabled": true,
+              "target": "gcp",
+              "useCliAuth": true
+            }
+          }
+    note: 'Environment variables such as GEMINI_TELEMETRY_ENABLED override the settings file, so a developer can still switch telemetry off in their own shell.'
+  logPrompts:
+    verified: "2026-12-05"
+    steps:
+      - 'Add telemetry.logPrompts set to false to the system settings.json, beside the telemetry block, as in the code below.'
+      - 'Deploy the file with your device-management tooling to /etc/gemini-cli/settings.json (Linux), C:\ProgramData\gemini-cli\settings.json (Windows) or /Library/Application Support/GeminiCli/settings.json (macOS).'
+      - 'Make the file writable only by root on Linux and macOS, or by Administrators on Windows, so users cannot edit it.'
+      - 'Run Gemini CLI on a test machine and check that gemini_cli.user_prompt entries carry no prompt attribute and gemini_cli.config shows log_user_prompts_enabled false.'
+    code:
+      - lang: json
+        label: Gemini CLI system settings.json
+        url: https://geminicli.com/docs/cli/enterprise/
+        text: |
+          {
+            "telemetry": {
+              "enabled": true,
+              "logPrompts": false
+            }
+          }
+    note: 'The telemetry page gives true as the default, and GEMINI_TELEMETRY_LOG_PROMPTS in a user''s environment overrides the file.'
+  dataAccessAuditLogs:
+    verified: "2026-12-05"
+    steps:
+      - 'In the Google Cloud console, go to the Audit Logs page under IAM & Admin and select the project that holds the Code Assist subscription.'
+      - 'In the Data Access audit logs configuration table, select the cloudaicompanion API (Gemini for Google Cloud API) in the Service column.'
+      - 'In the Permission types tab, select Data Read and Data Write, then click Save.'
+      - 'Go to the Log Router page, select Create sink and enter a Sink name.'
+      - 'Under Select sink service, choose the destination your SIEM reads, such as a Pub/Sub topic.'
+      - 'In Build inclusion filter, enter protoPayload.serviceName="cloudaicompanion.googleapis.com" and select Create sink.'
+      - 'Grant the sink''s service account permission to write to the destination.'
+      - 'Run Gemini CLI on a licensed account and check in Logs Explorer that entries for protoPayload.serviceName="cloudaicompanion.googleapis.com" appear for it.'
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/google
+        url: https://github.com/hashicorp/terraform-provider-google/blob/main/website/docs/r/google_project_iam.html.markdown
+        text: |
+          resource "google_project_iam_audit_config" "cloudaicompanion" {
+            project = var.project_id
+            service = "cloudaicompanion.googleapis.com"
+            audit_log_config {
+              log_type = "DATA_READ"
+            }
+            audit_log_config {
+              log_type = "DATA_WRITE"
+            }
+          }
+      - lang: cli
+        label: gcloud
+        url: https://docs.cloud.google.com/logging/docs/export/configure_export_v2
+        text: |
+          gcloud logging sinks create gemini-code-assist-audit \
+            "pubsub.googleapis.com/projects/<project-id>/topics/<siem-topic>" \
+            --log-filter='protoPayload.serviceName="cloudaicompanion.googleapis.com"'
+    note: 'The cloudaicompanion audit page lists Code Assist methods such as GenerateCode but does not name Gemini CLI requests, so confirm they appear before relying on it.'

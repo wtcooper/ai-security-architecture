@@ -1,0 +1,617 @@
+product: toolCopilotStudio
+settings:
+  copilotStudioAuthors:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, go to Teams & groups › Active teams & groups, select + Add a group, choose Security group and add the makers who have taken the agent-building training."
+      - "Sign in to the Power Platform admin center and select Manage in the navigation pane."
+      - "In the Manage pane, select Tenant settings."
+      - "Select Copilot Studio authors."
+      - "Select the security group of trained makers."
+      - "Select Save."
+    note: "Console setting only, with no documented API; it governs pay-as-you-go author access and does not remove access from per-user, trial or Microsoft 365 Copilot licences, so environment security groups and Dataverse security roles carry the restriction."
+  environmentSecurityGroup:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Environments."
+      - "Select the production or sandbox environment."
+      - "Select Edit in the command bar."
+      - "In the Edit details pane, select the Edit icon under Security group."
+      - "Select the owning team's Entra security group, then select Done."
+      - "Select Save."
+      - "Repeat for every production and sandbox environment."
+    code:
+      - lang: terraform
+        label: "Terraform, microsoft/power-platform environment"
+        url: https://github.com/microsoft/terraform-provider-power-platform/blob/main/docs/resources/environment.md
+        text: |
+          resource "powerplatform_environment" "team" {
+            display_name     = "<environment-name>"
+            location         = "<location>"
+            environment_type = "Production"
+            dataverse = {
+              language_code     = "1033"
+              currency_code     = "<currency-code>"
+              security_group_id = "<owning-team-group-object-id>"
+            }
+          }
+    note: "The default and developer environments cannot take a group, Power Platform admins outside the group can still sign in, and the Terraform resource does not support service principal authentication."
+  requireAuthentication:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Security, then Data and privacy."
+      - "Select Data policy, select New Policy and enter a name, then select Next."
+      - "On the Assign connectors page, search for Chat without Microsoft Entra ID authentication in Copilot Studio."
+      - "Select the three dots (⋮) next to the connector and select Block."
+      - "Select Next."
+      - "On the Define scope page, select Add all environments, then select Next."
+      - "Review the policy and select Create policy."
+    note: "Console only, as Microsoft documents no connector id for this virtual connector; the Authentication for agents setting (preview) replaces it for new configurations, and advanced connector policies do not govern virtual connectors."
+  makerCredentials:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Environment groups."
+      - "Select the environment group, then select Settings on the top menu bar."
+      - "Expand Product and select Features."
+      - "Scroll to the Copilot Studio agents section."
+      - "Under Control maker credential options, select End-user credentials and clear Maker-provided credentials."
+      - "Select Save."
+      - "Repeat for every environment group except the one set aside for reviewed autonomous agents."
+    note: "Console setting only, with no documented API; autonomous and scheduled agents that rely on maker credentials stop working, and a setting on an environment group overrides the one on its environments."
+  agentSharingLimits:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Environment groups."
+      - "Select the personal-developer environment group."
+      - "Select the Rules tab."
+      - "Select Sharing agents with Viewer permissions."
+      - "Select Only share with individuals (no security groups)."
+      - "Select Limit number of viewers who can access each agent and enter 20."
+      - "Select Save."
+      - "Select Publish rules in the command bar."
+    note: "A published environment group rule overrides and locks each environment's sharing setting, so the group rule carries the limit and the cited single-environment PowerShell is left out; the limit applies to new shares, not existing ones."
+  externalChannels:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Security, then Data and privacy."
+      - "Select Data policy, select New Policy and enter a name, then select Next."
+      - "On the Assign connectors page, search for Direct Line channels in Copilot Studio, select the three dots (⋮) and select Block."
+      - "Search for Facebook channel in Copilot Studio, select the three dots (⋮) and select Block."
+      - "Search for WhatsApp channel in Copilot Studio, select the three dots (⋮) and select Block."
+      - "Select Next."
+      - "On the Define scope page, select Exclude certain environments, then select Next."
+      - "Select the environment for approved public-facing agents and select Exclude from policy, then select Next."
+      - "Review the policy and select Create policy."
+    note: "Console only, as Microsoft documents no connector ids for these virtual connectors; Agent access channels (preview) replaces them for new configurations, and an agent cannot be published unless at least one allowed channel is configured."
+  agentAccessChannels:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center and select Security in the navigation bar."
+      - "In the Security pane, select Identity and access."
+      - "Select Agent access channels."
+      - "Select the environment group, then select Set up at the bottom of the pane."
+      - "Select the Microsoft Teams and SharePoint channel checkboxes."
+      - "Clear the Direct Line, Facebook, Dynamics 365 for Customer Service and WhatsApp channel checkboxes."
+      - "Select Save."
+      - "Repeat for every environment group except the public-agent one."
+    note: "Preview, console only, with no documented API; a channel must be allowed by both this setting and every applicable data policy, so a block in either one prevents publishing."
+  connectorClassification:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Security, then Data and privacy."
+      - "Select Data policy, then + New Policy."
+      - "Enter a policy name and select Next."
+      - "On the Prebuilt connectors page, select the firm's system connectors and select Move to Business."
+      - "Select the three dots (⋮) next to each consumer storage and social connector and select Block."
+      - "Select Set default group, choose Blocked and select Apply, then select Next."
+      - "On the Custom connectors page, select Next."
+      - "On the Scope page, select Add all environments and select Next."
+      - "On the Review page, select Create policy."
+    code:
+      - lang: terraform
+        label: "Terraform, microsoft/power-platform data policy"
+        url: https://github.com/microsoft/terraform-provider-power-platform/blob/main/docs/resources/data_loss_prevention_policy.md
+        text: |
+          data "powerplatform_connectors" "all_connectors" {}
+
+          variable "business_connector_ids" { type = list(string) } # the firm's systems
+          variable "blocked_connector_ids" { type = list(string) }  # consumer storage and social
+
+          locals {
+            business = toset([for id in var.business_connector_ids : {
+              id = id, default_action_rule_behavior = "", action_rules = [], endpoint_rules = []
+            }])
+            blocked = toset([for id in var.blocked_connector_ids : {
+              id = id, default_action_rule_behavior = "", action_rules = [], endpoint_rules = []
+            }])
+            non_business = toset([for conn in data.powerplatform_connectors.all_connectors.connectors : {
+              id = conn.id, default_action_rule_behavior = "", action_rules = [], endpoint_rules = []
+            } if !contains(concat(var.business_connector_ids, var.blocked_connector_ids), conn.id)])
+          }
+
+          resource "powerplatform_data_loss_prevention_policy" "tenant" {
+            display_name                      = "<policy-name>"
+            default_connectors_classification = "Blocked"
+            environment_type                  = "AllEnvironments"
+            environments                      = []
+            business_connectors               = local.business
+            non_business_connectors           = local.non_business
+            blocked_connectors                = local.blocked
+            custom_connectors_patterns = toset([
+              { order = 1, host_url_pattern = "*", data_group = "Ignore" }
+            ])
+          }
+    note: "Unblockable connectors such as SharePoint cannot go in Blocked, and the custom connector * pattern stays at its default, Ignore, which leaves custom connectors to other policies."
+  connectorActions:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Security, then Data and privacy."
+      - "On the Data protection and privacy page, select Data policy."
+      - "Select the tenant-wide policy and select Edit policy."
+      - "In the Prebuilt connectors section, select a blockable Business connector and select More actions next to it."
+      - "Select Configure connectors, then Connector actions."
+      - "In the side panel, set each delete and send action the firm's agents do not need to Deny."
+      - "Set Default connector action settings to Block."
+      - "Select Save, then repeat for each Business connector."
+      - "Select Next through the remaining steps and select Update Policy."
+    code:
+      - lang: powershell
+        label: "Power Apps admin PowerShell, connector action rules"
+        url: https://learn.microsoft.com/en-us/power-platform/admin/connector-action-control
+        text: |
+          # PolicyName is the data policy GUID that Get-DlpPolicy returns
+          # With the default set to Block, every action not listed is blocked, so list each action the agents use as Allow
+          # Use Set-PowerAppDlpPolicyConnectorConfigurations instead when the policy already has connector configurations
+          $ConnectorConfigurations = @{
+            connectorActionConfigurations = @(
+              @{
+                connectorId = "/providers/Microsoft.PowerApps/apis/<connector-name>"
+                actionRules = @(
+                  @{
+                    actionId = "<each-action-the-agents-use>"
+                    behavior = "Allow"
+                  },
+                  @{
+                    actionId = "<unneeded-delete-or-send-action>"
+                    behavior = "Block"
+                  }
+                )
+                defaultConnectorActionRuleBehavior = "Block"
+              }
+            )
+          }
+          New-PowerAppDlpPolicyConnectorConfigurations -TenantId "<tenant-id>" -PolicyName "<policy-guid>" -NewDlpPolicyConnectorConfigurations $ConnectorConfigurations
+    note: "Unblockable and custom connectors take no action rules, and the admin needs maker access to Power Apps for the action list to load."
+  advancedConnectorPolicies:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Environment groups."
+      - "Select the production environment group."
+      - "Select the Rules tab."
+      - "Select Advanced connector policies."
+      - "Select Add connectors and choose the approved certified and MCP connectors."
+      - "Select any connector that is not approved and select Remove connector."
+      - "Select Save."
+      - "Leave Advanced connector policies only off, so the group runs in mixed mode."
+      - "Select Publish rules in the command bar."
+    code:
+      - lang: terraform
+        label: "Terraform, microsoft/power-platform group rule set"
+        url: https://github.com/microsoft/terraform-provider-power-platform/blob/main/docs/resources/environment_group_rule_set.md
+        text: |
+          resource "powerplatform_environment_group_rule_set" "production" {
+            environment_group_id = "<production-environment-group-id>"
+            rules = {
+              advanced_connector_policies = {
+                allowed_connectors = [
+                  {
+                    connector_id = "<approved-connector-short-id>"
+                    actions_mode = "all_allowed"
+                  }
+                ]
+              }
+            }
+          }
+    note: "Nonblockable connectors are preloaded as allowed, and custom, HTTP and virtual connectors are outside advanced connector policies, so classic data policies still govern them in mixed mode."
+  httpEndpoints:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Security, then Data and privacy."
+      - "Select Data policy, select the tenant-wide policy and select Edit Policy."
+      - "On the Assign connectors page, search for HTTP."
+      - "Select the three dots (⋮) next to HTTP, then Configure connector › Connector endpoints."
+      - "Select Add endpoint, enter an approved API host pattern and set it to Allow."
+      - "Repeat Add endpoint for each approved API host."
+      - "Set the last rule, *, to Deny."
+      - "Select Save."
+      - "Select Next through the remaining steps and select Update policy."
+    code:
+      - lang: powershell
+        label: "Power Apps admin PowerShell, HTTP endpoint rules"
+        url: https://learn.microsoft.com/en-us/power-platform/admin/connector-endpoint-filtering
+        text: |
+          # PolicyName is the data policy GUID that Get-DlpPolicy returns
+          # Use Set-PowerAppDlpPolicyConnectorConfigurations instead when the policy already has connector configurations
+          $ConnectorConfigurations = @{
+            connectorActionConfigurations = @()
+            endpointConfigurations = @(
+              @{
+                connectorId = "http"
+                endpointRules = @(
+                  @{
+                    order = 1
+                    endpoint = "https://<approved-api-host>/*"
+                    behavior = "Allow"
+                  },
+                  @{
+                    order = 2
+                    endpoint = "*"
+                    behavior = "Deny"
+                  }
+                )
+              }
+            )
+          }
+          New-PowerAppDlpPolicyConnectorConfigurations -TenantId "<tenant-id>" -PolicyName "<policy-guid>" -NewDlpPolicyConnectorConfigurations $ConnectorConfigurations
+    note: "Endpoint filtering is in preview and checks only static endpoints chosen at design time, not environment variables, custom inputs or endpoints bound dynamically at runtime."
+  uploadedKnowledge:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Security, then Data and privacy."
+      - "Select Data policy, select New Policy and enter a name, then select Next."
+      - "On the Assign connectors page, search for Knowledge source with documents in Copilot Studio."
+      - "Select the three dots (⋮) next to the connector and select Block."
+      - "Select Next."
+      - "On the Define scope page, select Add multiple environments, choose the production environments, then select Next."
+      - "Review the policy and select Create policy."
+    note: "Console only, with no documented connector id; the Knowledge sources for agents setting (preview) under Security › Data and privacy sets Documents to No on a production environment group as an alternative."
+  eventTriggers:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Security, then Data and privacy."
+      - "Select Data policy, select New Policy and enter a name, then select Next."
+      - "On the Assign connectors page, search for Microsoft Copilot Studio."
+      - "Select the three dots (⋮) next to the connector and select Block."
+      - "Select Next."
+      - "On the Define scope page, select Exclude certain environments, then select Next."
+      - "Select the environments of the reviewed autonomous agents' group and select Exclude from policy, then select Next."
+      - "Review the policy and select Create policy."
+    note: "Console only, with no documented connector id; blocking this connector also stops automated evaluations that run with an authenticated account."
+  hostedBrowser:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center."
+      - "On the side bar, select Manage, then Tenant settings."
+      - "Select Hosted browser in computer use."
+      - "Turn off the toggle."
+      - "Select Save."
+    note: "Console setting only, with no documented API for the tenant setting."
+  externalThreatDetection:
+    verified: "2026-12-05"
+    steps:
+      - "Confirm the tenant is onboarded to Microsoft Agent 365, then sign in to the Microsoft Defender portal as a Security Administrator and go to Settings › Security for AI › Get started."
+      - "Select the Microsoft 365 connector step, select Microsoft Entra ID Management events and Microsoft 365 activities, then select Connect Microsoft 365."
+      - "Where Copilot Studio was set up through the existing onboarding, disable it under Settings › Security for AI › Get started › Copilot Studio."
+      - "Go to Settings › Security for AI › Policies & rules › Real-time protection and select Create rule."
+      - "On the Rule details step, set the rule Status to enabled, enter a Rule name and Rule description, then select Next."
+      - "Set Scope to the production Copilot Studio agents, or All agents, select every Detection type, then select Apply."
+      - "Select Next, confirm the rule name, description, action, scope, detection rules and status, then select Create."
+    note: "Defender's existing Copilot Studio onboarding, which used this Power Platform setting, retires on 23 December 2026 and its blocking settings do not migrate, so blocking needs a Real-time protection rule, which for Copilot Studio evaluates tool invocations only."
+  threatErrorBehavior:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Security, then Threat detection."
+      - "Select Additional threat detection."
+      - "Select the environment and select Set up."
+      - "Under Set error behavior, select Block the query."
+      - "Select Save."
+    note: "Console setting only, per environment, with no documented API; the provider has one second to return a decision before this behavior applies."
+  sensitivityLabelDlp:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Purview portal."
+      - "Go to Data Loss Prevention › Policies and select + Create policy."
+      - "Select the Custom template, then Custom policy, and enter a name."
+      - "On the Locations page, set the Microsoft Copilot, Copilot Chat, and Copilot Cowork location to on."
+      - "Add a rule with the Content contains › Sensitivity labels condition and choose the firm's highest label."
+      - "Set the action to Prevent Copilot and Cowork from processing content."
+      - "Save and turn on the policy."
+    code:
+      - lang: powershell
+        label: "Security & Compliance PowerShell, label exclusion"
+        url: https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/new-dlpcompliancepolicy
+        text: |
+          # Run in Security & Compliance PowerShell; Get-Label lists label GUIDs
+          $guidVar = "<highest-label-guid>"
+          $loc = '[{"Workload":"Applications","Location":"470f2276-e011-4e9d-a6ec-20768be3a4b0","Inclusions":[{"Type":"Tenant","Identity":"All"}]}]'
+          New-DLPCompliancePolicy -Name "<policy-name>" -Locations $loc -EnforcementPlanes @("CopilotExperiences")
+          $advRule = @{
+            "Version" = "1.0"
+            "Condition" = @{
+              "Operator" = "And"
+              "SubConditions" = @(
+                @{
+                  "ConditionName" = "ContentContainsSensitiveInformation"
+                  "Value" = @(
+                    @{
+                      "groups" = @(
+                        @{
+                          "Operator" = "Or"
+                          "labels" = @(
+                            @{
+                              "name" = $guidVar
+                              "type" = "Sensitivity"
+                            }
+                          )
+                          "name" = "Default"
+                        }
+                      )
+                    }
+                  )
+                }
+              )
+            }
+          } | ConvertTo-Json -Depth 100
+          New-DLPComplianceRule -Name "<rule-name>" -Policy "<policy-name>" -AdvancedRule $advRule -RestrictAccess @(@{setting="ExcludeContentProcessing";value="Block"})
+    note: "For Copilot Studio this covers only agents in Teams, SharePoint and Microsoft 365 Copilot grounded on SharePoint, and the location is now named Microsoft Copilot, Copilot Chat, and Copilot Cowork; Microsoft's $loc example nests double quotes, fixed here with single quotes."
+  transcriptsDataverse:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Environment groups."
+      - "Select the environment group."
+      - "Select the Rules tab."
+      - "Select Accessing transcripts from conversations in Copilot Studio agents."
+      - "Turn on Allow conversation transcripts and their associated metadata to be saved in Dataverse (required for enhanced reporting)."
+      - "Select Save."
+      - "Select Publish rules in the command bar."
+    note: "Console setting only, with no documented API; the group rule overrides and locks the same setting on each environment in the group."
+  transcriptViewers:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Environment groups."
+      - "Select the production environment group."
+      - "Select the Rules tab."
+      - "Select Accessing transcripts from conversations in Copilot Studio agents."
+      - "Turn off Allow agent owners and editors to see session transcripts from conversation interactions in their agents."
+      - "Select Save."
+      - "Select Publish rules in the command bar."
+    note: "Console setting only, with no documented API; transcripts are still saved to Dataverse, where the security team reads them in Power Apps."
+  transcriptRetention:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to Power Apps, select Tables, then All."
+      - "Enter conversation in the Search box and select the ConversationTranscript table."
+      - "On the top menu bar, select Export › Export data."
+      - "Select Download exported data and load the file into the SIEM."
+      - "Select Settings › Advanced settings."
+      - "Select the caret next to Settings and, under System, select Data Management."
+      - "Select Bulk Record Deletion."
+      - "In the View list, select Recurring Bulk Deletion System Jobs."
+      - "Confirm the Bulk Delete Conversation Transcript Records Older Than 1 Month job is listed, and leave it running."
+    note: "The page documents only a manual export from Power Apps, with no API or schedule for it, so the export has to run more often than the 30-day deletion job."
+  purviewAudit:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Purview portal and select the Audit solution card."
+      - "If a banner is shown, select Start recording user and admin activity."
+      - "On the Search page, set Record types to CopilotInteraction and select Search."
+      - "Open the search job and confirm Copilot Studio agent interactions appear."
+      - "Register the SIEM's Entra application with the ActivityFeed.Read permission and grant admin consent."
+      - "Start an Audit.General subscription on the Office 365 Management Activity API with the SIEM's webhook address."
+    code:
+      - lang: powershell
+        label: "Exchange Online PowerShell, unified audit on"
+        url: https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/set-adminauditlogconfig
+        text: |
+          # Run in Exchange Online PowerShell
+          Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true
+      - lang: bash
+        label: "Office 365 Management Activity API, start feed"
+        url: https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-reference
+        text: |
+          # TOKEN is an Entra access token for https://manage.office.com with ActivityFeed.Read
+          curl -X POST \
+            "https://manage.office.com/api/v1.0/<tenant-id>/activity/feed/subscriptions/start?contentType=Audit.General&PublisherIdentifier=<publisher-tenant-id>" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"webhook": {"address": "https://<siem-webhook-host>/o365/", "authId": "<auth-id>", "expiration": ""}}'
+    note: "Copilot Studio agent interactions are CopilotInteraction records, and the Management Activity API delivers them in Audit.General, the content type for other workloads."
+  agentInventory:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Copilot Studio."
+      - "Select the Add or remove columns icon next to the Search box and select the columns the review uses."
+      - "Select the Owner column and type the name of each person who left the firm that month."
+      - "Select the agent's name to open its details panel and review its Overview and Connectors tabs."
+      - "Select Download in the command bar to export the full inventory to CSV for the review record."
+      - "Send each agent on maker credentials, with no authentication, shared with the entire tenant or owned by a leaver to its owner or the incident runbook."
+    note: "Steps only: the agent inventory schema marks these agents with properties.authentication None, sharedWithViewers entireTenant true and connectionProvider Maker, and the inventory API accepts delegated user tokens only, not service principals."
+  blockAgent:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Inventory."
+      - "Select the published agent."
+      - "Select Block in the command bar."
+    note: "Console action only on this page; blocking is reversible, applies only to published agents, and makers can still see and test a blocked agent in Copilot Studio."
+  quarantineApi:
+    verified: "2026-12-05"
+    steps:
+      - "In the Azure portal, select Microsoft Entra ID, then + Add › App registration."
+      - "Enter a name for the SOAR playbook's app, select the single-tenant account type and select Register."
+      - "Go to Manage - API Permissions and select Add a Permission."
+      - "On the APIs my organization uses tab, search for Power Platform API and pick the entry with GUID 8578e004-a5c6-46e7-913e-12f58912df43."
+      - "Add the delegated permission CopilotStudio.AdminActions.Invoke."
+      - "Select Grant admin consent."
+      - "Give the playbook a user account holding the AI administrator or Power Platform administrator role, and have it get a user token through the app."
+      - "Add the SetAsQuarantined call to the playbook, keyed on the environment and agent ids from the alert."
+    code:
+      - lang: bash
+        label: "Power Platform API, quarantine an agent"
+        url: https://learn.microsoft.com/en-us/microsoft-copilot-studio/admin-api-quarantine
+        text: |
+          # TOKEN is a delegated user token for https://api.powerplatform.com from the app above
+          curl -X POST \
+            "https://api.powerplatform.com/copilotstudio/environments/<environment-id>/bots/<bot-id>/api/botQuarantine/SetAsQuarantined?api-version=1" \
+            -H "Authorization: Bearer $TOKEN"
+    note: "The API takes only user access tokens, so the playbook runs as an admin user rather than a service principal, and classic chatbots return 405 Method Not Allowed."
+  entraAgentIdMigration:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center as a Power Platform Administrator."
+      - "In the left navigation pane, select Actions, then Recommendations."
+      - "On the Recommendations tab, select Active."
+      - "Search for and select Migrate Copilot Studio agents to Microsoft Entra Agent ID for enhanced agent governance."
+      - "Expand Why is this important? and review the migration guidance."
+      - "Use Suggested migration order and Migration notes to choose a pilot batch of noncritical agents."
+      - "Select the checkbox next to each pilot agent."
+      - "Select Migrate and confirm the migration."
+      - "Review the Action, Action state and Action date columns, and the Action history tab."
+      - "After makers validate the pilot, repeat for the next batch until every agent is migrated."
+    code:
+      - lang: powershell
+        label: "Power Platform API, migrate one agent"
+        url: https://learn.microsoft.com/en-us/microsoft-copilot-studio/govern-migrate-api-entra-agent-identity
+        text: |
+          $token = (Get-AzAccessToken -ResourceUrl "https://api.powerplatform.com").Token
+          $environmentId = "<environment-id>"
+          $botId = "<bot-id>"
+          $uri = "https://api.powerplatform.com/copilotstudio/environments/$environmentId/bots/$botId/api/agentidentitymigration/migrate?api-version=2024-10-01"
+          Invoke-RestMethod `
+              -Method Post `
+              -Uri $uri `
+              -Headers @{
+                  Authorization = "Bearer $token"
+              }
+    note: "Microsoft now says it is migrating existing app-registration agents automatically, so this pulls the tenant's own pilot-first order forward; the token must belong to a Power Platform, Dynamics 365 or Global Administrator."
+  agentConditionalAccess:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Entra admin center as a Conditional Access Administrator."
+      - "Browse to Entra ID › Conditional Access › Policies and select New policy, then enter a name."
+      - "Under Assignments, select Users, agents (Preview) or workload identities, then under What does this policy apply to, select Agents."
+      - "Select Select agent identities and choose the Copilot Studio agents whose connectors write."
+      - "Under Target resources, choose Select resources and pick the service principal of each connector that writes, for example Work IQ Calendar MCP Connector."
+      - "Under Conditions, set Configure to Yes for Agent risk (Preview) and select high."
+      - "Under Grant, select Block access."
+      - "Set Enable policy to Report-only and select Create."
+      - "After reviewing the report-only results, move Enable policy from Report-only to On."
+    note: "Agent risk is the only condition for agent identities, the policy is enforced only when the agent runs in Teams, and it needs Agent 365 with Entra P1."
+  environmentRouting:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Tenant settings."
+      - "Select Environment routing."
+      - "In the Turn on environment routing for section, select the product portals, including Copilot Studio."
+      - "Select New rule."
+      - "In the Name field, enter a name for the rule."
+      - "Apply the rule to Everyone."
+      - "Select the governed personal-developer environment group, then select Save."
+      - "Use the arrow icons to put the rule at the right priority."
+      - "Select Save."
+    code:
+      - lang: terraform
+        label: "Terraform, microsoft/power-platform tenant settings"
+        url: https://github.com/microsoft/terraform-provider-power-platform/blob/main/docs/resources/tenant_settings.md
+        text: |
+          resource "powerplatform_tenant_settings" "settings" {
+            power_platform = {
+              governance = {
+                enable_default_environment_routing              = true
+                environment_routing_all_makers                  = true
+                environment_routing_target_environment_group_id = "<personal-dev-environment-group-id>"
+                environment_routing_target_security_group_id    = "00000000-0000-0000-0000-000000000000"
+              }
+            }
+          }
+    note: "Environment routing is a premium governance feature; in Terraform, environment_routing_all_makers true covers new and existing makers and the all-zero security group id allows all users."
+  delegatedDeployments:
+    verified: "2026-12-05"
+    steps:
+      - "Create an enterprise application (service principal) in Microsoft Entra ID."
+      - "Add it as a server-to-server (S2S) user in the pipelines host environment and in the production environment."
+      - "Assign it the Deployment Pipeline Administrator security role in the pipelines host and System Administrator in the production environment."
+      - "On the production pipeline stage, check Is delegated deployment, select Service Principal, enter the Client ID and select Save."
+      - "In the pipelines host, create a cloud flow with the OnApprovalStarted trigger."
+      - "Insert an approval step that sends the deployment request details to the approvers."
+      - "Insert a condition on the approval outcome."
+      - "Create a Dataverse connection for the service principal."
+      - "Add the Dataverse Perform an unbound action UpdateApprovalStatus on the service principal's connection, with ApprovalStatus 20 for approved and 30 for rejected."
+      - "Save, and then test the pipeline."
+    note: "Configured in the pipelines host and Power Automate, with no single documented API call for the stage setting; UpdateApprovalStatus must run on the service principal's connection or the deployment fails."
+  bingSearch:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Environments."
+      - "Select the name of the environment."
+      - "In the Generative AI features card, select Edit."
+      - "If the Move data across regions checkbox is displayed, confirm it is selected, as Bing search requires it."
+      - "Review the terms of use and select the Bing search checkbox."
+      - "Select Save."
+    code:
+      - lang: terraform
+        label: "Terraform, microsoft/power-platform environment"
+        url: https://github.com/microsoft/terraform-provider-power-platform/blob/main/docs/resources/environment.md
+        text: |
+          resource "powerplatform_environment" "this" {
+            display_name      = "<environment-name>"
+            location          = "<location>"
+            environment_type  = "Production"
+            allow_bing_search = true
+          }
+    note: "Only a Power Platform or Dynamics 365 administrator can give the consent; where Move data across regions is shown it must already be on, and an environment group's Generative AI settings rule overrides the environment."
+  externalModels:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, select Copilot › Settings › View all, then select AI providers operating as Microsoft subprocessors."
+      - "Where the vendor assessment approved Anthropic and no EU Data Boundary commitment applies, under Available subprocessors for your organization select Anthropic and Save, then choose the approved users or groups and Save."
+      - "Otherwise, under Available subprocessors for your organization, select Disable Anthropic as a Microsoft subprocessor."
+      - "Return to View all and select AI providers operating as independent processors."
+      - "Under Available model providers for your organization, choose each approved provider (Mistral AI, SpaceXAI), select the I have read and agree to the Terms and Conditions checkbox, select the users or groups and choose Save."
+      - "Sign in to the Power Platform admin center, select Manage, then Environment groups, and select the group."
+      - "Select the Add rules tab and select the checkbox for each approved provider rule: Power Platform Anthropic, Power Platform Mistral AI or Power Platform XAI."
+      - "Select each rule, confirm or configure its feature settings and select Save."
+      - "Select Add."
+      - "Select Apply changes to publish the rules to the group's environments."
+    note: "Console only, with no documented API; Claude models are on by default in commercial cloud outside the EU, EFTA and UK while Mistral AI and SpaceXAI stay off until enabled, and a provider can take a few hours to appear in the Power Platform admin center."
+  dataSharingMicrosoft:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center, select Manage, then Tenant settings."
+      - "Select Data sharing for Dynamics 365 Copilot and Power Platform Copilot AI Features."
+      - "Turn off the Enable Data Sharing toggle, or leave it off."
+      - "Select Save."
+    note: "Console setting only, with no documented API or cmdlet for this tenant setting; it is disabled by default, so the step is to confirm it has not been turned on."
+  gatewayInstallers:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Power Platform admin center as a Global Administrator or Fabric Administrator."
+      - "Select Manage, then under Data select Data (preview)."
+      - "Select the On-premises data gateways tab."
+      - "Select Manage gateway installers."
+      - "Turn on Restrict Users in your organization from installing gateways."
+      - "Add each named gateway administrator, then select Add."
+    code:
+      - lang: powershell
+        label: "DataGateway PowerShell, add named installers"
+        url: https://learn.microsoft.com/en-us/powershell/module/datagateway/set-datagatewayinstaller
+        text: |
+          # Run as a tenant admin with the DataGateway module
+          $admin1 = $(Get-AzADUser -ObjectId "<gateway-admin-1-upn>").Id
+          $admin2 = $(Get-AzADUser -ObjectId "<gateway-admin-2-upn>").Id
+          Set-DataGatewayInstaller -PrincipalObjectIds $admin1,$admin2 -Operation Add -GatewayType Resource
+      - lang: powershell
+        label: "DataGateway PowerShell, restrict installs"
+        url: https://learn.microsoft.com/en-us/powershell/module/datagateway/set-datagatewaytenantpolicy
+        text: |
+          # Run as a tenant admin with the DataGateway module, after adding the installers
+          Set-DataGatewayTenantPolicy -ResourceGatewayInstallPolicy Restricted
+    note: "Installers can only be individual users, not groups, the restriction does not cover personal-mode gateways, and gateways already installed are unaffected."
+  askEndUserBeforeRunning:
+    verified: "2026-12-05"
+    steps:
+      - "In Copilot Studio, open the agent and go to its Tools page."
+      - "Select a tool that writes, sends or posts."
+      - "In the Details section, set Ask the end user before running to Yes."
+      - "Select Save."
+      - "Repeat for every tool that writes, sends or posts."
+    note: "Set per tool in Copilot Studio, with no documented admin control or API to enforce it; it is No by default."

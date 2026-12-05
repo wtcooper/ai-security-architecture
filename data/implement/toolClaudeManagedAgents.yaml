@@ -1,0 +1,833 @@
+product: toolClaudeManagedAgents
+settings:
+  requireSsoConsole:
+    verified: "2026-12-05"
+    steps:
+      - "As a Console Admin, open Identity and access in the Claude Console (platform.claude.com/settings/identity), or as a claude.ai Owner open Organization settings › Organization and access (claude.ai/admin-settings/organization)."
+      - "In the Domains section, click Add or edit domains, add each company domain with the + button and click Save."
+      - "Click Verify next to each domain, enter the domain and click Continue, then add the TXT record value that begins with anthropic-domain-verification- at your DNS provider."
+      - "Click Refresh until each domain shows the green Verified badge."
+      - "In the Authentication section, click Setup SSO (or Manage SSO) and follow the WorkOS setup guide for your identity provider."
+      - "At the end of the guide, run Test Single Sign-on and confirm it reports no errors."
+      - "In your IdP, assign the Anthropic app to everyone who signs in to the Console."
+      - "In your IdP, apply a sign-on policy to the Anthropic app that requires MFA."
+      - "Back in the Authentication section, toggle on Require SSO for Console."
+    note: "The Console's Identity and access page appears only once Sales has enabled SSO or a merge proposal is complete, MFA is enforced by your IdP rather than by Anthropic, and Anthropic documents no API for SSO."
+  userProvisioning:
+    verified: "2026-12-05"
+    steps:
+      - "As a Console Admin, open Identity and access (platform.claude.com/settings/identity), or as a claude.ai Owner open Organization settings › Organization and access, and find User provisioning."
+      - "Click Setup SCIM (or Manage SCIM) next to SCIM directory sync and follow the WorkOS setup guide, copying its values into your IdP's Anthropic application."
+      - "In your IdP, assign the group that grants Console access to the Anthropic application, with everyone who needs the Console in it."
+      - "Select SCIM directory sync."
+      - "Click Save changes, review the preview of how many users will be removed, and confirm."
+      - "Turn on Enable group mappings."
+      - "Click Add next to each Console role (Admin, Developer, Limited Developer, Billing, Claude Code User, User) and select the IdP group for it, including a group mapped to Admin that contains you."
+      - "Click Save changes."
+      - "Click Manage SCIM and check that the Directory lists the people you expect."
+    note: "SCIM runs through WorkOS and your IdP with no Anthropic API of its own, and is offered only to Console organisations with their own parent organisation or joined to an Enterprise parent."
+  restrictOrgCreation:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open claude.ai Organization settings › Organization and access."
+      - "In the Domains section, check that each domain shows Verified."
+      - "Under Security, toggle on Restrict organization creation."
+    note: "Console setting only, with no documented API; the toggle appears once a domain is verified and stops new Claude and Console organisations on your verified domains."
+  workspaceRoles:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization admin, open the Members page in the Claude Console (platform.claude.com/settings/members)."
+      - "Click Add to workspace."
+      - "Select the agent workspace, the member and the role: Workspace Developer for the agent's authors, Workspace User for everyone else, Workspace Admin only for the named few."
+      - "Click Add to workspace to confirm, and repeat for each member."
+      - "On the Service accounts page (platform.claude.com/keys/service-accounts), select Add to workspace in the pipeline service account's menu and choose the agent workspace."
+      - "To change an existing member's role, send the Admin API role update in the block below."
+    code:
+      - lang: bash
+        label: Admin API, add a member and change a role
+        url: https://platform.claude.com/docs/en/manage-claude/workspaces#managing-workspace-members
+        text: |
+          # Add a member (Admin API key, or a key scoped to the organization)
+          curl -X POST "https://api.anthropic.com/v1/organizations/workspaces/<workspace-id>/members" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "content-type: application/json" \
+            -d '{"user_id": "<user-id>", "workspace_role": "workspace_developer"}'
+
+          # Move an existing member who does not author agents to Workspace User
+          curl -X POST "https://api.anthropic.com/v1/organizations/workspaces/<workspace-id>/members/<user-id>" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "content-type: application/json" \
+            -d '{"workspace_role": "workspace_user"}'
+    note: "Workspace Limited Developer (workspace_restricted_developer) limits only the Console, not the API, and organization admins hold Workspace Admin in every workspace whatever you set here."
+  workloadIdentityFederation:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization admin, open the Workload identity page in the Claude Console (platform.claude.com/keys/workload-identity) and select Connect workload."
+      - "Select the tile for the workload's identity provider (GitHub Actions, AWS, Google Cloud, Microsoft Entra ID or Kubernetes), or Custom OIDC for any other."
+      - "Fill in the guided fields with match conditions that admit only this one workload, and name the service account and the federation rule after it."
+      - "Keep oauth_scope at workspace:developer and token_lifetime_seconds at 600, as the wizard prefills them."
+      - "Select Verify issuer to dry-run the issuer configuration."
+      - "Trigger a token exchange from the workload within the 15-minute test window, and note the rule's fdrl_ ID and the service account's svac_ ID."
+      - "In the workload, set ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, ANTHROPIC_SERVICE_ACCOUNT_ID, ANTHROPIC_WORKSPACE_ID and ANTHROPIC_IDENTITY_TOKEN_FILE."
+      - "Unset ANTHROPIC_API_KEY everywhere the workload runs, since it outranks federation, and run ant auth status to confirm the federation source wins."
+      - "Repeat for each agent workload, one rule each."
+    code:
+      - lang: bash
+        label: Admin API, federation rule for one workspace
+        url: https://platform.claude.com/docs/en/manage-claude/wif-admin-api#federation-rules
+        text: |
+          # ANTHROPIC_AUTH_TOKEN carries the org:admin scope; these endpoints reject API keys
+          curl --fail-with-body -sS "https://api.anthropic.com/v1/organizations/federation_rules" \
+            -H "authorization: Bearer $ANTHROPIC_AUTH_TOKEN" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "content-type: application/json" \
+            -d '{
+              "name": "<workload-name>",
+              "issuer_id": "<fdis-issuer-id>",
+              "match": {"subject_prefix": "<workload-subject>"},
+              "target": {"type": "service_account", "service_account_id": "<svac-service-account-id>"},
+              "workspace_id": "<agent-workspace-id>",
+              "oauth_scope": "workspace:developer",
+              "token_lifetime_seconds": 600
+            }'
+    note: "A create request needs workspace_id or applies_to_all_workspaces, so set workspace_id to keep the rule in one workspace, and leave out applies_to_all_workspaces."
+  apiKeyExpiration:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization admin, open the API keys page in the Claude Console (platform.claude.com/keys/api-keys) and click Create key."
+      - "If the dialog first offers other ways to connect, click Somewhere else or Continue with an API key."
+      - "Name the key after the workload that will hold it."
+      - "Under Expires, choose 30 days, or a custom date no more than 30 days away."
+      - "Under Linked account, choose the workload's service account, never Not linked."
+      - "Under Scope, choose the one agent workspace, not Organization."
+      - "Copy the key, which the Console shows only once, into your secrets manager."
+      - "Before the expiry date, create the replacement key the same way and delete the old one on the API keys page."
+    note: "Keys are created only on the API keys page and their expiration cannot be changed afterwards; the Admin API reports each key's expires_at so you can rotate in time."
+  ipAllowlist:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization admin, open the Security page in the Claude Console (platform.claude.com/settings/security)."
+      - "Turn on the IP allowlist toggle."
+      - "Click Add entry, enter the public egress addresses or CIDR ranges of the servers, CI and self-hosted sandbox workers that call the API, separated by commas, and press Enter."
+      - "Add the network you are connecting from as well."
+      - "Select the Allow admins to access this settings page from any IP address checkbox."
+      - "Click Save and confirm."
+      - "Over the next 15 minutes, watch your applications for 403 permission_error responses and add any address you missed."
+    note: "Console setting only, with no documented API; it covers the Agents, Sessions, Environments, Vaults and Memory stores endpoints but not the agents' own runtime networking."
+  allowedInferenceGeos:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Data residency page in the Claude Console (platform.claude.com/data-controls/residency), or the Data residency section of the Data controls page."
+      - "Select the agent workspace from the dropdown beside the Data residency heading."
+      - "Under Inference geo, select only the geos your policy approves in the Allowed dropdown."
+      - "Select one of those geos in the Default dropdown."
+      - "Click Save, then click Confirm."
+    code:
+      - lang: bash
+        label: Admin API, Update Workspace
+        url: https://platform.claude.com/docs/en/api/organization/workspaces/update
+        text: |
+          curl "https://api.anthropic.com/v1/organizations/workspaces/<workspace-id>" \
+            -H "content-type: application/json" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "Authorization: Bearer $ANTHROPIC_API_KEY" \
+            -d '{"data_residency": {"allowed_inference_geos": ["us"], "default_inference_geo": "us"}}'
+    note: "The block shows a US-only workspace, and on Claude Models on Google Cloud (Anthropic managed) both settings are read-only, so set inference_geo on each request there."
+  environmentType:
+    verified: "2026-12-05"
+    steps:
+      - "In the Claude Console, open the Environments page (platform.claude.com/environments) and click Create environment."
+      - "Under Hosting, leave Self-hosted unselected unless the agent's tools must run on infrastructure you control."
+      - "In API create requests, set config.type to cloud, as in the block below."
+    code:
+      - lang: bash
+        label: Create a cloud environment
+        url: https://platform.claude.com/docs/en/managed-agents/environments#networking
+        text: |
+          curl -fsS https://api.anthropic.com/v1/environments \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{
+              "name": "<environment-name>",
+              "config": {
+                "type": "cloud",
+                "networking": {"type": "limited", "allowed_hosts": ["<host-the-agent-needs>"]}
+              }
+            }'
+    note: "With a self-hosted sandbox, network limits, isolation and hardening are yours to build, and environment variable credentials are not supported there."
+  environmentNetworking:
+    verified: "2026-12-05"
+    steps:
+      - "In the Claude Console, open the Environments page (platform.claude.com/environments) and click Create environment."
+      - "Keep networking at Limited, which the form starts with."
+      - "Add only the hostnames the agent needs, as bare hostnames or *.example.com patterns with no scheme, port or path."
+      - "In every API create request, set config.networking to limited with allowed_hosts, as in the block below, since a request that omits networking gets unrestricted."
+      - "Start a session and check that a request to an unlisted host returns a 403 naming the blocked host."
+    code:
+      - lang: bash
+        label: Create an environment with limited networking
+        url: https://platform.claude.com/docs/en/managed-agents/environments#networking
+        text: |
+          curl -fsS https://api.anthropic.com/v1/environments \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{
+              "name": "<environment-name>",
+              "config": {
+                "type": "cloud",
+                "networking": {
+                  "type": "limited",
+                  "allowed_hosts": ["<host-the-agent-needs>"]
+                }
+              }
+            }'
+    note: "In a limited environment allowed_hosts also bounds web_search and web_fetch, while attached files, memory stores and GitHub repositories stay available whatever it lists."
+  allowPackageManagersMcpServers:
+    verified: "2026-12-05"
+    steps:
+      - "In every environment create request, set config.networking.allow_package_managers and allow_mcp_servers to false, as in the block below."
+      - "Add your package mirror's hostname and each MCP server host the agent declares to allowed_hosts instead."
+      - "Create a session and check it starts; a 400 means an MCP host the agent declares is missing from allowed_hosts."
+    code:
+      - lang: bash
+        label: Limited environment, both flags false
+        url: https://platform.claude.com/docs/en/managed-agents/environments#networking
+        text: |
+          curl -fsS https://api.anthropic.com/v1/environments \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{
+              "name": "<environment-name>",
+              "config": {
+                "type": "cloud",
+                "networking": {
+                  "type": "limited",
+                  "allowed_hosts": ["<package-mirror-host>", "<mcp-server-host>"],
+                  "allow_package_managers": false,
+                  "allow_mcp_servers": false
+                }
+              }
+            }'
+    note: "An environment that sets config.packages must set allow_package_managers to true or the create is rejected with a 400, so these values mean installing packages some other way."
+  webToolAllowedDomains:
+    verified: "2026-12-05"
+    steps:
+      - "List the sites the agent must fetch and the sites you want its search results from."
+      - "In the agent's agent_toolset_20260401 entry, set allowed_domains on the web_fetch configs entry and on the web_search configs entry, as in the block below."
+      - "Send the update with the full tools array, since an update replaces it."
+      - "Run a session and check that a fetch of an unlisted site returns url_not_allowed."
+    code:
+      - lang: bash
+        label: Update an agent, web tool allowed_domains
+        url: https://platform.claude.com/docs/en/managed-agents/tools-web-restrictions
+        text: |
+          # tools replaces the agent's whole tools array: include its other toolsets too
+          curl -fsSL "https://api.anthropic.com/v1/agents/<agent-id>" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{
+              "tools": [
+                {
+                  "type": "agent_toolset_20260401",
+                  "configs": [
+                    {"type": "web_fetch", "name": "web_fetch", "allowed_domains": ["<site-the-agent-fetches>"]},
+                    {"type": "web_search", "name": "web_search", "allowed_domains": ["<site-for-search-results>"]}
+                  ]
+                }
+              ]
+            }'
+    note: "A listed domain also covers its subdomains, each list holds 1 to 64 domains, and an entry takes allowed_domains or blocked_domains, never both."
+  orgWebSearchFetch:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization admin, open the Capabilities page in the Claude Console (platform.claude.com/settings/capabilities)."
+      - "Leave web search on and, only for domains a policy bars in every workspace, add them to its domain restrictions."
+      - "Leave web fetch on and, only for domains a policy bars in every workspace, add them to its blocked domains."
+    note: "Console setting only, with no documented API; a search result or fetched URL must pass both these organisation lists and each agent's own lists."
+  agentToolsetEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "List the built-in tools this agent needs from bash, read, write, edit, glob, grep, web_fetch and web_search."
+      - "In the agent's agent_toolset_20260401 entry, set default_config.enabled to false."
+      - "Add a configs entry with enabled true for each tool on the list, as in the block below."
+      - "Send the update with the version you last read, so a 409 tells you someone else changed the agent first."
+    code:
+      - lang: bash
+        label: Update an agent, only the tools it needs
+        url: https://platform.claude.com/docs/en/managed-agents/secure-deployment#give-the-agent-the-smallest-tool-set
+        text: |
+          # tools replaces the agent's whole tools array: include its other toolsets too
+          curl -fsSL "https://api.anthropic.com/v1/agents/<agent-id>" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{
+              "version": 1,
+              "tools": [
+                {
+                  "type": "agent_toolset_20260401",
+                  "default_config": {"enabled": false},
+                  "configs": [
+                    {"name": "read", "enabled": true},
+                    {"name": "write", "enabled": true}
+                  ]
+                }
+              ]
+            }'
+    note: "Set version to the number you last read, and note that sessions already running keep the configuration they started with."
+  agentToolsetPermissionPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "In the agent's agent_toolset_20260401 entry, set default_config.permission_policy to always_ask, so a tool enabled later without its own policy waits for approval."
+      - "Add configs entries setting auto on bash, write, edit and web_fetch."
+      - "Add configs entries setting always_allow on read, glob and grep."
+      - "Where the agent relays end-user text, set always_ask on bash instead of auto."
+      - "Send the update in the block below, then answer paused calls from a client that shows each one to a person."
+    code:
+      - lang: bash
+        label: Update an agent, agent toolset permission policies
+        url: https://platform.claude.com/docs/en/managed-agents/secure-deployment#approve-risky-actions
+        text: |
+          # tools replaces the agent's whole tools array: include its other toolsets too
+          curl -fsSL "https://api.anthropic.com/v1/agents/<agent-id>" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{
+              "tools": [
+                {
+                  "type": "agent_toolset_20260401",
+                  "default_config": {"permission_policy": {"type": "always_ask"}},
+                  "configs": [
+                    {"name": "bash", "permission_policy": {"type": "auto"}},
+                    {"name": "write", "permission_policy": {"type": "auto"}},
+                    {"name": "edit", "permission_policy": {"type": "auto"}},
+                    {"name": "web_fetch", "permission_policy": {"type": "auto"}},
+                    {"name": "read", "permission_policy": {"type": "always_allow"}},
+                    {"name": "glob", "permission_policy": {"type": "always_allow"}},
+                    {"name": "grep", "permission_policy": {"type": "always_allow"}}
+                  ]
+                }
+              ]
+            }'
+    note: "The default_config here also puts web_search on always_ask, which the secure-deployment page advises when the agent handles data you would not send in a search query."
+  mcpToolsetEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Review the MCP server's tools and list the ones this agent needs."
+      - "In the agent's mcp_toolset entry, set default_config.enabled to false."
+      - "Add a configs entry with enabled true for each reviewed tool, by name, as in the block below."
+      - "When the server operator adds a tool, review it before adding its name."
+    code:
+      - lang: bash
+        label: Update an agent, reviewed MCP tools only
+        url: https://platform.claude.com/docs/en/managed-agents/mcp-connector
+        text: |
+          # tools replaces the agent's whole tools array: include its other toolsets too
+          curl -fsSL "https://api.anthropic.com/v1/agents/<agent-id>" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{
+              "tools": [
+                {
+                  "type": "mcp_toolset",
+                  "mcp_server_name": "<mcp-server-name>",
+                  "default_config": {"enabled": false},
+                  "configs": [
+                    {"name": "<reviewed-tool>", "enabled": true}
+                  ]
+                }
+              ]
+            }'
+    note: "mcp_server_name must match the name of a server in the agent's mcp_servers array, and MCP configs entries accept only name, enabled and permission_policy."
+  mcpToolsetPermissionPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "In the agent's mcp_toolset entry, keep default_config.permission_policy at always_ask, so tools that change data and tools the server adds later wait for approval."
+      - "For each tool that only reads data, add a configs entry with permission_policy auto."
+      - "Send the update in the block below and answer paused calls from a client that shows each one to a person."
+    code:
+      - lang: bash
+        label: Update an agent, MCP permission policies
+        url: https://platform.claude.com/docs/en/managed-agents/permission-policies
+        text: |
+          # tools replaces the agent's whole tools array: include its other toolsets too
+          curl -fsSL "https://api.anthropic.com/v1/agents/<agent-id>" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{
+              "tools": [
+                {
+                  "type": "mcp_toolset",
+                  "mcp_server_name": "<mcp-server-name>",
+                  "default_config": {"permission_policy": {"type": "always_ask"}},
+                  "configs": [
+                    {"name": "<read-only-tool>", "permission_policy": {"type": "auto"}}
+                  ]
+                }
+              ]
+            }'
+    note: "always_ask is already the MCP toolset default, so the block only makes it explicit; a paused session waits indefinitely for your answer."
+  credentialInjection:
+    verified: "2026-12-05"
+    steps:
+      - "Create each environment_variable credential with networking type limited and allowed_hosts naming only the hosts the key is for."
+      - "Set injection_location to header true and body false, as in the block below."
+      - "In the Console form, leave body injection off; credentials created there are header only."
+      - "For an existing credential, send an update with injection_location body false, which leaves header unchanged."
+      - "Run the sessions that use it in an environment with limited networking."
+    code:
+      - lang: bash
+        label: Add a header-only environment variable credential
+        url: https://platform.claude.com/docs/en/managed-agents/vaults#add-a-credential
+        text: |
+          curl --fail-with-body -sS "https://api.anthropic.com/v1/vaults/<vault-id>/credentials" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d @- <<'EOF'
+          {
+            "auth": {
+              "type": "environment_variable",
+              "secret_name": "<ENV_VAR_NAME>",
+              "secret_value": "<secret-from-your-secrets-manager>",
+              "networking": {"type": "limited", "allowed_hosts": ["<host-the-key-is-for>"]},
+              "injection_location": {"header": true, "body": false}
+            },
+            "display_name": "<credential-name>"
+          }
+          EOF
+    note: "Environment variable credentials are not supported with self-hosted sandboxes, and a client that signs requests with the secret, such as AWS SigV4, cannot use one."
+  vaultIds:
+    verified: "2026-12-05"
+    steps:
+      - "Create one vault per end user or workload, with a display_name and metadata that map it back to your own records."
+      - "Add only that user's or workload's credentials to it."
+      - "In each session or deployment create request, pass only that user's or workload's vault in vault_ids, as in the block below."
+      - "Put vaults of different trust levels in separate workspaces."
+      - "To revoke access, delete the vault or the credential."
+    code:
+      - lang: bash
+        label: Create a vault and pass it to one session
+        url: https://platform.claude.com/docs/en/managed-agents/vaults#reference-the-vault-at-session-creation
+        text: |
+          # One vault per end user or workload
+          curl --fail-with-body -sS https://api.anthropic.com/v1/vaults \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{"display_name": "<end-user-or-workload>", "metadata": {"external_user_id": "<your-user-id>"}}'
+
+          # Pass only that vault to that user's session
+          curl --fail-with-body -sS https://api.anthropic.com/v1/sessions \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{"agent": "<agent-id>", "environment_id": "<environment-id>", "vault_ids": ["<that-users-vault-id>"]}'
+    note: "Vaults are workspace-scoped, so any key with access to the workspace can reference any vault in it, which is why trust levels need separate workspaces."
+  githubAuthorizationToken:
+    verified: "2026-12-05"
+    steps:
+      - "On GitHub, click your profile picture, then Settings › Developer settings › Personal access tokens › Fine-grained tokens, and click Generate new token."
+      - "Enter a Token name and choose an Expiration."
+      - "Under Resource owner, select the organisation that owns the repository."
+      - "Under Repository access, select Only select repositories and pick the one repository the session mounts."
+      - "Under Permissions, grant only what the agent needs, with write access only if it must push."
+      - "Click Generate token and store it in your secrets manager."
+      - "Pass it as authorization_token on the session's github_repository resource, as in the block below."
+    code:
+      - lang: bash
+        label: Mount a repository with a fine-grained token
+        url: https://platform.claude.com/docs/en/managed-agents/github
+        text: |
+          curl -fsS https://api.anthropic.com/v1/sessions \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d @- <<'JSON'
+          {
+            "agent": "<agent-id>",
+            "environment_id": "<environment-id>",
+            "resources": [
+              {
+                "type": "github_repository",
+                "url": "https://github.com/<org>/<repo>",
+                "mount_path": "/workspace/repo",
+                "authorization_token": "<fine-grained-token>"
+              }
+            ]
+          }
+          JSON
+    note: "The token steps follow GitHub's own guide (docs.github.com, Creating a fine-grained personal access token), and the token stays usable in the sandbox for the whole session."
+  memoryStoreAccess:
+    verified: "2026-12-05"
+    steps:
+      - "For each memory store a session attaches, decide whether the agent must write to it."
+      - "In the session create request's resources, set access to read_only on every memory_store entry the agent need not write, as in the block below."
+      - "Attach stores only when creating the session, since a running session cannot add or remove one."
+    code:
+      - lang: bash
+        label: Attach a memory store read-only
+        url: https://platform.claude.com/docs/en/managed-agents/memory#attach-a-memory-store-to-a-session
+        text: |
+          curl -s https://api.anthropic.com/v1/sessions \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{
+              "agent": "<agent-id>",
+              "environment_id": "<environment-id>",
+              "resources": [
+                {"type": "memory_store", "memory_store_id": "<memory-store-id>", "access": "read_only"}
+              ]
+            }'
+    note: "access defaults to read_write when omitted, and read_only is enforced at the filesystem level, so the mount rejects writes."
+  sessionAgentVersion:
+    verified: "2026-12-05"
+    steps:
+      - "After each reviewed agent update, record the version number the response returns."
+      - "In every session create request, pass agent as an object with type agent, the agent's id and that version, as in the block below."
+      - "Deployments keep the agent version they were created with; after review, update a deployment passing the agent again to move it on."
+      - "Use agent_with_overrides only in test sessions."
+      - "To roll back, create sessions with the previous version number."
+    code:
+      - lang: bash
+        label: Create a session pinned to an agent version
+        url: https://platform.claude.com/docs/en/managed-agents/sessions
+        text: |
+          # Replace 1 with the version your pipeline approved
+          curl -fsSL https://api.anthropic.com/v1/sessions \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{
+              "agent": {"type": "agent", "id": "<agent-id>", "version": 1},
+              "environment_id": "<environment-id>"
+            }'
+    note: "Passing the agent ID as a plain string runs the latest version, so a newly saved definition reaches every session that does so."
+  sessionBudget:
+    verified: "2026-12-05"
+    steps:
+      - "Estimate what one run costs from the list_cost of earlier sessions."
+      - "In every session create request, set budget type limit with max_list_cost amount in whole US cents, written as a string, and currency USD."
+      - "On each deployment, set the same budget object so every run it starts is capped, as in the block below."
+      - "Review a session that reaches its budget before changing or removing the cap."
+    code:
+      - lang: bash
+        label: Budget on a session and on a deployment
+        url: https://platform.claude.com/docs/en/managed-agents/budgets
+        text: |
+          # Session: amount is whole US cents as a string ("125" is $1.25)
+          curl -sS --fail-with-body https://api.anthropic.com/v1/sessions \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{
+              "agent": "<agent-id>",
+              "environment_id": "<environment-id>",
+              "budget": {"type": "limit", "max_list_cost": {"amount": "<cents-per-run>", "currency": "USD"}}
+            }'
+
+          # Deployment: the cap is copied onto each session it starts
+          curl --fail-with-body -sS "https://api.anthropic.com/v1/deployments/<deployment-id>?beta=true" \
+            -H "x-api-key: $ANTHROPIC_API_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            -H "anthropic-beta: managed-agents-2026-04-01" \
+            -H "content-type: application/json" \
+            -d '{"budget": {"type": "limit", "max_list_cost": {"amount": "<cents-per-run>", "currency": "USD"}}}'
+    note: "A budget cannot be added to a session created without one, and spend can pass the cap by the model request already in flight on each thread."
+  workspaceSpendLimits:
+    verified: "2026-12-05"
+    steps:
+      - "Open Spend limits in the Claude Console (platform.claude.com/spending/spend-limits)."
+      - "Under Workspace limits, select the agent workspace from the dropdown."
+      - "Click Set limit (or Adjust limit) next to Monthly spend limit and enter the monthly cap."
+      - "Click Add notification (or Edit) next to Email notifications and set the amount that sends an alert."
+      - "Repeat for each agent workspace."
+    note: "Anthropic documents no API for workspace spend limits, email alerts appear only where Anthropic bills you directly, and a limit on the default workspace might not stop Managed Agents sessions."
+  webhooks:
+    verified: "2026-12-05"
+    steps:
+      - "In the Claude Console, open the Webhooks page (platform.claude.com/settings/webhooks) and select the agent workspace in the workspace picker."
+      - "Add an endpoint whose URL is HTTPS on port 443, with a publicly resolvable hostname that feeds your alerting."
+      - "Under Event types, subscribe to session.status_idled, session.budget_reached and session.status_terminated."
+      - "Also subscribe to agent.created, agent.updated, agent.archived and agent.deleted."
+      - "Also subscribe to environment.created, environment.updated, environment.archived and environment.deleted."
+      - "Also subscribe to vault_credential.created, vault_credential.archived, vault_credential.deleted and vault_credential.refresh_failed."
+      - "Copy the whsec_ signing secret, shown only once, into your secrets manager and give it to your receiver as ANTHROPIC_WEBHOOK_SIGNING_KEY."
+      - "Repeat for each agent workspace."
+    note: "Anthropic documents no API to register endpoints, and an event is dropped after three failed attempts, so reconcile by listing resources through the API."
+  complianceActivityFeed:
+    verified: "2026-12-05"
+    steps:
+      - "Enterprise: as the primary owner, open claude.ai Organization settings › API (claude.ai/admin-settings/api-access) and enable the Compliance API by accepting the EFS and Enterprise Data Controls terms."
+      - "Standalone Console: as an organization admin, turn on the Compliance API toggle on the Compliance page (platform.claude.com/data-controls/compliance)."
+      - "Enterprise: in the Keys section of the API page, click Create key, name it, select read:compliance_activities and click Create."
+      - "Standalone Console: create an Admin API key on the Admin keys page (platform.claude.com/keys/admin-keys) after the toggle is on."
+      - "Copy the secret, shown only once, into your secrets manager."
+      - "Point your SIEM collector at the Activity Feed, polling with created_at.gte set to its last poll time, as in the block below."
+      - "Alert on platform_agent_updated, platform_agent_session_created and platform_vault_credential_created activities."
+    code:
+      - lang: bash
+        label: Compliance API, pull the Activity Feed
+        url: https://platform.claude.com/docs/en/manage-claude/compliance-activity-feed
+        text: |
+          # Standalone Console organisations: use $ANTHROPIC_ADMIN_KEY instead
+          curl --fail-with-body -sS -G \
+            "https://api.anthropic.com/v1/compliance/activities" \
+            -H "x-api-key: $ANTHROPIC_COMPLIANCE_ACCESS_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            --data-urlencode "created_at.gte=<last-poll-time>" \
+            --data-urlencode "limit=100"
+    note: "Nothing is recorded while the Compliance API is off and it cannot be recovered later, and a Console organisation linked to a parent has it enabled by the parent."
+  shInferenceProvider:
+    verified: "2026-12-05"
+    steps:
+      - "Open the server's settings file: compose.config.yaml beside docker-compose.yml, or the server.config value in your server Helm chart values file."
+      - "Set inference.provider to the provider your data agreements cover (anthropic, bedrock, vertex, foundry or gateway) with that provider's required fields, as in the block below."
+      - "On Kubernetes, create a service account with your cloud's workload identity annotation, set server.serviceAccountName to it, and on AKS also set server.azureWorkloadIdentity to true."
+      - "On Docker Compose, add any variable the provider needs to the environment: list of the cma-server service in docker-compose.yml, set its value in .env and run docker compose up -d."
+      - "Restart the server: docker compose restart cma-server, or helm upgrade then kubectl -n cma-server rollout restart deployment -l anthropic.com/role=server."
+      - "Check the server log for the line upstream credential resolved naming your provider."
+    code:
+      - lang: yaml
+        label: Settings file, Amazon Bedrock
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/inference-provider#amazon-bedrock
+        text: |
+          inference:
+            provider: bedrock
+            region: <aws-region>
+    note: "Under any provider but anthropic the server ignores ANTHROPIC_API_KEY, and the log line proves only that a credential was found, not that a model is enabled."
+  shMcpAllowedHostnames:
+    verified: "2026-12-05"
+    steps:
+      - "Open the server's settings file (compose.config.yaml, or server.config in the server chart's values file)."
+      - "Under mcp.allowed_hostnames, list your MCP gateway's hostname, or each approved server's, exactly as in the block below."
+      - "List a hostname under mcp.private_hostnames only if it resolves to 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16 and you control its DNS records."
+      - "Restart the server and check that saving an agent naming an unlisted MCP host is refused."
+    code:
+      - lang: yaml
+        label: Settings file, MCP allowlist
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/differences#mcp-servers-need-an-allowlist-entry
+        text: |
+          mcp:
+            allowed_hostnames:
+              - <mcp-gateway-hostname>
+    note: "Hosts match exactly, with no wildcards or subdomains, and an MCP server URL must use https unless the server is on the loopback address."
+  shGitPushRefs:
+    verified: "2026-12-05"
+    steps:
+      - "Open the server's settings file (compose.config.yaml, or server.config in the server chart's values file)."
+      - "Set git.allowed_hostnames to your Git host and git.allowed_push_refs to a branch prefix ending in /, as in the block below."
+      - "On your Git host, protect the branches under that prefix so force pushes are refused."
+      - "Restart the server."
+      - "Name the branch in your prompts, since agents are not told the list."
+    code:
+      - lang: yaml
+        label: Settings file, Git host and push branches
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/differences#git-repositories-need-an-allowlist-entry
+        text: |
+          git:
+            allowed_hostnames:
+              - <git-host>
+            allowed_push_refs:
+              - refs/heads/agent/
+    note: "The server always refuses pushes that delete a branch or touch a tag, but not force pushes, and its log says ok even for a push your host refused."
+  shWebTools:
+    verified: "2026-12-05"
+    steps:
+      - "Open the server's settings file (compose.config.yaml, or server.config in the server chart's values file)."
+      - "Where agents read the web, set web_tools.allowed_domains to the sites they need, as in the block below; this also turns the tools on."
+      - "Where no agent reads the web, leave the web_tools section out, so the tools stay off."
+      - "Restart the server, then update any agent whose own domain lists ask for more, since it cannot start a session until you do."
+    code:
+      - lang: yaml
+        label: Settings file, web tools allowlist
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/configuration-reference#web-tools-and-skills
+        text: |
+          web_tools:
+            allowed_domains:
+              - <site-agents-need>
+    note: "An entry covers its subdomains, and web_tools takes allowed_domains or blocked_domains, not both."
+  shEgressGateway:
+    verified: "2026-12-05"
+    steps:
+      - "Docker Compose: from the directory that holds docker-compose.yml, add CMA_EGRESS__ALLOWED_HOSTNAMES with the exact hostnames and the COMPOSE_FILE line to .env, and start the stack, as in the first block."
+      - "Docker Compose: do not add an egress section to compose.config.yaml, since the gateway's Compose file sets the other egress settings."
+      - "Kubernetes: build and push the cma-egress image, and create the gateway's certificate authority and key as the page shows."
+      - "Kubernetes: if the environment has run sessions, remove their sandboxes as the page shows, which also deletes each sandbox's workspace."
+      - "Kubernetes: turn on egressGateway and list server.config.egress.allowed_hostnames in cma-server-values.yaml, as in the second block, and run the server chart's helm upgrade."
+      - "Kubernetes: set egress.mode to gateway with its gateway block in cma-values.yaml and run helm upgrade cma kubernetes/chart --namespace cma -f cma-values.yaml --wait."
+      - "List every host the agents' commands download from, package hosts included, with no wildcards."
+      - "Check it: in a session, printenv on the credential shows a cma_ph_ placeholder and a request to an unlisted host gets a 403."
+    code:
+      - lang: bash
+        label: Docker Compose, turn on the egress gateway
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/agent-identity#turn-on-the-gateway-in-the-compose-stack
+        text: |
+          echo 'CMA_EGRESS__ALLOWED_HOSTNAMES=<host-one>,<host-two>' >> .env
+          echo 'COMPOSE_FILE=docker-compose.yml:docker-compose.egress.yml' >> .env
+          docker compose up --build -d
+      - lang: yaml
+        label: Kubernetes, cma-server-values.yaml
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/agent-identity#turn-on-the-gateway-on-kubernetes
+        text: |
+          egressGateway:
+            enabled: true
+            proxyAddress: <free-service-ip>:3128
+          server:
+            config:
+              egress:
+                allowed_hostnames:
+                  - <host-agents-need>
+    note: "The sandbox chart does not offer the gateway on AKS, and each environment variable credential must use limited networking with hosts on this list and injection_location header true."
+  shSandboxEgressMode:
+    verified: "2026-12-05"
+    steps:
+      - "Open cma-values.yaml, the sandbox chart's values file."
+      - "Set egress.mode to closed, or to gateway once the egress gateway is on, replacing publicInternet from the install sample, as in the block below."
+      - "Keep the file's other egress values, such as clusterCIDRs and cmaServer."
+      - "Run helm upgrade cma kubernetes/chart --namespace cma -f cma-values.yaml --wait."
+    code:
+      - lang: yaml
+        label: cma-values.yaml, closed egress
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/kubernetes#what-sandboxes-can-reach
+        text: |
+          egress:
+            mode: closed   # keep the file's other egress values, such as clusterCIDRs and cmaServer
+    note: "closed is the chart's default but the page's install sample sets publicInternet, and on AKS the chart accepts only publicInternet."
+  shSandboxRuntimeClass:
+    verified: "2026-12-05"
+    steps:
+      - "GKE: run sandboxes on a GKE Sandbox node pool and set platform to gke."
+      - "Amazon EKS: register gVisor's runsc as a containerd handler named runsc on a node group labelled and tainted cma.anthropic.com/sandbox-node=true, and set platform to eks so the chart registers the gvisor RuntimeClass."
+      - "AKS: use a node pool with Pod Sandboxing, the same label and taint, and set platform to aks."
+      - "Any other cluster: create a RuntimeClass for gVisor or another sandboxed runtime, set platform to generic and put its name in runtimeClass.name, as in the block below."
+      - "Run helm upgrade cma kubernetes/chart --namespace cma -f cma-values.yaml --wait."
+    code:
+      - lang: yaml
+        label: cma-values.yaml, other clusters
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/kubernetes#other-clusters
+        text: |
+          platform: generic
+          runtimeClass:
+            name: <sandboxed-runtimeclass-name>
+    note: "The archive's kubernetes/chart/examples/ folder has a complete values file for each kind of cluster."
+  shAuthIssuers:
+    verified: "2026-12-05"
+    steps:
+      - "In your IdP, register the server as an API with an identifier that no other deployment lists, such as api://cma-server, and have clients request tokens for it."
+      - "Open the server's settings file (compose.config.yaml, or server.config in the server chart's values file)."
+      - "Add an auth.issuers entry with name, issuer_url equal to your tokens' iss claim, and that identifier in audiences, as in the block below."
+      - "Under roles, map admin to exact group names only, and developer or user to the groups that build or run agents."
+      - "Leave default_role unset on a restricted deployment."
+      - "With Microsoft Entra ID, also set subject_claim to oid."
+      - "Restart the server and check that each token-authenticated request logs auth=oidc with the issuer's name."
+    code:
+      - lang: yaml
+        label: Settings file, single sign-on issuer
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/configure#add-your-identity-provider
+        text: |
+          auth:
+            issuers:
+              - name: <idp-name>
+                issuer_url: https://<your-idp-issuer>
+                audiences: [api://<this-deployment>]
+                roles:
+                  - group: <exact-admin-group>
+                    role: admin
+                  - group: <agent-builders-group>
+                    role: developer
+                  - group: <agent-users-group>
+                    role: user
+    note: "admin sees everything and can start a session with any user's vault, while developer and user see only what they created, and the server API key keeps admin access until auth.refuse_server_api_key is true."
+  shSecretStore:
+    verified: "2026-12-05"
+    steps:
+      - "Open the server's settings file (compose.config.yaml, or server.config in the server chart's values file)."
+      - "Add a secret_store section with your secret manager's type, a prefix reserved for this deployment and its region, project or vault_url, as in the block below."
+      - "Give the server one identity confined to the prefix using the matching file in the archive's iam/ directory, such as aws-secrets-manager-policy.json."
+      - "Run validate-store where the server runs, for example docker compose exec cma-server /opt/cma-server/bin/linux_amd64/cma-server validate-store -config /etc/cma-server/config.yaml, and check the last line says pass."
+      - "Restart the server."
+    code:
+      - lang: yaml
+        label: Settings file, AWS Secrets Manager
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/agent-identity#secret-manager
+        text: |
+          secret_store:
+            type: aws_secrets_manager
+            region: <aws-region>
+            prefix: <deployment-prefix>/
+    note: "Choose the settings once, since after a change to the type, prefix or location the server no longer finds the secrets it wrote before, and credentials saved before any secret manager was set stay in the database."
+  shAllowUnencryptedCredentials:
+    verified: "2026-12-05"
+    steps:
+      - "Supply CMA_STORE__CREDENTIALS_ENCRYPTION_KEY, 32 random bytes in base64, from a secret in the server's environment, never in the settings file; the Docker Compose and Kubernetes installs set it."
+      - "In the settings file, set store.allow_unencrypted_credentials to false or leave it out, as in the block below."
+      - "Remove any CMA_STORE__ALLOW_UNENCRYPTED_CREDENTIALS variable from the server's environment."
+      - "Restart the server and check that it starts."
+    code:
+      - lang: yaml
+        label: Settings file, refuse plain-text credentials
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/configuration-reference#database
+        text: |
+          store:
+            allow_unencrypted_credentials: false
+    note: "The server does not start without the key unless this is true, and true has no effect with the Compose or Helm chart installs or when git.allowed_hostnames lists a host."
+  shAgentIdentity:
+    verified: "2026-12-05"
+    steps:
+      - "Choose an https:// issuer URL with no path on a static host you keep, not the server's own address."
+      - "Create the RSA signing key with the page's openssl genpkey command, then keep it in your secret manager (key_secret) or use a key in AWS KMS or Google Cloud KMS (kms_key)."
+      - "Publish the public keys with the server's export-issuer command and serve the issuer-files folder at the issuer's root as application/json."
+      - "List the MCP gateway's hostname in mcp.allowed_hostnames and add the agent_identity section to the settings file, leaving token_lifetime at 5m, as in the block below."
+      - "Restart the server (docker compose up -d on Compose)."
+      - "On each agent's MCP server entry for the gateway, add auth with type agent_token and the gateway's audience."
+      - "Copy the mcp and agent_identity sections into check-gateway.yaml as the page shows, run ./cma-server check-gateway -config check-gateway.yaml with an allowed agent's ID and the gateway's URL, and check it prints check-gateway: PASS."
+    code:
+      - lang: yaml
+        label: Settings file, agent identity
+        url: https://platform.claude.com/docs/en/managed-agents/self-hosted/agent-identity#set-up-the-issuer
+        text: |
+          agent_identity:
+            issuer: https://<issuer-hostname>
+            key_secret: <signing-key-secret-name>
+            token_lifetime: 5m
+            direct:
+              audiences:
+                - audience: https://<mcp-gateway-hostname>
+                  urls:
+                    - https://<mcp-gateway-hostname>
+    note: "key_secret names the secret in your secret manager without secret_store.prefix, token_lifetime can be at most 15m, and a token already sent stays valid until it expires."
+  shOpenTelemetry:
+    verified: "2026-12-05"
+    steps:
+      - "On Docker Compose, add the standard OpenTelemetry exporter variables that point at your collector to the environment: list of the cma-server service in docker-compose.yml, and set their values in .env."
+      - "Run docker compose up -d, since a restart does not reread .env."
+      - "On Kubernetes, turn telemetry on through the server Helm chart's values file, set server.telemetry.prometheus.scraper.namespace to Prometheus's namespace if it scrapes port 9464, and run helm upgrade."
+      - "If you expose metrics with OTEL_METRICS_EXPORTER set to prometheus, keep port 9464 reachable only from your Prometheus with a NetworkPolicy, since the endpoint asks for no credential."
+      - "Ship the server's standard-error log, which Docker, Kubernetes or your service manager collects, to your SIEM."
+    note: "Anthropic names only OTEL_METRICS_EXPORTER on its pages and documents no settings-file key for traces, so take the other variable names from the OpenTelemetry specification."

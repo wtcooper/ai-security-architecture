@@ -1106,14 +1106,14 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Claude Agent SDK | anthropic | Multi-agent workflow | 2026-10 | 23/23 | _none_ | 26 | 2026-12-03 |  |
 | Claude in Chrome (Claude for Chrome) | anthropic | Browser AI agents & extensions | 2026-09 | 16/16 | _none_ | 20 | 2026-11-21 |  |
 | Claude Code | anthropic | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 38 | 2026-12-03 |  |
-| Claude Code on the web (cloud sessions) | anthropic | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 25 | 2026-11-21 |  |
-| Claude Cowork | anthropic | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 29 | 2026-11-21 |  |
-| Claude Cowork in the cloud | anthropic | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 21 | 2026-10-30 |  |
+| Claude Code on the web (cloud sessions) | anthropic | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 25 | 2026-12-05 |  |
+| Claude Cowork | anthropic | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 29 | 2026-12-05 |  |
+| Claude Cowork in the cloud | anthropic | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 21 | 2026-12-05 |  |
 | Claude (claude.ai) | anthropic | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 29 | 2026-12-03 |  |
 | Claude Desktop (local MCP servers, desktop extensions and device policy) | anthropic | Third-party coding & desktop agents | 2026-10 | 19/19 | _none_ | 27 | 2026-11-29 |  |
 | Claude Duet | anthropic | Persistent managed agents | 2026-10 | 16/16 | _none_ | 8 | 2026-10-30 |  |
 | Claude for Microsoft 365 (Excel, PowerPoint, Word, Outlook add-ins) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 19 | 2026-10-30 |  |
-| Claude Managed Agents | anthropic | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 38 | 2026-11-26 |  |
+| Claude Managed Agents | anthropic | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 38 | 2026-12-05 |  |
 | Claude Ship (Code Review, PR Steward, Claude Approvals) | anthropic | Agentic software factory | 2026-11 | 21/21 | _none_ | 16 | 2026-11-26 |  |
 | Claude Tag (Claude in Slack) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 22 | 2026-10-30 |  |
 | Amazon Bedrock AgentCore | aws | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 40 | 2026-12-03 |  |
@@ -1135,10 +1135,10 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | GitHub MCP server | github | Remote MCP server you publish | 2026-09 | 13/13 | _none_ | 23 | 2026-10-30 |  |
 | Google Agent Development Kit (ADK) | google | Agent-to-agent federation across platforms | 2026-11 | 8/13 | Access Policy Administration, AI Vendor Risk Assessment, Agent Kill Switch and Quarantine, Memory Hardening, Tool and MCP Server Integrity | 13 | 2026-11-25 |  |
 | Gemini Enterprise Agent Platform Agent Runtime (Vertex AI Agent Engine) | google | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 34 | 2026-12-03 |  |
-| Gemini in Chrome (with Chrome auto browse) | google | Browser AI agents & extensions | 2026-10 | 16/16 | _none_ | 17 | 2026-10-30 |  |
-| Gemini CLI | google | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 35 | 2026-11-21 |  |
-| Gemini Enterprise app (assistant, search and connected-data actions) | google | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 25 | 2026-11-25 |  |
-| Gemini Enterprise Workflow Builder (chat agents and workflows) | google | UI/low-code managed agent runtime | 2026-10 | 12/12 | _none_ | 13 | 2026-11-21 |  |
+| Gemini in Chrome (with Chrome auto browse) | google | Browser AI agents & extensions | 2026-10 | 16/16 | _none_ | 17 | 2026-12-05 |  |
+| Gemini CLI | google | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 35 | 2026-12-05 |  |
+| Gemini Enterprise app (assistant, search and connected-data actions) | google | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 25 | 2026-12-05 |  |
+| Gemini Enterprise Workflow Builder (chat agents and workflows) | google | UI/low-code managed agent runtime | 2026-10 | 12/12 | _none_ | 13 | 2026-12-05 |  |
 | LangChain and LangGraph | langchain | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-11-21 |  |
 | LM Studio | lmstudio | Local model runtime | 2026-09 | 12/12 | _none_ | 13 | 2026-10-30 |  |
 | Lovable (builder agent, built-in backend and publishing) | lovable | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 42 | 2026-11-25 |  |
@@ -1146,9 +1146,9 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Microsoft Agent Framework | microsoft | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-11-21 |  |
 | Apps in Copilot Studio and Copilot Cowork | microsoft | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 21 | 2026-11-25 |  |
 | Microsoft Copilot in Edge (Microsoft 365 Copilot Chat in the Edge for Business side pane, Cowork browser use) | microsoft | Browser AI agents & extensions | 2026-10 | 16/16 | _none_ | 18 | 2026-11-21 |  |
-| Microsoft Copilot Studio (agents, knowledge, tools and connectors, autonomous triggers, computer use) | microsoft | UI/low-code managed agent runtime | 2026-09 | 12/12 | _none_ | 33 | 2026-11-21 |  |
+| Microsoft Copilot Studio (agents, knowledge, tools and connectors, autonomous triggers, computer use) | microsoft | UI/low-code managed agent runtime | 2026-09 | 12/12 | _none_ | 33 | 2026-12-05 |  |
 | Microsoft Foundry Agent Service (prompt agents, hosted agents, Responses API) | microsoft | Managed agent service in your cloud | 2026-11 | 21/21 | _none_ | 49 | 2026-12-03 |  |
-| Microsoft 365 Copilot (Microsoft Copilot app, Copilot Chat, in-app Copilot, agents and connectors) | microsoft | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 16 | 2026-12-02 |  |
+| Microsoft 365 Copilot (Microsoft Copilot app, Copilot Chat, in-app Copilot, agents and connectors) | microsoft | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 16 | 2026-12-05 |  |
 | MLflow Tracking Server and Model Registry | mlflow | Model training & release pipeline | 2026-09 | 12/13 | AI Telemetry Logging and Monitoring | 29 | 2026-10-30 |  |
 | Hermes Agent | nous | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 38 | 2026-10-30 |  |
 | Ollama | ollama | Local model runtime | 2026-09 | 12/12 | _none_ | 19 | 2026-10-30 |  |

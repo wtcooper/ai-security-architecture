@@ -1,0 +1,258 @@
+product: toolM365Copilot
+settings:
+  copilotUserAccess:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Microsoft 365 admin center."
+      - "Select Agents › Settings › User access."
+      - "Select Specific users or groups."
+      - "Choose the Entra groups licensed for Copilot."
+      - "Select Save."
+    note: "Console only, with no documented API; it is the tenant-wide ceiling for every agent and plugin, connectors included, and the row's page now redirects to the Microsoft Agent 365 admin docs."
+  tenantRestrictionsV2:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Entra admin center as a Security Administrator and browse to Entra ID › External Identities › Cross-tenant access settings."
+      - "Select the Default settings tab, scroll to Tenant restrictions and select Edit tenant restrictions defaults, selecting Create policy first if no Policy ID exists."
+      - "Copy the Tenant ID and Policy ID values."
+      - "On the External users and groups tab, set Access status to Block access."
+      - "On the External applications tab, set Access status to Block access and Applies to All external applications, then select Save."
+      - "Under Organizational settings, add the Microsoft accounts organization (tenant ID 9188040d-6c67-4c5b-b112-36a304b66dad) and open its Tenant restrictions."
+      - "Select Customize settings, set External users and groups to Block access for All Microsoft Accounts users and groups, set External applications to Block access for All external applications, and select Save."
+      - "Turn on universal tenant restrictions in Global Secure Access, or have the proxy send sec-Restrict-Tenant-Access-Policy: <tenant-id>:<policy-id> to the Microsoft sign-in domains."
+      - "Stop sending the v1 restrict-msa header to login.live.com."
+    code:
+      - lang: json
+        label: "Graph, PATCH /policies/crossTenantAccessPolicy/default"
+        url: https://learn.microsoft.com/en-us/graph/api/crosstenantaccesspolicyconfigurationdefault-update?view=graph-rest-1.0
+        text: |
+          {
+            "tenantRestrictions": {
+              "usersAndGroups": {
+                "accessType": "blocked",
+                "targets": [
+                  {
+                    "target": "AllUsers",
+                    "targetType": "user"
+                  }
+                ]
+              },
+              "applications": {
+                "accessType": "blocked",
+                "targets": [
+                  {
+                    "target": "AllApplications",
+                    "targetType": "application"
+                  }
+                ]
+              }
+            }
+          }
+    note: "The policy does nothing until the proxy or Global Secure Access signals it, proxy enforcement needs TLS inspection of the sign-in domains, and blocking Microsoft accounts does not stop Autopilot, Windows Update or B2B consumer sign-ins."
+  dlpCopilotPrompts:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Purview portal."
+      - "Go to Data Loss Prevention › Policies and select + Create policy."
+      - "Select the Custom template, then Custom policy, and enter a name."
+      - "On the Locations page, set the Microsoft Copilot, Copilot Chat, and Copilot Cowork location to on."
+      - "Add a rule with the Content contains › Sensitive information types condition and choose the credential, national ID and client account number types."
+      - "Set the action to Prevent Copilot and Cowork from processing content › Processing prompts."
+      - "Save and turn on the policy."
+    note: "Preview, still rolling out, built-in and custom sensitive information types only, with no documented cmdlet for the prompt action; the location is now named Microsoft Copilot, Copilot Chat, and Copilot Cowork."
+  dlpCopilotLabels:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Purview portal."
+      - "Go to Data Loss Prevention › Policies and select + Create policy."
+      - "Select the Custom template, then Custom policy, and enter a name."
+      - "On the Locations page, set the Microsoft Copilot, Copilot Chat, and Copilot Cowork location to on."
+      - "Add a rule with the Content contains › Sensitivity labels condition and choose the firm's highest label."
+      - "Set the action to Prevent Copilot and Cowork from processing content."
+      - "Save and turn on the policy."
+    code:
+      - lang: powershell
+        label: "Security & Compliance PowerShell, label exclusion"
+        url: https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/new-dlpcompliancepolicy
+        text: |
+          # Run in Security & Compliance PowerShell; Get-Label lists label GUIDs
+          $guidVar = "<highest-label-guid>"
+          $loc = '[{"Workload":"Applications","Location":"470f2276-e011-4e9d-a6ec-20768be3a4b0","Inclusions":[{"Type":"Tenant","Identity":"All"}]}]'
+          New-DLPCompliancePolicy -Name "<policy-name>" -Locations $loc -EnforcementPlanes @("CopilotExperiences")
+          $advRule = @{
+            "Version" = "1.0"
+            "Condition" = @{
+              "Operator" = "And"
+              "SubConditions" = @(
+                @{
+                  "ConditionName" = "ContentContainsSensitiveInformation"
+                  "Value" = @(
+                    @{
+                      "groups" = @(
+                        @{
+                          "Operator" = "Or"
+                          "labels" = @(
+                            @{
+                              "name" = $guidVar
+                              "type" = "Sensitivity"
+                            }
+                          )
+                          "name" = "Default"
+                        }
+                      )
+                    }
+                  )
+                }
+              )
+            }
+          } | ConvertTo-Json -Depth 100
+          New-DLPComplianceRule -Name "<rule-name>" -Policy "<policy-name>" -AdvancedRule $advRule -RestrictAccess @(@{setting="ExcludeContentProcessing";value="Block"})
+    note: "Labelled items can still appear in citations though Copilot does not use their content, the location is now named Microsoft Copilot, Copilot Chat, and Copilot Cowork, and Microsoft's $loc example nests double quotes, fixed here."
+  restrictedContentDiscovery:
+    verified: "2026-12-05"
+    steps:
+      - "In the SharePoint admin center, expand Sites and select Active sites."
+      - "Select a site that the oversharing reports flagged."
+      - "Open the Settings tab, and then turn Restrict content from Microsoft Copilot on."
+      - "Select Save."
+      - "When the site's permissions are fixed, turn Restrict content from Microsoft Copilot off and select Save."
+    code:
+      - lang: powershell
+        label: "SharePoint Online PowerShell, Set-SPOSite"
+        url: https://learn.microsoft.com/en-us/powershell/module/microsoft.online.sharepoint.powershell/set-sposite?view=sharepoint-ps
+        text: |
+          # On for a flagged site; set $false once its permissions are fixed
+          Set-SPOSite -Identity "<flagged-site-url>" -RestrictContentOrgWideSearch $true
+    note: "Needs Copilot licensing and SharePoint Advanced Management, does not change anyone's permissions, and on sites with over 500,000 items the index update can take more than a week."
+  dspmRiskAssessments:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Purview portal and select Solutions › DSPM."
+      - "Accept the initial setup tasks if prompted, so the default assessment starts."
+      - "Go to Discover › Data risk assessments and confirm the Default assessment shows at the top of the page."
+      - "Select Create custom assessment."
+      - "Choose all users, and the client-engagement SharePoint sites as the data sources to scan."
+      - "Run the assessment and wait for its status to show Completed."
+      - "When it expires after 30 days, duplicate it with the same selections to run it again."
+    note: "Console only, with no documented API; the default assessment runs weekly over the top 100 SharePoint sites by usage, its first results take four days, and Export saves results as Excel, CSV, JSON or TSV."
+  dataAccessGovernanceReports:
+    verified: "2026-12-05"
+    steps:
+      - "Each month, sign in to the SharePoint admin center as a SharePoint administrator."
+      - "In the left pane, expand Reports and then select Data access governance."
+      - "Run the Sharing links and Shared with 'Everyone except external users' activity reports."
+      - "Each quarter, also run the Site permissions across your organization snapshot report."
+      - "From the results, list the sites with the broadest exposure."
+      - "Turn on Restricted Content Discovery for each listed site."
+      - "Use Site access review to ask each listed site's owner to review and update its permissions."
+      - "Turn Restricted Content Discovery off for a site once its owner has fixed the permissions."
+    note: "A practice with console steps only; with Microsoft 365 E5 but without SharePoint Advanced Management, snapshot reports and remedial actions are not available."
+  webSearch:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft 365 Apps admin center and accept the terms on first use."
+      - "Under Customization, select Policy Management."
+      - "On the Policy configurations page, select Create."
+      - "On the Start with the basics page, enter a name and select Next."
+      - "On the Choose the scope page, select all users, then select Next."
+      - "On the Configure Settings page, search for Allow web search in Copilot and set it to Enabled in Microsoft Copilot and Microsoft Copilot Chat."
+      - "Select Next to review, then select Create."
+    note: "Only the Cloud Policy service carries this policy, with no other documented API; unconfigured, web search stays on unless optional connected experiences are off, while GCC and DoD tenants keep it off until it is set."
+  agentPluginAccess:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, go to Agents › Settings › Agent and plugin access."
+      - "Leave Allow agents and plugins built by Microsoft selected."
+      - "Leave Allow agents and plugins built by your organization selected."
+      - "Clear Allow agents and plugins built by external publishers."
+      - "Select Save."
+      - "For each approved external connector, go to Copilot › Connectors › Your connections, open it and set its Staged rollout to the users or groups that need it."
+    note: "Console only, with no documented API; clearing external publishers sets their connectors' staged rollout to No users, including future ones, and a setting on an individual connector overrides the bulk choice."
+  agentRequests:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft 365 admin center and select Agents › All agents › Requests."
+      - "Select the requested agent and confirm its capabilities, data sources, security and permissions, and custom actions."
+      - "If the request names no owner or states no data scope, select the ellipses next to the agent and select Reject submission."
+      - "For an agent that passes, select Publish to store in the agent details pane."
+      - "Select only the users or groups that need the agent, then select Next."
+      - "Choose the policy template that applies, then select Next."
+      - "In Review permissions, grant admin consent only for permissions within the stated data scope, then select Next."
+      - "Select Publish."
+    note: "A practice with console steps only; the review itself is the control, and the row's page now redirects to the Microsoft Agent 365 admin docs."
+  connectorStaging:
+    verified: "2026-12-05"
+    steps:
+      - "In the Microsoft 365 admin center, go to Copilot › Connectors › Your connections."
+      - "Select the connector."
+      - "Open Staged rollout and select the users or groups that need the connector."
+      - "Save the change."
+      - "Repeat for every connector, and refresh the admin center after up to 10 minutes to confirm the staged rollout."
+    note: "Console only, with no documented API; staging can narrow but not widen the User access population, and without it new connectors reach all users."
+  coworkAccess:
+    verified: "2026-12-05"
+    steps:
+      - "Put the pilot users in a Microsoft Entra security group."
+      - "In the Microsoft 365 admin center, go to Copilot › Cost Management › Configuration and select + Add spending policy."
+      - "On the Scope user and group step, choose Specific groups and select the pilot group."
+      - "On the Select agents and services step, select Cowork."
+      - "Set limits, choose a billing method, and create the policy."
+      - "Open every other spending policy that selects Cowork and clear Cowork, so only the pilot group has access."
+    note: "The spending policy is the access control, so anyone in a policy that selects Cowork can use it and a low credit limit does not block access; the old Agents › All agents › Cowork control is deprecated."
+  connectorAgentAuth:
+    verified: "2026-12-05"
+    steps:
+      - "Obtain a certificate under the firm's certificate policy, or generate a self-signed one with Microsoft's script, and export the .cer and .pfx files."
+      - "In the Azure portal, open App registration, select the agent's app and go to Certificates and secrets."
+      - "Select Upload certificate, upload the .cer file and copy the certificate thumbprint."
+      - "On the agent computer, open the .pfx file and install it to the Local machine store."
+      - "Open Manage computer certificates and select the certificate under Personal › Certificates."
+      - "Select All tasks › Manage private keys, then Add, then Locations, and choose the agent computer."
+      - "Enter NT Service\\GcaHostService, select OK, then OK on the permissions dialog."
+      - "Configure the agent with the application ID and the certificate instead of a client secret."
+      - "Remove any client secret from the app's Certificates and secrets once the agent works on the certificate."
+      - "Record the certificate's expiry date and repeat these steps with a new certificate before it expires."
+    note: "Microsoft documents portal steps and a self-signed certificate script but no API to bind the certificate to the agent, so rotation before expiry is a scheduled task."
+  promptInjectionMail:
+    verified: "2026-12-05"
+    steps:
+      - "Confirm the tenant is licensed for Microsoft Defender for Office 365 Plan 2."
+      - "In the Microsoft Defender portal, open Threat Explorer and filter Detection technology on Prompt injection protection to see detections."
+      - "In Advanced Hunting, filter on the same detection technology value to feed detections to the SIEM."
+    note: "Nothing to switch on: Plan 2 detects it during mail flow and classes it as High confidence phishing, focusing on URL exfiltration, system prompt disclosure and tool discovery."
+  auditCopilotInteraction:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Purview portal and select the Audit solution card."
+      - "If a banner is shown, select Start recording user and admin activity."
+      - "On the Search page, set Record types to CopilotInteraction and select Search."
+      - "Open a result and confirm its Messages entries carry JailbreakDetected and its AccessedResources entries carry XPIADetected."
+      - "Register the SIEM's Entra application with the ActivityFeed.Read permission and grant admin consent."
+      - "Start an Audit.General subscription on the Office 365 Management Activity API with the SIEM's webhook address."
+      - "In the SIEM, alert on CopilotInteraction records where any Messages entry has JailbreakDetected true or any AccessedResources entry has XPIADetected true."
+    code:
+      - lang: powershell
+        label: "Exchange Online PowerShell, unified audit on"
+        url: https://learn.microsoft.com/en-us/powershell/module/exchangepowershell/set-adminauditlogconfig
+        text: |
+          # Run in Exchange Online PowerShell
+          Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true
+      - lang: bash
+        label: "Office 365 Management Activity API, start feed"
+        url: https://learn.microsoft.com/en-us/office/office-365-management-api/office-365-management-activity-api-reference
+        text: |
+          # TOKEN is an Entra access token for https://manage.office.com with ActivityFeed.Read
+          curl -X POST \
+            "https://manage.office.com/api/v1.0/<tenant-id>/activity/feed/subscriptions/start?contentType=Audit.General&PublisherIdentifier=<publisher-tenant-id>" \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d '{"webhook": {"address": "https://<siem-webhook-host>/o365/", "authId": "<auth-id>", "expiration": ""}}'
+    note: "JailbreakDetected is a boolean on each prompt message and XPIADetected on each accessed resource, so the SIEM rule has to look inside those arrays; CopilotInteraction records arrive in the Audit.General content type."
+  agentBlock:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft 365 admin center and select Agents › All agents."
+      - "Select the agent from the list."
+      - "In the agent details pane, immediately under the agent's name, select Block."
+      - "In the Block agent pane, select Block agent, and then select Save."
+    note: "Console action only on this page; blocking an agent built in Agent Builder or Copilot Studio also affects it in hosts such as Outlook and Teams, and Unblock reverses it."
