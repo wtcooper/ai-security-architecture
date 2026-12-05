@@ -1,0 +1,656 @@
+product: toolCopilotCli
+settings:
+  requireSaml:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise from the Enterprises page on GitHub.com and, at the top of the page, click Settings.
+    - Under Settings, click Authentication security.
+    - Under "SAML single sign-on", select Require SAML authentication.
+    - In the Sign on URL field, type the HTTPS single sign-on endpoint from your IdP configuration.
+    - In the Issuer field, type your SAML issuer URL.
+    - Under Public Certificate, paste the certificate your IdP signs SAML responses with.
+    - Click the pencil to the right of the signature and digest methods, then pick the Signature Method and Digest Method your IdP uses.
+    - Click Test SAML configuration and wait for it to succeed.
+    - Click Save, then click Download, Print or Copy to keep the recovery codes.
+    - In your IdP, require MFA in the sign-on policy of the GitHub Enterprise Cloud application.
+    note: These steps are for enterprises with personal accounts; an enterprise with managed users configures SAML on its own Enterprise Managed Users page, and GitHub documents no REST API or Terraform resource for this setting.
+  copilotLicences:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click People, then in the left sidebar click Enterprise teams.
+    - Click Create Enterprise team, enter the name and description, and click Create Enterprise team.
+    - Click the team, click Edit next to its name, and under "Manage members" click Identity provider group.
+    - Click Select group, choose the IdP group that grants Copilot, and click Update team.
+    - At the top of the enterprise page, click Billing and licensing, then in the left sidebar click Licensing.
+    - Click Manage next to "Copilot".
+    - Click the Enterprise Teams tab, then click Assign licenses.
+    - Search for the team, then click Add licenses.
+    code:
+    - lang: bash
+      label: GitHub REST API
+      url: https://docs.github.com/en/enterprise-cloud@latest/rest/copilot/copilot-user-management#add-enterprise-teams-to-the-copilot-subscription-for-an-enterprise
+      text: |
+        gh api --method POST \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/enterprises/<enterprise>/copilot/billing/selected_enterprise_teams" \
+          -f 'selected_enterprise_teams[]=<enterprise-team-name>'
+    note: Syncing a team with an IdP group needs Enterprise Managed Users and a team with no manually added members; the REST endpoint is in public preview.
+  forceLoginOrgs:
+    verified: "2026-12-05"
+    steps:
+    - "On Windows devices, set forceLoginOrgs as JSON text of your organization logins in a string under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot with your MDM."
+    - "On macOS devices, set forceLoginOrgs as the same JSON text in forced managed preferences for the com.github.copilot domain."
+    - "On Linux and in containers, deploy managed-settings.json with the forceLoginOrgs array to /etc/github-copilot/, owned by root and not group- or world-writable."
+    - "Leave the key out of server-managed settings, which only reach accounts that have already signed in to your organization."
+    - "On a test machine, sign in to Copilot CLI with a personal account and check that it is refused with an error."
+    code:
+    - lang: json
+      label: "managed-settings.json (device file)"
+      url: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#supported-keys
+      text: |
+        {
+          "forceLoginOrgs": [
+            "<your-org-login>"
+          ]
+        }
+    - lang: xml
+      label: "macOS plist, com.github.copilot domain"
+      url: https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-for-enterprise/use-managed-settings/deploy-managed-settings#deploying-mdm-managed-settings
+      text: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>forceLoginOrgs</key>
+          <string>["&lt;your-org-login&gt;"]</string>
+        </dict>
+        </plist>
+    - lang: powershell
+      label: "Windows registry, HKLM GitHubCopilot policy"
+      url: https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-for-enterprise/use-managed-settings/deploy-managed-settings#deploying-mdm-managed-settings
+      text: |
+        $key = 'HKLM:\SOFTWARE\Policies\GitHubCopilot'
+        New-Item -Path $key -Force | Out-Null
+        New-ItemProperty -Path $key -Name 'forceLoginOrgs' -PropertyType String -Value '["<your-org-login>"]' -Force | Out-Null
+    note: "It fails closed: an unusable value, or a policy that cannot be read on a managed device, blocks all sign-in, and BYOK or API-key authentication is refused."
+  enterpriseAccessRestrictions:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click Settings.
+    - Under Settings, click Authentication security.
+    - In the "Enterprise access restrictions" section, copy the header value shown for your enterprise.
+    - In the same section, select Enable enterprise access restrictions.
+    - On your break-and-inspect proxy, inject the header sec-GitHub-allowed-enterprise with that value into all traffic to github.com/*, api.github.com/* and *.githubcopilot.com.
+    - From the corporate network, sign in to GitHub.com with a personal account and check that it gets a 403 naming your enterprise.
+    note: Needs Enterprise Managed Users and a proxy that can inject headers; the restriction does not cover SSH on port 22 or ssh.github.com, which GitHub says to block outright.
+  copilotCliPolicy:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click AI controls.
+    - In the sidebar, click Copilot, then under "Features & clients" click Configure features & clients.
+    - In the "Clients" section, for Copilot CLI, select Enabled everywhere.
+    - To let developers use /delegate, check that the Copilot in the cloud policy is enabled for their organizations as well.
+    note: Disabling Copilot CLI does not disable the GitHub Copilot app, which has its own policy, and GitHub documents no REST API for this policy.
+  storeTokenPlaintext:
+    verified: "2026-12-05"
+    steps:
+    - "On each developer machine, open ~/.copilot/settings.json (or $COPILOT_HOME/settings.json)."
+    - "Check that storeTokenPlaintext is absent or set to false, as in the code below, and save the file."
+    - "Make sure a system keychain is available so the CLI has somewhere other than config.json to keep the token."
+    code:
+    - lang: json
+      label: "~/.copilot/settings.json"
+      url: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#user-settings-copilotsettingsjson
+      text: |
+        {
+          "storeTokenPlaintext": false
+        }
+    note: "The setting only takes effect where no system keychain is available, and GitHub lists no managed-settings key that locks it, so checking it is part of your device baseline."
+  patMaxLifetime:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click Policies, then click Personal access tokens.
+    - Select the Fine-grained tokens tab.
+    - Under Set maximum lifetimes for personal access tokens, set the maximum lifetime to 90 days.
+    - Check Exempt administrators only if SCIM provisioning or automation still runs on an administrator's token.
+    - Click Save.
+    - Select the Tokens (classic) tab, set the maximum lifetime under Set maximum lifetimes for personal access tokens to 90 days, and click Save.
+    note: The policy blocks non-compliant tokens from your organizations without revoking them, organization owners can set a shorter lifetime, and GitHub documents no REST API or Terraform resource for it.
+  contentExclusion:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click AI controls.
+    - In the sidebar, click Copilot, then click Content exclusion.
+    - Enter the rules in the code below, with "*" for the secret paths and one repository reference per client-restricted repository, and save them.
+    - Allow up to 30 minutes for the rules to reach clients, then ask Copilot to read an excluded file and check that it cannot use it.
+    code:
+    - lang: yaml
+      label: Content exclusion rules (enterprise)
+      url: https://docs.github.com/en/copilot/how-tos/configure-content-exclusion/exclude-content-from-copilot
+      text: |
+        "*":
+          - "*.pem"
+          - "*.key"
+          - "**/.env*"
+          - "secrets*"
+        "<repository-reference>":
+          - "/**"
+    - lang: bash
+      label: GitHub REST API
+      url: https://docs.github.com/en/enterprise-cloud@latest/rest/copilot/copilot-content-exclusion-management#set-copilot-content-exclusion-rules-for-an-enterprise
+      text: |
+        gh api --method PUT \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/enterprises/<enterprise>/copilot/content_exclusion" \
+          --input - <<'JSON'
+        {
+          "*": ["*.pem", "*.key", "**/.env*", "secrets*"],
+          "<repository-reference>": ["/**"]
+        }
+        JSON
+    note: The REST endpoint is in public preview, replaces the whole rule set and deletes comments, and in agents exclusion stops Copilot tools but might not detect indirect file access.
+  aiSecretDetection:
+    verified: "2026-12-05"
+    steps:
+    - "Ask each developer, in an interactive Copilot CLI session, to run /settings aiSecretDetection on."
+    - "In the GitHub Copilot app, ask them to click Settings, then Experimental, and turn on AI secret detection."
+    - "Have developers run /security-review on their changes, or ask the agent to delegate to the security-review specialist (agent_type \"security-review\"), before they push."
+    - "Fix any secrets it finds, then request another review before pushing."
+    note: "It is a public preview that is off by default, GitHub documents no managed key to turn it on centrally, and scans consume AI credits under the Secret Protection AI Credit SKU."
+  mcpServersInCopilot:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click AI controls.
+    - In the sidebar, click MCP.
+    - Set MCP servers in Copilot to Enabled everywhere.
+    - Restrict which servers run with allowedMcpServers in copilot/managed-settings.json, as in the allowedMcpServers entry.
+    note: The policy alone lets any server run; the managed allowlist is what restricts them, and the policy does not govern the GitHub MCP server in third-party hosts.
+  allowedMcpServers:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise, click AI controls, and on the Agents tab check that "Configuration source" names the organization that owns your .github-private repository.
+    - In that .github-private repository, open copilot/managed-settings.json, or create it.
+    - Add allowedMcpServers with one serverUrl entry per approved remote server and one serverCommand entry per approved local server, as in the code below, and no serverName entries.
+    - Add a serverUrl entry for each Copilot connector you allow, using the connector URLs GitHub lists.
+    - Commit to the default branch, then reload AI controls › Agents and check that no "Copilot settings validation" section appears.
+    - For devices that must hold the list before sign-in, deliver the same key by MDM as a JSON string under HKEY_LOCAL_MACHINE\SOFTWARE\Policies\GitHubCopilot or the com.github.copilot domain, or as managed-settings.json.
+    - After the clients refresh (about an hour, or on restart), start a server not on the list and check that it is blocked.
+    code:
+    - lang: json
+      label: copilot/managed-settings.json
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#allowedmcpservers
+      text: |
+        {
+          "allowedMcpServers": [
+            { "serverUrl": "https://<approved-mcp-host>/*" },
+            { "serverCommand": ["<command>", "<argument>"] },
+            { "serverUrl": "https://api.github.com/copilot-connectors/api/v1/connectors/<connector-id>/mcp" }
+          ]
+        }
+    note: A server must match every source that defines a list, built-in servers such as the GitHub MCP server stay allowed, a malformed list blocks all other servers, and the list does not cover servers defined in custom agent profiles.
+  mcpRegistryRestriction:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click AI controls.
+    - In the sidebar, click MCP.
+    - Check that MCP servers in Copilot is set to Enabled everywhere.
+    - In the Restrict MCP access to registry servers section, select the dropdown menu, then click Allow all.
+    - Restrict which servers run with allowedMcpServers in copilot/managed-settings.json, as in the allowedMcpServers entry.
+    note: GitHub calls Registry only a public preview, not the recommended method, that matches by name and can be bypassed by editing configuration files and that blocks Copilot connectors; it recommends Allow all with the managed allowlist.
+  strictKnownMarketplaces:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Add strictKnownMarketplaces with one entry per marketplace repository you approve as in the code below and commit to the default branch."
+    - "Reload AI controls › Agents and check that no \"Copilot settings validation\" section lists an issue for the file."
+    - "For devices you manage, also set strictKnownMarketplaces to the same value as JSON text in a string under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot (Windows) or the com.github.copilot domain (macOS), or deploy managed-settings.json to /etc/github-copilot/ (Linux)."
+    - "In Copilot CLI, try to add a marketplace that is not on the list and check that it is refused."
+    code:
+    - lang: json
+      label: "copilot/managed-settings.json"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#strictknownmarketplaces
+      text: |
+        {
+          "strictKnownMarketplaces": [
+            {
+              "source": "github",
+              "repo": "<owner>/<marketplace-repo>"
+            }
+          ]
+        }
+    note: "Setting the key disables the built-in marketplaces, an empty array blocks every marketplace, and each github entry takes repo in OWNER/REPO form."
+  strictPluginOnlyCustomization:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Add \"strictPluginOnlyCustomization\": [\"hooks\", \"mcp\", \"extensions\"], beside your strictKnownMarketplaces list, as in the code below and commit to the default branch."
+    - "Reload AI controls › Agents and check that no \"Copilot settings validation\" section lists an issue for the file."
+    - "For devices you manage, also set strictPluginOnlyCustomization to the same value as JSON text in a string under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot (Windows) or the com.github.copilot domain (macOS), or deploy managed-settings.json to /etc/github-copilot/ (Linux)."
+    - "In Copilot CLI, add a standalone server to ~/.copilot/mcp-config.json and check that it does not load."
+    code:
+    - lang: json
+      label: "copilot/managed-settings.json"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#strictpluginonlycustomization
+      text: |
+        {
+          "strictPluginOnlyCustomization": [
+            "hooks",
+            "mcp",
+            "extensions"
+          ]
+        }
+    note: "A category restricted by any managed source stays restricted, MCP allowlists and permissions still apply, and in VS Code it covers only Copilot sessions on Agent Host."
+  disableBypassPermissionsMode:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Add \"disableBypassPermissionsMode\": \"disable\" under permissions as in the code below and commit to the default branch."
+    - "Reload AI controls › Agents and check that no \"Copilot settings validation\" section lists an issue for the file."
+    - "For devices you manage, also set permissions.disableBypassPermissionsMode as the string disable under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot (Windows) or in the com.github.copilot domain (macOS), or deploy managed-settings.json to /etc/github-copilot/ (Linux)."
+    - "Start copilot --yolo on a test machine and check that allow-all has no effect and /yolo is blocked."
+    code:
+    - lang: json
+      label: "copilot/managed-settings.json"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#disablebypasspermissionsmode
+      text: |
+        {
+          "permissions": {
+            "disableBypassPermissionsMode": "disable"
+          }
+        }
+    - lang: xml
+      label: "macOS plist, com.github.copilot domain"
+      url: https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-for-enterprise/use-managed-settings/deploy-managed-settings#deploying-mdm-managed-settings
+      text: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>permissions.disableBypassPermissionsMode</key>
+          <string>disable</string>
+        </dict>
+        </plist>
+    - lang: powershell
+      label: "Windows registry, HKLM GitHubCopilot policy"
+      url: https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-for-enterprise/use-managed-settings/deploy-managed-settings#deploying-mdm-managed-settings
+      text: |
+        $key = 'HKLM:\SOFTWARE\Policies\GitHubCopilot'
+        New-Item -Path $key -Force | Out-Null
+        New-ItemProperty -Path $key -Name 'permissions.disableBypassPermissionsMode' -PropertyType String -Value 'disable' -Force | Out-Null
+    note: "It also blocks --allow-all, --allow-all-tools, --allow-all-paths, --allow-all-urls and /allow-all, but not assisted permissions, which permissions.disableAssistedPermissionsMode controls."
+  permissionsDeny:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Add the four rules under permissions.deny as in the code below and commit to the default branch."
+    - "Reload AI controls › Agents and check that no \"Copilot settings validation\" section lists an issue for the file."
+    - "For devices you manage, also set permissions.deny to the same value as JSON text in a string under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot (Windows) or the com.github.copilot domain (macOS), or deploy managed-settings.json to /etc/github-copilot/ (Linux)."
+    - "In Copilot CLI, ask Copilot to read a file under ~/.ssh and check that the request is refused."
+    code:
+    - lang: json
+      label: "copilot/managed-settings.json"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#deny-ask-allow
+      text: |
+        {
+          "permissions": {
+            "deny": [
+              "Read(~/.ssh/**)",
+              "Read(~/.aws/**)",
+              "Read(./.env*)",
+              "Edit(//etc/**)"
+            ]
+          }
+        }
+    note: "Deny rules from every managed source add up and beat any allow rule, and any managed rule list makes an unmatched operation ask for approval."
+  permissionsAsk:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Add the two rules under permissions.ask as in the code below and commit to the default branch."
+    - "Reload AI controls › Agents and check that no \"Copilot settings validation\" section lists an issue for the file."
+    - "For devices you manage, also set permissions.ask to the same value as JSON text in a string under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot (Windows) or the com.github.copilot domain (macOS), or deploy managed-settings.json to /etc/github-copilot/ (Linux)."
+    - "In Copilot CLI with allow-all on, ask Copilot to push a branch and check that it still asks for approval."
+    code:
+    - lang: json
+      label: "copilot/managed-settings.json"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#deny-ask-allow
+      text: |
+        {
+          "permissions": {
+            "ask": [
+              "Shell(git push *)",
+              "Shell(gh pr merge *)"
+            ]
+          }
+        }
+    note: "A managed ask cannot be met by allow-all mode, auto-approval, hooks or earlier approvals, and any managed rule list makes an unmatched operation ask for approval."
+  defaultMode:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Add \"defaultMode\": \"manual\" under permissions as in the code below and commit to the default branch."
+    - "Reload AI controls › Agents and check that no \"Copilot settings validation\" section lists an issue for the file."
+    - "For devices you manage, also set permissions.defaultMode as the string manual under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot (Windows) or in the com.github.copilot domain (macOS), or deploy managed-settings.json to /etc/github-copilot/ (Linux)."
+    - "Start a new Copilot CLI session and check that it opens in manual approval."
+    code:
+    - lang: json
+      label: "copilot/managed-settings.json"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#defaultmode
+      text: |
+        {
+          "permissions": {
+            "defaultMode": "manual"
+          }
+        }
+    note: "It sets a default, not a lock: a developer may still pick assisted for a session, and it takes precedence over the user's defaultPermissionMode setting."
+  computerUse:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Add \"computerUse\": false under features as in the code below and commit to the default branch."
+    - "Reload AI controls › Agents and check that no \"Copilot settings validation\" section lists an issue for the file."
+    - "Restart Copilot CLI on a test machine, run /computer on and check that computer use stays off."
+    code:
+    - lang: json
+      label: "copilot/managed-settings.json"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#featurescomputeruse
+      text: |
+        {
+          "features": {
+            "computerUse": false
+          }
+        }
+    note: "The key covers Copilot CLI and the GitHub Copilot app; the CLI reference's list of MDM keys does not include features, so this deploys it server-managed."
+  policyHooks:
+    verified: "2026-12-05"
+    steps:
+    - "Write a preToolUse script that prints {\"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"...\"} for secret-path reads and uploads to unapproved hosts, and a postToolUse script that logs each call and redacts secrets."
+    - "Install both scripts in an administrator-owned location outside any workspace, such as /usr/local/libexec or C:\\ProgramData."
+    - "Write the hook file in the code below and deploy it to /etc/github-copilot/policy.d/ (Linux and macOS) or C:\\ProgramData\\GitHub\\Copilot\\policy.d\\ (Windows)."
+    - "On macOS and Linux, make the hook file owned by root and not group- or world-writable."
+    - "On Windows you can instead deliver the same JSON as a Policy REG_SZ value in a subkey of HKLM\\Software\\Policies\\GitHub\\Copilot."
+    - "Start Copilot CLI, ask it to read a file under ~/.ssh and check that the hook denies it."
+    code:
+    - lang: json
+      label: "/etc/github-copilot/policy.d/10-security.json"
+      url: https://docs.github.com/en/copilot/reference/hooks-reference#policy-hooks
+      text: |
+        {
+          "version": 1,
+          "hooks": {
+            "preToolUse": [
+              {
+                "type": "command",
+                "matcher": "view|bash|powershell|grep|glob|web_fetch",
+                "bash": "/usr/local/libexec/<deny-script>",
+                "powershell": "C:\\ProgramData\\<your-org>\\<deny-script>.ps1",
+                "timeoutSec": 30
+              }
+            ],
+            "postToolUse": [
+              {
+                "type": "command",
+                "bash": "/usr/local/libexec/<log-and-redact-script>",
+                "powershell": "C:\\ProgramData\\<your-org>\\<log-and-redact-script>.ps1"
+              }
+            ]
+          }
+        }
+    note: "Policy hooks run on the host outside the sandbox and cannot be turned off by disableAllHooks, but a command hook that times out fails open, so keep the scripts fast."
+  sandboxEnabled:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Add sandbox.enabled and sandbox.failIfUnavailable, both true, as in the code below and commit to the default branch."
+    - "Reload AI controls › Agents and check that no \"Copilot settings validation\" section lists an issue for the file."
+    - "For devices you manage, also set sandbox.enabled and sandbox.failIfUnavailable as the string true under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot (Windows) or in the com.github.copilot domain (macOS), or deploy managed-settings.json to /etc/github-copilot/ (Linux)."
+    - "Run /sandbox in Copilot CLI and check that Enable sandbox is labelled (managed)."
+    code:
+    - lang: json
+      label: "copilot/managed-settings.json"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#sandbox
+      text: |
+        {
+          "sandbox": {
+            "enabled": true,
+            "failIfUnavailable": true
+          }
+        }
+    note: "Needs Copilot CLI 1.0.93 or later (older clients are blocked); with both keys the CLI stops model and tool execution when it cannot enforce the sandbox."
+  sandboxMcpServers:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Add sandbox.sandboxMcpServers set to true, beside sandbox.enabled, as in the code below and commit to the default branch."
+    - "Reload AI controls › Agents and check that no \"Copilot settings validation\" section lists an issue for the file."
+    - "For devices you manage, also set sandbox.sandboxMcpServers as the string true under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot (Windows) or in the com.github.copilot domain (macOS), or deploy managed-settings.json to /etc/github-copilot/ (Linux)."
+    - "Run /sandbox in Copilot CLI and check that Sandbox MCP servers on the General tab is labelled (managed)."
+    code:
+    - lang: json
+      label: "copilot/managed-settings.json"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#sandbox
+      text: |
+        {
+          "sandbox": {
+            "enabled": true,
+            "sandboxMcpServers": true
+          }
+        }
+    note: "It covers local MCP servers started in the session; remote MCP servers do not run in the local sandbox, and the key needs Copilot CLI 1.0.93 or later."
+  sandboxAllowedHosts:
+    verified: "2026-12-05"
+    steps:
+    - "Write a managed-settings.json with sandbox.userPolicy.network.allowedHosts listing your source host, package mirror and approved internal hosts, as in the code below, with no URLs or ports."
+    - "Deploy it to /Library/Application Support/GitHubCopilot/ (macOS), %ProgramFiles%\\GitHubCopilot\\ (Windows) or /etc/github-copilot/ (Linux)."
+    - "On macOS and Linux, make the file a regular file owned by root that is not group- or world-writable, with no symbolic link."
+    - "Or, on MDM-managed devices, set sandbox.userPolicy.network.allowedHosts as JSON text in a string under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot or the com.github.copilot domain."
+    - "Leave the key out of copilot/managed-settings.json in .github-private, which does not support host rules."
+    - "Restart Copilot CLI, run /sandbox, and on the Network tab open Proxy and blocking, then Host rules, and check that your rules are labelled (managed)."
+    - "Run a sandboxed command that reaches an unlisted host and check that it is blocked."
+    code:
+    - lang: json
+      label: "managed-settings.json (device file)"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#sandboxuserpolicynetwork
+      text: |
+        {
+          "sandbox": {
+            "enabled": true,
+            "userPolicy": {
+              "network": {
+                "allowedHosts": [
+                  "<source-host>",
+                  "<package-mirror-host>",
+                  "*.<internal-domain>"
+                ]
+              }
+            }
+          }
+        }
+    note: "Device-managed host rules only narrow the user list; on Windows they rely on programs honouring the local proxy and need sandbox.userPolicy.network.allowLocalNetwork set to true."
+  permissionsLimitTo:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Check that permissions has no limitTo key, and delete it if it is there, then commit to the default branch."
+    - "Check that managed devices set no permissions.limitTo under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot or in the com.github.copilot domain."
+    - "Check that no managed-settings.json in /Library/Application Support/GitHubCopilot/, %ProgramFiles%\\GitHubCopilot\\ or /etc/github-copilot/ sets it."
+    - "In Copilot CLI, ask Copilot to fetch a public documentation page and check that it is not denied by a domain boundary."
+    note: "No code block: the recommended state is the key's absence, since limitTo denies every domain outside its list without prompting and an empty or invalid list denies them all."
+  telemetry:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Add the telemetry object as in the code below and commit to the default branch."
+    - "Reload AI controls › Agents and check that no \"Copilot settings validation\" section lists an issue for the file."
+    - "For devices you manage, also set telemetry to the same value as JSON text in a string under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot (Windows) or the com.github.copilot domain (macOS), or deploy managed-settings.json to /etc/github-copilot/ (Linux)."
+    - "Run a Copilot CLI session and check that spans carrying user.name and no prompt text reach your collector."
+    code:
+    - lang: json
+      label: "copilot/managed-settings.json"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#telemetry
+      text: |
+        {
+          "telemetry": {
+            "enabled": true,
+            "endpoint": "https://<otlp-collector-host>",
+            "protocol": "http/protobuf",
+            "capture": {
+              "identity": true,
+              "prompts": false,
+              "responses": false,
+              "toolArguments": false,
+              "toolOutput": false,
+              "policyDetail": false
+            },
+            "lockCaptureContent": true
+          }
+        }
+    note: "The highest-precedence managed source supplies the whole telemetry object, managed values beat local settings and environment variables, and collector credentials belong in headers over HTTPS."
+  auditLogStreaming:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click Settings.
+    - Under "Settings", click Audit log, then under "Audit log" click Log streaming.
+    - Select the Configure stream dropdown and click your SIEM's destination (Amazon S3, Azure Blob Storage, Azure Event Hubs, Datadog, Google Cloud Storage or Splunk).
+    - On the configuration page, enter the destination's endpoint and credentials that the article lists for that provider.
+    - For Splunk, leave Enable SSL verification selected.
+    - Click Check endpoint and wait until GitHub confirms it can write to the destination.
+    - Click Save.
+    note: The stream carries audit and Git events for every organization from the time it is enabled, and the REST endpoint that creates streams needs credentials sealed with the enterprise's stream key, so the steps stay in the UI.
+  usageRecordsStreaming:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click AI controls.
+    - In the sidebar, click Copilot.
+    - In the "Billing & usage" section, enable the Copilot Usage Records Streaming policy.
+    - Check that Settings › Audit log › Log streaming has a stream configured; set one up if not.
+    - In your SIEM, restrict read access on the Copilot agent session events to your investigations team.
+    note: In public preview and only for enterprises on Enterprise Managed Users or GitHub Enterprise Cloud with data residency; GitHub documents no API or Terraform resource for the policy itself.
+  agent365Stream:
+    verified: "2026-12-05"
+    steps:
+    - Enable the Copilot Usage Records Streaming policy under AI controls › Copilot › "Billing & usage" first.
+    - Navigate to your enterprise and, at the top of the page, click Settings.
+    - Under "Settings", click Audit log, then under "Audit log" click Log streaming.
+    - Select the Configure stream dropdown, then click Microsoft Agent 365.
+    - Click Authorize with Microsoft Entra.
+    - Sign in with a Microsoft Entra account for your tenant and authorize the GitHub app.
+    - Clear Include raw content so that only activity metadata is shared, unless investigators need prompts in Agent 365.
+    note: Set it up only where Agent 365 is your agent control plane; Include raw content is selected by default and sends prompts, responses, tool inputs and results and client addresses, and this destination cannot be created through the REST API.
+  copilotMemory:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise and, at the top of the page, click AI controls."
+    - "In the sidebar, click Copilot, then under \"Features & clients\" click Configure features & clients."
+    - "Scroll down to \"Features\", find the Copilot Memory setting and select Let organizations decide."
+    - "Leave each organization's Copilot Memory \"User memories\" dropdown, under Settings › Copilot › Policies › Features, off unless that organization has opted in."
+    - "For an organization that opts in, an organization owner selects Enabled in the User memories dropdown."
+    note: "GitHub documents no API for this policy; it governs user-level preferences only, and repository-level facts have separate repository access controls that default to All repositories."
+  storeLocalSessionsInCloud:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and in the sidebar click Copilot."
+    - "Under \"Features & clients\", click Configure features & clients, and find the \"Store local sessions in the Cloud\" policy in the \"Copilot CLI\" section."
+    - "Select the policy's menu and click the enforcement option that disables it for all organizations, rather than View from cloud, View and control or Let organizations decide."
+    - "In Copilot CLI on a test machine, enter /remote on and check that remote control is unavailable."
+    note: "GitHub documents no API for this policy; when it is disabled or unconfigured, Copilot Business and Enterprise sessions are stored locally only and remote control is unavailable."
+  remoteControl:
+    verified: "2026-12-05"
+    steps:
+    - "Navigate to your enterprise, click AI controls, and on the Agents tab check that \"Configuration source\" names the organization that owns your .github-private repository."
+    - "In that .github-private repository, open copilot/managed-settings.json, or create it."
+    - "Add remoteControl with \"mode\": \"disabled\" as in the code below and commit to the default branch."
+    - "Reload AI controls › Agents and check that no \"Copilot settings validation\" section lists an issue for the file."
+    - "For devices you manage, also set remoteControl.mode as the string disabled under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot (Windows) or in the com.github.copilot domain (macOS), or deploy managed-settings.json to /etc/github-copilot/ (Linux)."
+    - "In Copilot CLI, run /remote on and check that remote control stays off."
+    code:
+    - lang: json
+      label: "copilot/managed-settings.json"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#remotecontrol
+      text: |
+        {
+          "remoteControl": {
+            "mode": "disabled"
+          }
+        }
+    note: "It stops other devices controlling sessions hosted on this machine, not the user's control of sessions hosted elsewhere."
+  forceRemoteSettingsRefresh:
+    verified: "2026-12-05"
+    steps:
+    - "On Windows devices, set forceRemoteSettingsRefresh as the string true (not a DWORD) under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\GitHubCopilot with your MDM."
+    - "On macOS devices, set forceRemoteSettingsRefresh as the string true in forced managed preferences for the com.github.copilot domain."
+    - "On Linux and in containers, deploy managed-settings.json with \"forceRemoteSettingsRefresh\": true to /etc/github-copilot/, owned by root and not group- or world-writable."
+    - "Assign the policy to the target device groups."
+    - "Start Copilot CLI with no network on a test machine and check that operations governed by policy are restricted."
+    code:
+    - lang: json
+      label: "managed-settings.json (device file)"
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#forceremotesettingsrefresh
+      text: |
+        {
+          "forceRemoteSettingsRefresh": true
+        }
+    - lang: xml
+      label: "macOS plist, com.github.copilot domain"
+      url: https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-for-enterprise/use-managed-settings/deploy-managed-settings#deploying-mdm-managed-settings
+      text: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>forceRemoteSettingsRefresh</key>
+          <string>true</string>
+        </dict>
+        </plist>
+    - lang: powershell
+      label: "Windows registry, HKLM GitHubCopilot policy"
+      url: https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-for-enterprise/use-managed-settings/deploy-managed-settings#deploying-mdm-managed-settings
+      text: |
+        $key = 'HKLM:\SOFTWARE\Policies\GitHubCopilot'
+        New-Item -Path $key -Force | Out-Null
+        New-ItemProperty -Path $key -Name 'forceRemoteSettingsRefresh' -PropertyType String -Value 'true' -Force | Out-Null
+    note: "It skips the one-hour policy cache and any fallback to an older cached policy, so users need a network connection at startup; policy helper scripts cannot set it."
+  userLevelBudget:
+    verified: "2026-12-05"
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click Billing & Licensing, then click Budgets and alerts.
+    - Click New budget.
+    - Under "Budget Type", select Bundled AI credits budget.
+    - Under "Budget scope", select Users and leave the user field empty, which makes a universal budget for every Copilot-licensed user.
+    - Under "Budget", enter the per-user amount sized to normal use, and click Create budget.
+    - For each heavy team, click New budget again, select Bundled AI credits budget and Users, select the team's cost center, enter its higher per-user amount and click Create budget.
+    code:
+    - lang: bash
+      label: GitHub REST API, universal user-level budget
+      url: https://docs.github.com/en/enterprise-cloud@latest/rest/billing/budgets#create-a-budget
+      text: |
+        BUDGET_USD="<whole-dollars-per-user>"
+        gh api --method POST \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/enterprises/<enterprise>/settings/billing/budgets" \
+          --input - <<JSON
+        {
+          "budget_amount": ${BUDGET_USD},
+          "prevent_further_usage": true,
+          "budget_scope": "multi_user_customer",
+          "budget_entity_name": "",
+          "budget_type": "BundlePricing",
+          "budget_product_sku": "ai_credits",
+          "budget_alerting": { "will_alert": false, "alert_recipients": [] }
+        }
+        JSON
+    note: User-level budgets always stop usage at the cap, apply to usage drawn from the included pool as well as metered usage, and a cost-center user-level budget (multi_user_cost_center with the cost center's UUID) overrides the universal one for its members.

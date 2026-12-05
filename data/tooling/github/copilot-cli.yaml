@@ -15,6 +15,10 @@
 # (streaming-the-audit-log-for-your-enterprise, Microsoft Agent 365 section). github.blog and docs.github.com answered 200.
 # 2026-11-26 (review correction): strictPluginOnlyCustomization's requires adds the reference's caveat that in VS Code it
 # applies only to Copilot sessions that use Agent Host (enterprise-managed-settings, 200).
+# 2026-12-05 (implementation verification): sandboxAllowedHosts is device-managed only (server-managed settings reject
+# host rules); features.computerUse is server-managed only (not an MDM key in cli-config-dir-reference); the MCP
+# registry restriction stays at Allow all with the enterprise allowlist; Store local sessions in the Cloud moved under
+# Copilot CLI; changelog URL now on blog.github.com.
 vendor: github
 family: GitHub Copilot CLI
 tools:
@@ -958,10 +962,11 @@ tools:
           - title: Point the CLI at the MCP registry
             body:
               - >-
-                Enterprise > AI controls > MCP: enter the MCP Registry URL and set "Restrict MCP access to registry
-                servers" to Registry only (discovery plus name-matched enforcement).
+                Enterprise > AI controls > MCP: enter the MCP Registry URL so the CLI lists your approved servers,
+                and leave "Restrict MCP access to registry servers" at Allow all, as GitHub recommends once the
+                enterprise allowlist (allowedMcpServers) enforces which servers load.
             url: >-
-              https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-mcp-usage/restrict-based-on-registry
+              https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-mcp-usage/configure-enterprise-allowlist#prerequisites
         note: >-
           Partial by the rule applied to every vendor: approved agents, plugins and servers can be published
           centrally and the managed lists are enforced, but they carry no owner, version or approval record; the
@@ -1206,9 +1211,10 @@ tools:
               - >-
                 With sandbox.enabled, failIfUnavailable and allowBypass=false set, list
                 sandbox.userPolicy.network.allowedHosts (a non-empty list blocks everything else) and blockedHosts
-                (always wins), or set allowOutbound=false and allowLocalNetwork=false.
+                (always wins) in device-managed settings, which accept host rules where server-managed settings do
+                not, or set allowOutbound=false and allowLocalNetwork=false.
             url: >-
-              https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings
+              https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#sandboxuserpolicynetwork
           - title: Deny domains in managed permissions
             body:
               - >-
@@ -1458,8 +1464,8 @@ tools:
         why: GitHub's 500-plus provider patterns and its secret-detection model check an agent's changed lines for keys before they are pushed or merged; it scans changes, not history, and is switched on per user in the CLI or app.
         mitigations: [D3-FA, D3-CH]
         requires: Public preview; scans use Secret Protection AI credits
-        url: https://github.blog/changelog/2026-11-17-secret-scanning-on-demand-for-developers-and-agents/
-        verified: "2026-11-25"
+        url: "https://blog.github.com/changelog/2026-11-17-secret-scanning-on-demand-for-developers-and-agents/"
+        verified: "2026-12-05"
       - id: mcpServersInCopilot
         name: MCP servers in Copilot
         where: Enterprise › AI controls › MCP
@@ -1491,13 +1497,13 @@ tools:
         setVia: [adminConsole]
         area: tools
         default: Allow all
-        recommended: Registry only, with a registry listing exactly the servers in allowedMcpServers
-        value: "Registry only"
+        recommended: "Allow all, with the enterprise allowlist (allowedMcpServers) restricting servers"
+        value: "Allow all, with allowedMcpServers"
         why: A second, name-matched layer for discovery; the managed allowedMcpServers list is the boundary, since registry matching is bypassable by editing local config.
         mitigations: [cap-agent-tool-registry]
         requires: Copilot Business or Enterprise
-        url: https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-mcp-usage/restrict-based-on-registry
-        verified: "2026-10-30"
+        url: "https://docs.github.com/en/copilot/how-tos/administer-copilot/manage-mcp-usage/configure-enterprise-allowlist#prerequisites"
+        verified: "2026-12-05"
       - id: strictKnownMarketplaces
         name: strictKnownMarketplaces
         where: managed-settings.json → strictKnownMarketplaces
@@ -1575,7 +1581,7 @@ tools:
       - id: computerUse
         name: features.computerUse
         where: managed-settings.json → features.computerUse
-        setVia: [adminConsole, mdm]
+        setVia: ["adminConsole"]
         area: tools
         default: Unset (users decide)
         recommended: "false"
@@ -1583,7 +1589,7 @@ tools:
         mitigations: [AML.M0028]
         requires: Copilot Business or Enterprise
         url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: policyHooks
         name: Policy hooks
         where: "/etc/github-copilot/policy.d/*.json (Windows: C:\\ProgramData\\GitHub\\Copilot\\policy.d or HKLM\\Software\\Policies\\GitHub\\Copilot)"
@@ -1622,16 +1628,16 @@ tools:
         verified: "2026-10-30"
       - id: sandboxAllowedHosts
         name: sandbox.userPolicy.network.allowedHosts
-        where: managed-settings.json → sandbox.userPolicy.network.allowedHosts
-        setVia: [mdm, adminConsole]
+        where: "Device-managed settings (macOS com.github.copilot, Windows HKLM\\SOFTWARE\\Policies\\GitHubCopilot or the device's managed-settings.json file) → sandbox.userPolicy.network.allowedHosts; not accepted in server-managed settings"
+        setVia: ["mdm"]
         area: network
         default: Unset (outbound allowed to any host)
         recommended: Your source host, package mirror and approved internal hosts
         why: Sandboxed commands reach only listed hosts through the CLI's local proxy, so an injected curl to a paste site fails; Windows relies on programs honouring the proxy.
         mitigations: [cap-agent-egress-control, D3-FA]
         requires: Copilot Business or Enterprise
-        url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#sandbox
-        verified: "2026-10-30"
+        url: "https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#sandboxuserpolicynetwork"
+        verified: "2026-12-05"
       - id: permissionsLimitTo
         name: permissions.limitTo
         where: managed-settings.json → permissions.limitTo
@@ -1709,7 +1715,7 @@ tools:
         verified: "2026-10-30"
       - id: storeLocalSessionsInCloud
         name: Store local sessions in the Cloud
-        where: Enterprise › AI controls › Copilot policies
+        where: "Enterprise › AI controls › Copilot › Configure features & clients › Copilot CLI › Store local sessions in the Cloud"
         setVia: [adminConsole]
         area: data
         default: Unconfigured (sessions stay local)
@@ -1717,8 +1723,8 @@ tools:
         why: Synced CLI session history sits on GitHub under each user's personal account, where administrators can neither see nor delete it.
         mitigations: [AML.M0031]
         requires: Copilot Business or Enterprise
-        url: https://docs.github.com/en/copilot/concepts/security-governance-and-network-settings/session-data
-        verified: "2026-10-30"
+        url: "https://docs.github.com/en/copilot/concepts/prompting-and-context/copilot-dreaming"
+        verified: "2026-12-05"
       - id: remoteControl
         name: remoteControl.mode
         where: managed-settings.json → remoteControl.mode
