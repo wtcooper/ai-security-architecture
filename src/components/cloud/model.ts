@@ -289,7 +289,10 @@ export function controlPlaneOptions(archetype: Archetype, product: CloudProduct,
   return product.settings.filter((s) => s.mitigations.some((id) => owned.has(id)));
 }
 
-/** Across every pattern: the settings on each cloud that deliver one control, with the patterns each is used on. */
+/**
+ * Across every pattern: the settings on each cloud that deliver one control, with the patterns each is used on.
+ * In the browser, only once the control's patch (or the cloud's, for that cloud) is in: src/lib/data-split.ts.
+ */
 export function cloudOptionsForControl(controlId: string): { cloud: CloudPlatform; options: { setting: ProductSetting; patterns: Archetype[] }[] }[] {
   return clouds
     .map((cloud) => ({

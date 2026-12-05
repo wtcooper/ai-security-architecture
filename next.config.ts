@@ -16,6 +16,13 @@ const nextConfig: NextConfig = {
   // Emit directories with index.html, which is what GitHub Pages serves for a bare path.
   trailingSlash: true,
   images: { unoptimized: true },
+  turbopack: {
+    resolveAlias: {
+      // The browser is given the light copy of the dataset and loads the rest a page at a time
+      // (src/lib/data-split.ts); the server renders from the whole of it.
+      "@/data/generated/dataset.json": { browser: "./src/data/generated/client.json" },
+    },
+  },
 };
 
 export default nextConfig;

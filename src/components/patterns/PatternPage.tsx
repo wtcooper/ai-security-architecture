@@ -11,20 +11,24 @@
  * ride in the query, the open control
  * in the anchor, so every view of a pattern can be shared and comes back with Back.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { ArchetypeView } from "@/components/reference/ArchetypeView";
 import { ArchPicker } from "@/components/reference/ArchPicker";
+import { DataPending } from "@/components/shell/DataPending";
 import type { Highlight } from "@/components/drawing/types";
 import { cloudFromSlug, cloudProductFor, cloudSlug, hostedAs, NO_STACK, stackFrom, type Stack } from "@/components/cloud/model";
 import { layoutFrom, type EnableLayout } from "@/components/enable/component-model";
 import { archetypeById, archetypesInOrder, cloudById, productsForArchetype, surfaces, toolById, toolsForArchetype } from "@/lib/data";
+import { useData } from "@/lib/data-loader";
+import { patternPatchName } from "@/lib/data-split";
 import { PATTERN_TABS, ROUTES, patternHref, type PatternTab } from "@/lib/routes";
 
-import type { Scenario } from "@/lib/types";
+import type { Archetype, Scenario } from "@/lib/types";
 import { SURFACE_SITUATION } from "./labels";
+import { cloudsFor } from "./model";
 import type { PatternFeed } from "./PatternPanels";
 
 export function PatternPage({
@@ -36,6 +40,66 @@ export function PatternPage({
   feed?: PatternFeed;
 }) {
   const archetype = archetypeById.get(archetypeId) ?? archetypesInOrder[0];
+  // Its products, platform mappings, flows and threat model are loaded for this page (src/lib/data-split.ts).
+  const data = useData([patternPatchName(archetype.id)]);
+  if (data.status !== "ready") {
+    return (
+      <PatternFrame archetype={archetype}>
+        <DataPending status={data.status} onRetry={data.retry} what="this pattern" className="mt-6 min-h-[70vh]" />
+      </PatternFrame>
+    );
+  }
+  return <PatternView archetype={archetype} feed={feed} />;
+}
+
+/** What the pattern is and when it applies, under the breadcrumb and the pattern switcher; the rest of the page goes beneath. */
+function PatternFrame({ archetype, children }: { archetype: Archetype; children: ReactNode }) {
+  const router = useRouter();
+  const surface = surfaces.find((s) => s.id === archetype.surface);
+  const examples = (archetype.exemplars ?? []).map((e) => e.name);
+  // The pattern's one-paragraph description: what it is, in the author's words.
+  const summary = (archetype.summary ?? []).map((b) => (Array.isArray(b) ? b.join(" ") : b)).join(" ").trim();
+  // The platforms it is mapped onto, in the catalogue's order: its cloud products.
+  const cloudsHere = cloudsFor(archetype.id);
+
+  return (
+    <>
+      <header className="border-b border-line bg-paper">
+        <div className="mx-auto flex w-full max-w-[1500px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-6 py-3">
+          <nav aria-label="Breadcrumb" className="text-[12.5px] text-ink-3">
+            <Link href={ROUTES.patterns} className="font-semibold text-ink-2 hover:text-ink hover:underline">Patterns</Link>
+            <span className="mx-1.5">/</span>
+            <span>{surface?.title}</span>
+          </nav>
+          <ArchPicker current={archetype} onSelect={(id) => router.push(patternHref(id))} placeholder="Switch pattern" />
+        </div>
+      </header>
+
+      <div className="mx-auto w-full max-w-[1500px] px-6 py-6">
+        <div className="max-w-4xl">
+          <p className="eyebrow">{SURFACE_SITUATION[archetype.surface] ?? surface?.title}</p>
+          <h1 className="display mt-1.5 text-[26px] font-bold leading-tight text-ink">{archetype.title}</h1>
+          <p className="mt-2 text-[15px] leading-snug text-ink">
+            <span className="font-semibold">Use this pattern when: </span>
+            {archetype.useWhen}
+          </p>
+          {summary && <p className="mt-2 text-[13.5px] leading-relaxed text-ink-2">{summary}</p>}
+          {examples.length > 0 && (
+            <p className="mt-1.5 text-[13px] leading-snug text-ink-2">
+              <span className="font-semibold text-ink-2">Examples: </span>
+              {examples.join(" · ")}
+              {cloudsHere.length > 0 && <span className="text-ink-3"> · built on {cloudsHere.map((c) => c.short).join(", ")}</span>}
+            </p>
+          )}
+        </div>
+
+        {children}
+      </div>
+    </>
+  );
+}
+
+function PatternView({ archetype, feed }: { archetype: Archetype; feed?: PatternFeed }) {
   const params = useSearchParams();
   const router = useRouter();
   const linkedTool = params.get("tool");
@@ -179,81 +243,45 @@ export function PatternPage({
     if (h) setWalkIndex(null);
   };
 
-  const surface = surfaces.find((s) => s.id === archetype.surface);
-  const examples = (archetype.exemplars ?? []).map((e) => e.name);
-  // The pattern's one-paragraph description: what it is, in the author's words.
-  const summary = (archetype.summary ?? []).map((b) => (Array.isArray(b) ? b.join(" ") : b)).join(" ").trim();
-  const cloudsHere = productsForArchetype(archetype.id).filter((p) => p.kind === "cloud" && cloudById.has(p.id));
-
   return (
-    <>
-      <header className="border-b border-line bg-paper">
-        <div className="mx-auto flex w-full max-w-[1500px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-6 py-3">
-          <nav aria-label="Breadcrumb" className="text-[12.5px] text-ink-3">
-            <Link href={ROUTES.patterns} className="font-semibold text-ink-2 hover:text-ink hover:underline">Patterns</Link>
-            <span className="mx-1.5">/</span>
-            <span>{surface?.title}</span>
-          </nav>
-          <ArchPicker current={archetype} onSelect={(id) => router.push(patternHref(id))} placeholder="Switch pattern" />
-        </div>
-      </header>
-
-      <div className="mx-auto w-full max-w-[1500px] px-6 py-6">
-        <div className="max-w-4xl">
-          <p className="eyebrow">{SURFACE_SITUATION[archetype.surface] ?? surface?.title}</p>
-          <h1 className="display mt-1.5 text-[26px] font-bold leading-tight text-ink">{archetype.title}</h1>
-          <p className="mt-2 text-[15px] leading-snug text-ink">
-            <span className="font-semibold">Use this pattern when: </span>
-            {archetype.useWhen}
-          </p>
-          {summary && <p className="mt-2 text-[13.5px] leading-relaxed text-ink-2">{summary}</p>}
-          {examples.length > 0 && (
-            <p className="mt-1.5 text-[13px] leading-snug text-ink-2">
-              <span className="font-semibold text-ink-2">Examples: </span>
-              {examples.join(" · ")}
-              {cloudsHere.length > 0 && <span className="text-ink-3"> · built on {cloudsHere.map((c) => (c.kind === "cloud" ? c.cloud.short : c.name)).join(", ")}</span>}
-            </p>
-          )}
-        </div>
-
-        <ArchetypeView
-          archetype={archetype}
-          tab={tab}
-          onTab={setTab}
-          walks={walks}
-          walkIndex={walkIndex}
-          onWalk={onWalk}
-          highlight={highlight}
-          onHighlight={onHighlight}
-          tool={selected?.tool ?? null}
-          focus={null}
-          onPickTool={(id) => setSelected(id ? { tool: id } : null)}
-          cloud={cloud}
-          onCloud={(id) => {
-            // A hosting option and a stack belong to one platform: changing the platform lets go of them.
-            if (id !== cloud) {
-              setHost(null);
-              setStack(NO_STACK);
-            }
-            setCloud(id);
-          }}
-          host={host}
-          onHost={(id) => {
-            setHost(id);
-            // A pack that fills no box once hosted another way is let go of.
-            setStack((s) => stackFrom(hostedFor(cloud, id), s.pack, s.addons));
-          }}
-          stack={stack}
-          onStack={setStack}
-          threat={threat}
-          onThreat={setThreat}
-          showRisks={showRisks}
-          onShowRisks={setShowRisks}
-          feed={feed}
-          layout={layout}
-          onLayout={setLayout}
-        />
-      </div>
-    </>
+    <PatternFrame archetype={archetype}>
+      <ArchetypeView
+        archetype={archetype}
+        tab={tab}
+        onTab={setTab}
+        walks={walks}
+        walkIndex={walkIndex}
+        onWalk={onWalk}
+        highlight={highlight}
+        onHighlight={onHighlight}
+        tool={selected?.tool ?? null}
+        focus={null}
+        onPickTool={(id) => setSelected(id ? { tool: id } : null)}
+        cloud={cloud}
+        onCloud={(id) => {
+          // A hosting option and a stack belong to one platform: changing the platform lets go of them.
+          if (id !== cloud) {
+            setHost(null);
+            setStack(NO_STACK);
+          }
+          setCloud(id);
+        }}
+        host={host}
+        onHost={(id) => {
+          setHost(id);
+          // A pack that fills no box once hosted another way is let go of.
+          setStack((s) => stackFrom(hostedFor(cloud, id), s.pack, s.addons));
+        }}
+        stack={stack}
+        onStack={setStack}
+        threat={threat}
+        onThreat={setThreat}
+        showRisks={showRisks}
+        onShowRisks={setShowRisks}
+        feed={feed}
+        layout={layout}
+        onLayout={setLayout}
+      />
+    </PatternFrame>
   );
 }

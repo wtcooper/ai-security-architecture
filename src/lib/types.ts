@@ -1900,4 +1900,9 @@ export interface Dataset {
   atlasTechniques: Record<string, AtlasTechnique>;
   /** The tools and platforms with a file under data/implement/: public/data/implement/<id>.json is there to fetch. */
   implemented?: string[];
+  /**
+   * Set on the light copy the browser is given (src/lib/data-split.ts): the detail only one page
+   * shows is left out, and that page loads it. Never set on dataset.json.
+   */
+  partial?: boolean;
 }
