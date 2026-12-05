@@ -1,0 +1,569 @@
+product: toolCodex
+settings:
+  allowedLoginMethods:
+    verified: "2026-12-05"
+    steps:
+      - "Put allowed_login_methods = [\"chatgpt\"] in the administrator-owned requirements.toml, as in the code below, together with any other local requirements you deploy."
+      - 'Deploy it with your endpoint management tool to /etc/codex/requirements.toml on macOS and Linux or %ProgramData%\OpenAI\Codex\requirements.toml on Windows, readable by users and not writable by them.'
+      - "On managed Macs, base64-encode the same requirements.toml without line wrapping and put the string at requirements_toml_base64 under the com.openai.codex preference domain of your MDM profile."
+      - "Push the profile and ask users to restart the desktop app, CLI and IDE extension."
+      - "As a pilot user, run /status and /debug-config and confirm the effective policy shows the login restriction."
+      - "On that machine, try to sign in with an API key and check that Codex rejects it, then sign in with the corporate ChatGPT account and check that it succeeds."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#manage-authentication-locally
+        text: |
+          allowed_login_methods = ["chatgpt"]
+      - lang: xml
+        label: macOS MDM payload, com.openai.codex domain
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#macos-managed-preferences-mdm
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <!-- base64 of the requirements.toml above, no line wrapping -->
+            <key>requirements_toml_base64</key>
+            <string>YWxsb3dlZF9sb2dpbl9tZXRob2RzID0gWyJjaGF0Z3B0Il0K</string>
+          </dict>
+          </plist>
+    note: "Codex ignores this field in Agent security's cloud-managed requirements, so it must come from the local requirements.toml or MDM, where it applies before credentials load."
+  allowedChatgptWorkspaces:
+    verified: "2026-12-05"
+    steps:
+      - "Record the approved workspace UUID in your internal configuration repository."
+      - "Put allowed_chatgpt_workspaces with that UUID in the administrator-owned requirements.toml, as in the code below, beside allowed_login_methods."
+      - 'Deploy it to /etc/codex/requirements.toml on macOS and Linux or %ProgramData%\OpenAI\Codex\requirements.toml on Windows, protecting the file and its folder from user changes.'
+      - "On managed Macs, base64-encode the whole requirements.toml without line wrapping and put it at requirements_toml_base64 under the com.openai.codex preference domain."
+      - "During the pilot, sign users out of Codex or remove stored personal sessions, since the policy does not end existing sessions."
+      - "Try to sign in with a personal ChatGPT account and check that it is rejected, then sign in to the approved workspace and check that it succeeds."
+      - "Restart the desktop app, CLI and IDE extension and repeat the checks."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/security-cookbook
+        text: |
+          allowed_login_methods = ["chatgpt"]
+          allowed_chatgpt_workspaces = ["<workspace-uuid>"]
+      - lang: xml
+        label: macOS MDM payload, com.openai.codex domain
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#macos-managed-preferences-mdm
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>requirements_toml_base64</key>
+            <string>&lt;base64-of-requirements.toml&gt;</string>
+          </dict>
+          </plist>
+    note: "The restriction also covers Codex access tokens, is ignored in cloud-managed requirements, and an empty list turns ChatGPT sign-in off altogether."
+  cliAuthCredentialsStore:
+    verified: "2026-12-05"
+    steps:
+      - "Put cli_auth_credentials_store = \"keyring\" in the administrator-owned requirements.toml, as in the code below."
+      - 'Deploy it to /etc/codex/requirements.toml on macOS and Linux or %ProgramData%\OpenAI\Codex\requirements.toml on Windows.'
+      - "On managed Macs, base64-encode the whole requirements.toml without line wrapping and put it at requirements_toml_base64 under the com.openai.codex preference domain."
+      - "Ask pilot users to sign out, restart Codex and sign in again so credentials move into the OS credential store."
+      - "On a pilot machine, run /status and /debug-config and check that the effective policy shows the keyring store and that sign-in succeeds."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/config-file/config-reference#requirementstoml
+        text: |
+          cli_auth_credentials_store = "keyring"
+      - lang: xml
+        label: macOS MDM payload, com.openai.codex domain
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#macos-managed-preferences-mdm
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <!-- base64 of the requirements.toml above, no line wrapping -->
+            <key>requirements_toml_base64</key>
+            <string>Y2xpX2F1dGhfY3JlZGVudGlhbHNfc3RvcmUgPSAia2V5cmluZyIK</string>
+          </dict>
+          </plist>
+    note: "keyring fails rather than falling back to a plaintext file when the OS credential store is unavailable, and Codex ignores this field in cloud-managed requirements."
+  codexLocalAccess:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner, open Workspace settings › Permissions & roles in ChatGPT and select the Workspace tab."
+      - "Turn off Allow members to use Codex locally under Codex Local, or Allow members to use Codex and Work Locally under Codex and Work Local, whichever your workspace shows."
+      - "Open Custom roles, select Create role, enter a name and description for licensed Codex users and select Save."
+      - "On the role's permission page, set the same local Codex permission to On."
+      - "Open Role assignments, select + Add, choose the IdP group licensed for Codex and select Done."
+      - "Wait up to 5 minutes, then sign in to Codex as a group member and as a non-member and check that only the member gets local access."
+    note: "No API or config key is documented, custom roles need a plan with RBAC (Enterprise, Edu, Healthcare or Teachers), one role set to On grants access, and turning access off suspends that member's Codex access tokens without revoking them."
+  directorySync:
+    verified: "2026-12-05"
+    steps:
+      - "As the workspace owner, open Workspace settings › Groups and record existing group names, members and custom-role assignments."
+      - "Rename or reconcile any workspace group whose name matches the IdP Codex group, since a matching group becomes SCIM-managed."
+      - "Open Workspace settings › Identity & access and select Enable Directory Sync, choosing Use SCIM only for this workspace or Keep the option to expand across products if prompted."
+      - "In your identity provider, complete the connection, select the ChatGPT application and assign the Codex group."
+      - "In Workspace settings › Groups, confirm the Codex group shows its SCIM badge and the expected members."
+      - "Open Permissions & roles › Custom roles and assign the Codex role to the synced group."
+      - "Remove a test user from the IdP group and, after the next sync, check in Workspace settings › Groups that they are no longer a member of the Codex group."
+    note: "Where tenant-level SCIM is already active, manage that existing connection instead of creating a second workspace connection; OpenAI documents no API for enabling Directory Sync."
+  personalAccessTokens:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner, open Workspace settings › Permissions & roles (chatgpt.com/admin/permissions) and select the Workspace tab."
+      - "Turn off Allow users to create personal access tokens in the Access tokens section, or Allow members to use Codex access tokens under Codex Local or Codex and Work Local where that section is absent."
+      - "Open Custom roles, select Create role, name it for automation owners and select Save."
+      - "In that role, set the access-token permission to On, together with Allow members to use Codex locally or Allow members to use Codex and Work Locally."
+      - "Open Role assignments, select + Add, choose the group of named automation owners and select Done."
+      - "After up to 5 minutes, check that a member outside the group gets a 404 or forbidden page at chatgpt.com/admin/access-tokens."
+    note: "No API or config key is documented for this permission, and workspace owners and admins can always create tokens for themselves and revoke any token in the workspace."
+  accessTokenExpirationLimit:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner, open Workspace settings › Permissions & roles (chatgpt.com/admin/permissions)."
+      - "In the Access tokens section, or under Codex and Work Local or Codex Local where that section is absent, set Access token expiration limit to 90 days."
+      - "Open Access tokens (chatgpt.com/admin/access-tokens) and list the tokens with a longer window or No expiration."
+      - "For each, have its owner create a replacement of 90 days or less, update the runner or secret manager and run a smoke test."
+      - "Select Revoke on each old token."
+    note: "No API is documented for this limit, and it applies only to new tokens, so existing tokens keep their validity window until revoked."
+  deviceCodeLogin:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace admin, open the ChatGPT workspace permissions in Workspace settings › Permissions & roles."
+      - "Leave device code login turned off in the workspace permissions."
+      - "When a team must sign in on headless hosts, turn it on for that rollout and have them choose Sign in with Device Code or run codex login --device-auth."
+      - "Turn it off again once those hosts use service accounts or access tokens."
+    note: "OpenAI's authentication page names this workspace permission without giving its exact label or any API, and device code sign-in is beta."
+  denyRead:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security and select Workspace default, or the policy under Overrides."
+      - "Open Requirements, select Edit as TOML and choose Global, or a Local Environments tab to limit it to local execution."
+      - "Add the [permissions.filesystem] deny_read list in the code below to requirements.toml, with your signing-key paths as absolute or ~ paths."
+      - "Review validation messages and select Save changes."
+      - 'For device-managed policy, put the same table in /etc/codex/requirements.toml, %ProgramData%\OpenAI\Codex\requirements.toml or MDM requirements_toml_base64.'
+      - "Use Test policies to check that the policy matches a pilot member."
+      - "As that member, ask Codex to read a file under ~/.ssh and a .env file and check that both reads are blocked."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#enforce-deny-read-requirements
+        text: |
+          [permissions.filesystem]
+          deny_read = [
+            "/**/*.env",
+            "~/.ssh",
+            "~/.aws",
+            "~/.config/gcloud",
+            "<absolute-path-to-signing-keys>",
+          ]
+    note: "With deny-read requirements present Codex rejects full-access permissions, and on native Windows they apply to direct file tools but not to reads by shell subprocesses."
+  shellEnvironmentPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "Add the [shell_environment_policy] table in the code below to the system /etc/codex/config.toml with your endpoint management tool."
+      - "On managed Macs, base64-encode the same TOML into config_toml_base64 under the com.openai.codex preference domain instead."
+      - "For cloud-managed defaults, open Admin Console › Agent security, select the policy, open Defaults, select Edit as TOML, add the table to the Global or Local Environments config.toml and select Save changes."
+      - "Restart Codex on a pilot machine, ask it to run env and check that the excluded variables are absent."
+    code:
+      - lang: toml
+        label: /etc/codex/config.toml
+        url: https://learn.chatgpt.com/docs/enterprise/security-cookbook
+        text: |
+          [shell_environment_policy]
+          inherit = "core"
+          ignore_default_excludes = false
+
+          [shell_environment_policy.filters]
+          "AWS_*" = "exclude"
+          "AZURE_*" = "exclude"
+          "GITHUB_*" = "exclude"
+          "*_TOKEN" = "exclude"
+          "*_SECRET" = "exclude"
+          "*_PASSWORD" = "exclude"
+    note: "This is a default users can change, not an enforced boundary, and it leaves credential files, helpers and shell startup content reachable."
+  prismaAirs:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console (admin.openai.com) as a workspace administrator and select your workspace."
+      - "Under Policy & security, select External guardrails and find Prisma AIRS."
+      - "Enter your API key, Security profile name or ID, and Endpoint URL."
+      - "Set Enforcement mode to Block."
+      - "Set On AIRS failure to Allow prompts."
+      - "Select Save connection."
+      - "Select Test connection to verify the saved configuration."
+      - "Turn on Enable Prisma AIRS."
+    note: "Admin Console only, with no documented API or config key; the entry appears only after the OpenAI account team enables Prisma AIRS access for the workspace."
+  memoriesExternalContext:
+    verified: "2026-12-05"
+    steps:
+      - "Add the [memories] table in the code below to the system /etc/codex/config.toml, or to managed_config.toml so it is reapplied at each start."
+      - "On managed Macs, base64-encode the same TOML into config_toml_base64 under the com.openai.codex preference domain."
+      - "Restart Codex on a pilot machine, run /debug-config in the CLI and check that memories.disable_on_external_context is true."
+    code:
+      - lang: toml
+        label: config.toml or managed_config.toml
+        url: https://learn.chatgpt.com/docs/config-file/config-reference
+        text: |
+          [memories]
+          disable_on_external_context = true
+    note: "It keeps chats that used MCP tool calls, web search or tool search out of memory generation, and matters only where Enable Codex memories is on."
+  allowedPermissionProfiles:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security and select Workspace default, or the policy under Overrides."
+      - "Open Requirements, select Edit as TOML and choose Global, or a Local Environments tab for local execution."
+      - "Add default_permissions and the [allowed_permission_profiles] table in the code below, leaving \":danger-full-access\" out."
+      - "Review validation messages and select Save changes."
+      - "As a pilot member, try to select full access and check that Codex refuses it."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#control-available-permission-profiles
+        text: |
+          default_permissions = ":workspace"
+
+          [allowed_permission_profiles]
+          ":read-only" = true
+          ":workspace" = true
+          # ":danger-full-access" is omitted, so it is denied.
+    note: "When present the table is the complete allowlist, so built-in profiles added in future Codex versions are denied until you list them."
+  allowedApprovalPolicies:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security and select Workspace default, or the policy under Overrides."
+      - "In Global, open Requirements › Policy guardrails › Approval policies."
+      - "Allow only Ask for untrusted commands and Ask when needed, leaving Never ask unselected."
+      - "Review the allowed choices and the Defaults, then select Save changes."
+      - "Use Test policies to check that the policy matches a pilot member."
+      - "As that member, run codex --ask-for-approval never and check that Codex falls back to an allowed policy and says so."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#example-requirementstoml
+        text: |
+          allowed_approval_policies = ["untrusted", "on-request"]
+    note: "Here untrusted permits the stricter behaviour Codex derives from an untrusted project, not the retired explicit approval_policy = \"untrusted\" setting."
+  allowedApprovalsReviewers:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select the policy, open Requirements in Global and select Edit as TOML."
+      - "Check that the Global requirements.toml has no allowed_approvals_reviewers line, and delete it if present."
+      - "Review validation messages and select Save changes."
+      - 'Check that /etc/codex/requirements.toml, %ProgramData%\OpenAI\Codex\requirements.toml and any MDM requirements_toml_base64 payload also omit the key.'
+    note: "No code block: the recommended state is the key's absence, which leaves both user and auto_review available as reviewers."
+  appToolApprovalsReviewer:
+    verified: "2026-12-05"
+    steps:
+      - "List the tools of each connected app that write, send or delete data."
+      - "For each, add an [apps.<id>.tools.<tool>] table with approvals_reviewer = \"user\" to config.toml, as in the code below."
+      - "Deliver it in the system /etc/codex/config.toml, or in ~/.codex/config.toml for a single user."
+      - "Restart Codex and trigger one of those tools in a pilot session, checking that the approval prompt comes to the user rather than Auto-review."
+    code:
+      - lang: toml
+        label: config.toml
+        url: https://learn.chatgpt.com/docs/config-file/config-reference
+        text: |
+          [apps."<app-id>".tools."<tool-name>"]
+          approvals_reviewer = "user"
+    note: "The per-tool value overrides the app's approvals_reviewer and apps._default, subject to managed requirements."
+  guardianPolicyConfig:
+    verified: "2026-12-05"
+    steps:
+      - "Copy the complete bundled Auto-review policy.md linked from the Auto-review page, or the full policy you already use."
+      - "Edit its rules to name your trusted internal destinations and to deny credential exposure and uploads to unapproved file-sharing services."
+      - "Open Admin Console › Agent security, select the policy, open Requirements in Global and select Edit as TOML."
+      - "Set guardian_policy_config in the Global requirements.toml to the complete edited text as a multi-line string."
+      - "Review validation messages and select Save changes."
+      - "In a pilot session with Auto-review as reviewer, attempt an upload to an unapproved file-sharing service and check that Auto-review denies it."
+    note: "No code block: the value must be the full policy text, since rules left out of a replacement drop out, and it takes precedence over local [auto_review].policy."
+  prefixRules:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select the policy, open Requirements in Global and select Edit as TOML."
+      - "Add the [rules] table in the code below to the Global requirements.toml, adjusting the command prefixes to the destructive and credential commands your teams use."
+      - "Review validation messages and select Save changes."
+      - "For device-managed policy, put the same table in the local requirements.toml or MDM requirements_toml_base64."
+      - "In a pilot session, ask Codex to run git push and check that it prompts, then rm -rf on a scratch folder and check that it is refused."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#enforce-command-rules-from-requirements
+        text: |
+          [rules]
+          prefix_rules = [
+            { pattern = [{ token = "rm" }, { any_of = ["-rf", "-fr"] }], decision = "forbidden", justification = "Recursive force delete is blocked." },
+            { pattern = [{ token = "gcloud" }, { token = "auth" }], decision = "forbidden", justification = "Cloud CLI sign-in is blocked." },
+            { pattern = [{ token = "aws" }, { token = "configure" }], decision = "forbidden", justification = "Cloud CLI credential setup is blocked." },
+            { pattern = [{ token = "az" }, { token = "login" }], decision = "forbidden", justification = "Cloud CLI sign-in is blocked." },
+            { pattern = [{ token = "git" }, { token = "push" }], decision = "prompt", justification = "Review before pushing." },
+          ]
+    note: "Requirement rules merge with .rules files so the most restrictive decision wins, and they can only prompt or forbid, never allow."
+  allowManagedHooksOnly:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select the policy and open Global › Requirements › Edit as TOML."
+      - "Add allow_managed_hooks_only = true to the Global requirements.toml, as in the code below."
+      - "Review validation messages and select Save changes."
+      - "For device-managed policy, put the same line in the local requirements.toml or MDM requirements_toml_base64, beside any managed [hooks] you deploy."
+      - "In a pilot project with a hooks file of its own, start Codex and check that the project hook does not run while managed hooks still do."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/config-file/config-reference#requirementstoml
+        text: |
+          allow_managed_hooks_only = true
+    note: "Codex then skips user, project, session and plugin hooks but still loads managed hooks from requirements.toml and other managed layers."
+  mcpServersAllowlist:
+    verified: "2026-12-05"
+    steps:
+      - "List each approved MCP server with the name users configure it under, and its executable and arguments (stdio) or URL (streamable HTTP)."
+      - "Open Admin Console › Agent security, select the policy, open Requirements in Global and select Edit as TOML."
+      - "Add one [mcp_servers.<name>] identity entry per approved server, as in the code below."
+      - "Review validation messages and select Save changes."
+      - "For device-managed policy, put the same tables in the local requirements.toml or MDM requirements_toml_base64."
+      - "On a pilot machine, configure an unlisted server and check that Codex disables it while approved servers start."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#enforce-command-rules-from-requirements
+        text: |
+          [mcp_servers."<stdio-server-name>".identity]
+          command = { executable = "<absolute-path-to-server>", args = [
+            { match = "exact", value = "<first-argument>" },
+          ] }
+
+          [mcp_servers."<http-server-name>"]
+          identity = { url = "https://<approved-mcp-host>/mcp" }
+    note: "A server runs only when both its name and identity match an entry, structured rules do not inspect cwd or env, and an empty [mcp_servers] table disables every server."
+  marketplacesRestrict:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select the policy, open Requirements in Global and select Edit as TOML."
+      - "Add the [marketplaces] tables in the code below to the Global requirements.toml, with your organisation's plugin repository URL."
+      - "Add the openai_curated source for https://github.com/openai/plugins.git only if members may use OpenAI's curated catalogs."
+      - "Review validation messages and select Save changes."
+      - "For device-managed policy, put the same tables in the local requirements.toml or MDM requirements_toml_base64."
+      - "On a pilot machine, try to add a marketplace from another repository and check that Codex rejects it."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#restrict-plugin-marketplace-sources
+        text: |
+          [marketplaces]
+          restrict_to_allowed_sources = true
+
+          [marketplaces.allowed_sources.company_plugins]
+          source = "git"
+          url = "https://<git-host>/<org>/<plugin-repo>.git"
+    note: "These rules cover the desktop app and Codex CLI, not ChatGPT on the web or mobile, and adding a ref pins one exact branch or tag."
+  pluginInstallationPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace admin, open Admin › Plugins and select Add › Import marketplace."
+      - "Enter your repository in Source, any subdirectory in Path and a Branch, tag, or commit, then select Import marketplace."
+      - "Review Import results and open each imported plugin."
+      - "In Installation policy, choose Available for each eligible role that needs the plugin."
+      - "Enable the apps each plugin needs for those roles."
+      - "In Admin console › Plugins, select the plugins outside your marketplace and any imported plugin meant only for some roles, choose Edit and apply Disable."
+      - "Review role overrides on the disabled plugins, since another role can still grant access."
+      - "Sign in as a member of an eligible role and as one outside it and check which plugins each can install."
+    note: "No API is documented for installation policy, and import or daily sync never applies it from the repository, so each plugin's settings are kept on sync."
+  pluginMcpUpload:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner, open Workspace settings › Permissions & roles, select the Workspace tab and search for plugins."
+      - "Turn off Upload plugins with custom MCP servers and Create plugins with MCPs, whichever your workspace shows."
+      - "Open Custom roles, select Create role, name it for plugin maintainers and select Save."
+      - "In that role, set the same permissions to On."
+      - "Open Role assignments, select + Add, choose the plugin maintainers' group and select Done."
+      - "After up to 5 minutes, check that a member outside the group cannot upload a plugin that includes a custom MCP server."
+    note: "No API or config key is documented for these permissions, which are separate from each plugin's installation settings, and two-state plugin permissions take only On or Off."
+  computerUse:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security and select Workspace default, or the policy under Overrides."
+      - "Open Global › Requirements › Desktop feature availability."
+      - "Set Computer use to Force off."
+      - "Select Save changes."
+      - "For device-managed Macs, put computer_use = false under [features] in requirements_toml_base64 or the local requirements.toml, as in the code below."
+      - "Restart the desktop app on a pilot machine and check that Computer Use is unavailable."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#pin-feature-flags
+        text: |
+          [features]
+          computer_use = false
+    note: "Force off also stops Computer Use from driving a browser as a native app, a path Browser Use controls do not block."
+  browserGlobalPersistentApproval:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select the policy, open Requirements in Global and select Edit as TOML."
+      - "Add the [browser_use] table in the code below to the Global requirements.toml."
+      - "Review validation messages and select Save changes."
+      - "For device-managed policy, put the same table in the local requirements.toml or MDM requirements_toml_base64."
+      - "In a pilot session, check that Browser Use no longer offers an Always allow approval covering every site."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/config-file/config-reference#requirementstoml
+        text: |
+          [browser_use]
+          allow_global_persistent_approval = false
+    note: "Existing all-site Always allow approvals are ignored rather than deleted, and per-site approvals remain under the site rules."
+  windowsSandboxImplementation:
+    verified: "2026-12-05"
+    steps:
+      - "Run the elevated sandbox setup for each intended Windows user with an administrator-trusted Codex CLI installation."
+      - 'Add the [windows] table in the code below to %ProgramData%\OpenAI\Codex\requirements.toml, not config.toml.'
+      - "Deliver the file with your endpoint management tool, readable by users and not writable by them."
+      - "For cloud-managed policy, add the same table in Agent security › Edit as TOML in Global or a Local Environments override and select Save changes."
+      - "Launch Codex as the employee and run /status and /debug-config to confirm the effective policy."
+    code:
+      - lang: toml
+        label: requirements.toml (Windows)
+        url: https://learn.chatgpt.com/docs/enterprise/windows-deployment
+        text: |
+          [windows]
+          allowed_sandbox_implementations = ["elevated"]
+    note: "The list restricts only the legacy fallback and does not block the MXC sandbox, which windows.allow_mxc and windows.require_mxc govern."
+  sandboxNetworkAccess:
+    verified: "2026-12-05"
+    steps:
+      - "Put the [sandbox_workspace_write] table in the code below in /etc/codex/managed_config.toml on macOS and Linux, or ~/.codex/managed_config.toml on Windows, so each start resets it."
+      - "On managed Macs, base64-encode the same TOML into config_toml_base64 under the com.openai.codex preference domain instead."
+      - "For cloud-managed defaults, open Admin Console › Agent security, select the policy, open Defaults, select Edit as TOML, add the table to the Global or Local Environments config.toml and select Save changes."
+      - "Restart Codex on a pilot machine and check with /debug-config that network_access is false."
+    code:
+      - lang: toml
+        label: managed_config.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#example-managed_configtoml
+        text: |
+          [sandbox_workspace_write]
+          network_access = false
+    note: "This is a starting value users can change during a run, so pair it with managed networking requirements where outbound destinations must be enforced."
+  managedNetworking:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security and select Workspace default, or the policy under Overrides."
+      - "Open Requirements › Network use controls in Global, or in a Local Environments tab for local execution only."
+      - "Set Managed networking to On."
+      - "Under Network rules, select Add network rule, enter your source control host in Domain, choose Allow under Access and select Save rule."
+      - "Repeat Add network rule for your package mirror and each approved API host."
+      - "Set Only allow domains added by admins to On."
+      - "Review inherited rules and validation messages, then select Save changes."
+      - "In each affected environment, test one request that should succeed and one that should be blocked."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#configure-network-access-requirements
+        text: |
+          [experimental_network]
+          enabled = true
+          managed_allowed_domains_only = true
+
+          [experimental_network.domains]
+          "<source-control-host>" = "allow"
+          "<package-mirror-host>" = "allow"
+          "<approved-api-host>" = "allow"
+    note: "The proxy covers sandboxed command traffic only, not web search, apps, MCP servers or native-app traffic, and an approved full sandbox escalation can bypass it."
+  respectSystemProxy:
+    verified: "2026-12-05"
+    steps:
+      - "On devices behind the corporate proxy or PAC, add the [features] table in the code below to the system /etc/codex/config.toml or to managed_config.toml."
+      - "On managed Macs, base64-encode the same TOML into config_toml_base64 under the com.openai.codex preference domain."
+      - "Restart the client before sign-in."
+      - "Validate sign-in and an authenticated request on each network and client version you plan to use."
+    code:
+      - lang: toml
+        label: config.toml or managed_config.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#use-the-system-proxy-for-native-client-requests
+        text: |
+          [features]
+          respect_system_proxy = true
+    note: "Project-local configuration cannot enable it, and it routes only the Codex runtime's own requests, not shell commands, browsers or plugins."
+  otelExporter:
+    verified: "2026-12-05"
+    steps:
+      - "Add the [otel] table in the code below, with your collector's endpoint, to the system /etc/codex/requirements.toml or MDM requirements_toml_base64 to enforce it."
+      - "Add trace_exporter in the same otlp-http shape if your collector receives traces."
+      - "Where you deliver defaults instead, put the same table in /etc/codex/managed_config.toml or MDM config_toml_base64."
+      - "Restart Codex on a pilot machine and check that events tagged prod reach the collector."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#enforce-opentelemetry-settings
+        text: |
+          [otel]
+          environment = "prod"
+          exporter = { otlp-http = { endpoint = "https://<collector-host>/v1/logs", protocol = "binary" } }
+    note: "In requirements the highest-priority layer that sets an exporter supplies its whole definition, including headers and TLS settings."
+  otelLogUserPrompt:
+    verified: "2026-12-05"
+    steps:
+      - "Add log_user_prompt = false to the [otel] table in the system /etc/codex/requirements.toml or MDM requirements_toml_base64, as in the code below."
+      - "Where you deliver defaults instead, put it in /etc/codex/managed_config.toml or MDM config_toml_base64."
+      - "Restart Codex on a pilot machine and check that exported events carry no prompt text."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#enforce-opentelemetry-settings
+        text: |
+          [otel]
+          log_user_prompt = false
+    note: "Managed values override local configuration, so a user cannot turn prompt logging on where the requirement is set."
+  complianceApi:
+    verified: "2026-12-05"
+    steps:
+      - "Have a workspace owner create a workspace-scoped Admin key in Admin Console with the compliance log permissions the collector needs."
+      - "Open the Admin API reference and confirm the key can read the event types you need, including codex_log for Codex records."
+      - "Store the key in your secret manager and expose it to the collector as COMPLIANCE_API_KEY."
+      - "Download the Bash or PowerShell script linked from the Compliance API page to the collector host."
+      - "Run the script for each event type with your workspace ID and an ISO 8601 <after> time, as in the code below, into a non-production SIEM first."
+      - "Schedule continuous collection, passing the last retrieved time as <after>."
+      - "Apply your organisation's access, retention and legal-hold controls to the exported records."
+    code:
+      - lang: bash
+        label: Compliance API download script
+        url: https://learn.chatgpt.com/docs/enterprise/compliance-api#download-logs
+        text: |
+          # Requires bash, curl and jq
+          curl -fsSLO https://developers.openai.com/downloads/compliance-api/download_compliance_files.sh
+          export COMPLIANCE_API_KEY="<compliance-api-key-from-secret-manager>"
+          bash ./download_compliance_files.sh "<workspace_or_org_id>" "<event_type>" 100 "<after>" > output.jsonl
+    note: "The Admin API reference defines current routes, event coverage and retention, and the source retention window does not replace your own retention policy."
+  allowRemoteControl:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select the policy, open Requirements in Global and select Edit as TOML."
+      - "Add allow_remote_control = false to the Global requirements.toml, as in the code below."
+      - "Review validation messages and select Save changes."
+      - "For device-managed policy, put the same line in the local requirements.toml or MDM requirements_toml_base64."
+      - "On a pilot machine, check that picking up a local session from another device is no longer offered."
+    code:
+      - lang: toml
+        label: requirements.toml
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#disable-device-remote-control
+        text: |
+          allow_remote_control = false
+    note: "It disables device remote control only and leaves SSH remote connections available."
+  userUsageLimits:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner or admin, open Admin Console, select the workspace and select Usage limits."
+      - "On Workspace, set the Default usage limit to the monthly amount sized to normal use."
+      - "Check that Usage period shows Monthly (default), or select Edit, choose it and select Change usage period."
+      - "On Groups, search for each heavy-use group and add a group override with its higher limit."
+      - "On Users, add user overrides only for agreed exceptions."
+      - "On Users, compare Used this period with Inherited usage limit for a few members to confirm the limits apply."
+    note: "Limits apply user override first, then the highest group default, then the workspace default, and a Spend Controls API with its own reference can set the same limits."
+  workspaceOverageLimit:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner or admin, open Admin Console, select the workspace and select Billing."
+      - "Under Overage limit, select Manage."
+      - "Replace No limit with the credit value agreed with finance and save it."
+      - "On the Plan tab, check that the overage limit shows the saved value."
+    note: "No API is documented for the overage limit, which applies to credit-based billing; token-billed workspaces set a monthly USD budget in billing settings instead."

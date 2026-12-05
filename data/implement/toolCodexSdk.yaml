@@ -1,0 +1,595 @@
+product: toolCodexSdk
+settings:
+  serviceAccount:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner or admin, open Service accounts (chatgpt.com/admin/service-accounts) in workspace settings."
+      - "Select the plus (+) button, enter a name for one workflow, such as release-automation, and select Create."
+      - "Open the account's Plugins section, select Add plugin and add only the plugins that workflow uses."
+      - "Assign the account the workspace groups and roles that workflow needs."
+      - "In Access tokens, select Create token, name it, confirm the Codex scope, choose an expiration and select Create."
+      - "Save the token in your secret manager and give it to the runner as CODEX_ACCESS_TOKEN, as in the code below."
+      - "Select Share, then Add people or groups, and give the workflow's owners the Configure or Manager role."
+      - "Repeat for each workflow so that no two workflows share an account."
+    code:
+      - lang: bash
+        label: Runner, service-account token
+        url: https://learn.chatgpt.com/docs/enterprise/service-accounts#run-codex-without-signing-in
+        text: |
+          # Requires Codex CLI 0.142.0 or later; inject the token from your runner's secret store
+          export CODEX_ACCESS_TOKEN="<service-account-access-token>"
+          codex exec --json "<task prompt>"
+    note: "Owners and admins can also create accounts through the Admin API with POST /v1/manage/workspaces/{workspace_id}/service-accounts, and deleting an account revokes its tokens."
+  accessTokenExpirationLimit:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner, open Workspace settings › Permissions & roles (chatgpt.com/admin/permissions)."
+      - "In the Access tokens section, or under Codex and Work Local or Codex Local where that section is absent, set Access token expiration limit to 90 days."
+      - "Open Access tokens (chatgpt.com/admin/access-tokens) and list the tokens with a longer window or No expiration."
+      - "For each, have its owner create a replacement of 90 days or less, update the runner or secret manager and run a smoke test."
+      - "Select Revoke on each old token."
+    note: "No API is documented for this limit, and it applies only to new tokens, so existing tokens keep their validity window until revoked."
+  workloadIdentityFederation:
+    verified: "2026-12-05"
+    steps:
+      - "Get the federation rule ID configured for the workload from your workspace administrator."
+      - "On each runner, have the platform write the current OIDC token or SPIFFE JWT-SVID to a file and keep it refreshed."
+      - "Pass OPENAI_FEDERATION_RULE_ID and OPENAI_IDENTITY_TOKEN_FILE, an absolute path, in the client's env, as in the code below."
+      - "Remove CODEX_ACCESS_TOKEN, CODEX_API_KEY and saved logins from those runners."
+      - "On a runner, run codex login status and check that it reports workload identity as the active method."
+    code:
+      - lang: typescript
+        label: TypeScript SDK, new Codex({ env })
+        url: https://learn.chatgpt.com/docs/config-file/environment-variables#authentication-and-network
+        text: |
+          import { Codex } from "@openai/codex-sdk";
+
+          const codex = new Codex({
+            env: {
+              PATH: "/usr/local/bin:/usr/bin:/bin",
+              OPENAI_FEDERATION_RULE_ID: "<federation-rule-id>",
+              OPENAI_IDENTITY_TOKEN_FILE: "<absolute-path-to-identity-token-file>",
+            },
+          });
+      - lang: python
+        label: Python SDK, CodexConfig(env=...)
+        url: https://learn.chatgpt.com/docs/config-file/environment-variables#authentication-and-network
+        text: |
+          from openai_codex import Codex, CodexConfig
+
+          config = CodexConfig(
+              env={
+                  "OPENAI_FEDERATION_RULE_ID": "<federation-rule-id>",
+                  "OPENAI_IDENTITY_TOKEN_FILE": "<absolute-path-to-identity-token-file>",
+              },
+          )
+          with Codex(config) as codex:
+              thread = codex.thread_start()
+    note: "OpenAI documents the two environment variables but not how to create the federation rule, and while workload identity is selected Codex rejects codex login and codex logout."
+  cliAuthCredentialsStore:
+    verified: "2026-12-05"
+    steps:
+      - "Add cli_auth_credentials_store = \"ephemeral\" to /etc/codex/requirements.toml in the shared or temporary runner image, as in the code below."
+      - "Make the file readable by the runner user and not writable by it."
+      - "Give the runner its token through CODEX_ACCESS_TOKEN rather than codex login --with-access-token."
+      - "Start a job, run codex login status and check that the token is the active authentication method."
+    code:
+      - lang: toml
+        label: requirements.toml (runner host)
+        url: https://learn.chatgpt.com/docs/config-file/config-reference#requirementstoml
+        text: |
+          cli_auth_credentials_store = "ephemeral"
+    note: "ephemeral keeps credentials in memory for the current process only, and Codex honours this field only from the local requirements file or MDM, not cloud-managed requirements."
+  clientEnv:
+    verified: "2026-12-05"
+    steps:
+      - "List the variables each run needs, such as PATH and its Codex credential."
+      - "In TypeScript, pass that list as env to new Codex(), as in the code below, so the CLI does not inherit process.env."
+      - "Leave cloud, CI and other service credentials out of the map."
+      - "In Python, start the SDK process itself with only the variables the run needs, since CodexConfig(env=...) adds to the parent environment."
+    code:
+      - lang: typescript
+        label: TypeScript SDK, new Codex({ env })
+        url: https://github.com/openai/codex/blob/main/sdk/typescript/README.md#controlling-the-codex-cli-environment
+        text: |
+          import { Codex } from "@openai/codex-sdk";
+
+          const codex = new Codex({
+            env: {
+              PATH: "/usr/local/bin:/usr/bin:/bin",
+              CODEX_ACCESS_TOKEN: process.env.CODEX_ACCESS_TOKEN ?? "",
+            },
+          });
+    note: "The TypeScript SDK still injects variables it requires, such as CODEX_API_KEY, while Python's CodexConfig(env=...) is merged over os.environ and so cannot restrict inheritance."
+  shellEnvironmentPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "Add the [shell_environment_policy] table in the code below to /etc/codex/config.toml in the runner image."
+      - "Where the host file is not yours, pass the same values from the client: TypeScript config and configOverrides, or Python CodexConfig(config_overrides=...)."
+      - "Start a run, ask Codex to run env and check that the excluded variables are absent."
+    code:
+      - lang: toml
+        label: /etc/codex/config.toml (runner host)
+        url: https://learn.chatgpt.com/docs/config-file/config-advanced
+        text: |
+          [shell_environment_policy]
+          inherit = "core"
+          ignore_default_excludes = false
+
+          [shell_environment_policy.filters]
+          "AWS_*" = "exclude"
+          "AZURE_*" = "exclude"
+          "*_TOKEN" = "exclude"
+          "*_SECRET" = "exclude"
+          "*_KEY" = "exclude"
+      - lang: python
+        label: Python SDK, CodexConfig(config_overrides=...)
+        url: https://learn.chatgpt.com/docs/codex-sdk#python-configuration-overrides
+        text: |
+          from openai_codex import Codex, CodexConfig
+
+          config = CodexConfig(
+              config_overrides=(
+                  'shell_environment_policy.inherit="core"',
+                  'shell_environment_policy.ignore_default_excludes=false',
+                  'shell_environment_policy.filters={"AWS_*"="exclude","AZURE_*"="exclude","*_TOKEN"="exclude","*_SECRET"="exclude","*_KEY"="exclude"}',
+              ),
+          )
+          with Codex(config) as codex:
+              thread = codex.thread_start()
+    note: "This narrows what spawned commands inherit but is not an enforced boundary, and credential files and helpers stay reachable."
+  mcpServerEnvVars:
+    verified: "2026-12-05"
+    steps:
+      - "For each stdio MCP server, list only the variables it needs in env_vars, as in the code below."
+      - "For each streamable HTTP server, name its own token variable in bearer_token_env_var."
+      - "Put the tables in the runner's /etc/codex/config.toml, or pass them as client config overrides."
+      - "Start a run and check that each server starts and that tools calling it succeed."
+    code:
+      - lang: toml
+        label: /etc/codex/config.toml (runner host)
+        url: https://learn.chatgpt.com/docs/config-file/config-reference
+        text: |
+          [mcp_servers."<stdio-server-name>"]
+          command = "<server-command>"
+          env_vars = ["<VARIABLE_THIS_SERVER_NEEDS>"]
+
+          [mcp_servers."<http-server-name>"]
+          url = "https://<approved-mcp-host>/mcp"
+          bearer_token_env_var = "<THIS_SERVER_TOKEN_VARIABLE>"
+    note: "env_vars whitelists extra variables for a stdio server, and bearer_token_env_var names the variable that supplies an HTTP server's bearer token."
+  denyRead:
+    verified: "2026-12-05"
+    steps:
+      - "Add the [permissions.filesystem] deny_read list in the code below to /etc/codex/requirements.toml in the runner image, with the runner's own secret paths."
+      - "Make the file readable by the runner user and not writable by it."
+      - "Start a run, ask Codex to read a file under ~/.ssh and a .env file, and check that both reads are blocked."
+    code:
+      - lang: toml
+        label: requirements.toml (runner host)
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#enforce-deny-read-requirements
+        text: |
+          [permissions.filesystem]
+          deny_read = [
+            "/**/*.env",
+            "~/.ssh",
+            "~/.aws",
+            "~/.config/gcloud",
+            "<absolute-path-to-runner-secrets>",
+          ]
+    note: "With deny-read requirements present Codex rejects full-access permissions, so a run asking for full access falls back to a sandboxed one."
+  codexHome:
+    verified: "2026-12-05"
+    steps:
+      - "Create one directory per tenant or workflow, owned by the runner user and closed to others."
+      - "Pass that directory as CODEX_HOME in the client's env, as in the code below."
+      - "Start a run and check that its sessions and logs appear under that directory only."
+    code:
+      - lang: typescript
+        label: TypeScript SDK, CODEX_HOME per workflow
+        url: https://learn.chatgpt.com/docs/config-file/environment-variables
+        text: |
+          import { Codex } from "@openai/codex-sdk";
+
+          const codex = new Codex({
+            env: {
+              PATH: "/usr/local/bin:/usr/bin:/bin",
+              CODEX_HOME: "<existing-directory-for-this-workflow>",
+            },
+          });
+      - lang: python
+        label: Python SDK, CODEX_HOME per workflow
+        url: https://learn.chatgpt.com/docs/config-file/environment-variables
+        text: |
+          from openai_codex import Codex, CodexConfig
+
+          config = CodexConfig(env={"CODEX_HOME": "<existing-directory-for-this-workflow>"})
+          with Codex(config) as codex:
+              thread = codex.thread_start()
+    note: "CODEX_HOME holds config, auth, logs and sessions, and Codex requires the directory to exist before it starts."
+  ephemeralThreads:
+    verified: "2026-12-05"
+    steps:
+      - "In one-shot Python jobs, start each thread with ephemeral=True, as in the code below."
+      - "Run a job and check that no new session for it appears under CODEX_HOME."
+    code:
+      - lang: python
+        label: Python SDK, thread_start(ephemeral=True)
+        url: https://github.com/openai/codex/blob/main/sdk/python/docs/api-reference.md
+        text: |
+          from openai_codex import Codex
+
+          with Codex() as codex:
+              thread = codex.thread_start(ephemeral=True)
+              result = thread.run("<task prompt>")
+    note: "The Python reference lists the parameter without describing it, while the SDK's generated Thread model defines an ephemeral thread as one that should not be materialized on disk."
+  externalMessage:
+    verified: "2026-12-05"
+    steps:
+      - "Find every place the job passes output from another agent, tool or application into a Codex turn."
+      - "Wrap each in an ExternalMessage with the delivering tool's name, as in the code below, and pass it as the complete input to run() or turn()."
+      - "Keep the user's own instruction in a separate turn, since an ExternalMessage cannot be mixed into a user-input list."
+      - "Pin Codex CLI 0.151.0 or later where you supply your own executable."
+    code:
+      - lang: python
+        label: Python SDK, ExternalMessage
+        url: https://github.com/openai/codex/blob/main/sdk/python/docs/api-reference.md#externalmessage
+        text: |
+          from openai_codex import Codex, ExternalMessage
+
+          with Codex() as codex:
+              thread = codex.thread_start()
+              message = ExternalMessage(
+                  tool_name="<delivering-tool>",
+                  namespace="<source-system>",
+                  content="<text received from the other agent or tool>",
+              )
+              result = thread.run(message)
+    note: "The content reaches the model with tool-level authority below user and developer instructions, and its tool name is a label, not proof of identity or approval."
+  sandboxPreset:
+    verified: "2026-12-05"
+    steps:
+      - "In Python, start each thread with sandbox=Sandbox.workspace_write, or Sandbox.read_only for review jobs, as in the code below."
+      - "In TypeScript, pass sandboxMode: \"workspace-write\" (or \"read-only\") to startThread()."
+      - "Search the code base and remove any Sandbox.full_access or \"danger-full-access\" value."
+      - "Back the choice with allowed_sandbox_modes in the host requirements.toml so a later change cannot select full access."
+    code:
+      - lang: python
+        label: Python SDK, Sandbox preset
+        url: https://github.com/openai/codex/blob/main/sdk/python/docs/api-reference.md#sandbox
+        text: |
+          from openai_codex import Codex, Sandbox
+
+          with Codex() as codex:
+              thread = codex.thread_start(sandbox=Sandbox.workspace_write)
+              review = codex.thread_start(sandbox=Sandbox.read_only)
+      - lang: typescript
+        label: TypeScript SDK, sandboxMode
+        url: https://learn.chatgpt.com/docs/codex-sdk
+        text: |
+          import { Codex } from "@openai/codex-sdk";
+
+          const codex = new Codex();
+          const thread = codex.startThread({ sandboxMode: "workspace-write" });
+    note: "A sandbox passed to run() or turn() applies to that turn and later ones, and when sandbox is omitted Codex uses its configured default."
+  allowedSandboxModes:
+    verified: "2026-12-05"
+    steps:
+      - "Add allowed_sandbox_modes to /etc/codex/requirements.toml in the runner image, as in the code below."
+      - "Make the file readable by the runner user and not writable by it."
+      - "Start a run that requests danger-full-access and check that Codex falls back to an allowed mode and says so."
+    code:
+      - lang: toml
+        label: requirements.toml (runner host)
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#example-requirementstoml
+        text: |
+          allowed_sandbox_modes = ["read-only", "workspace-write"]
+    note: "Use allowed_permission_profiles instead where the runner selects permission profiles rather than sandbox_mode."
+  approvalMode:
+    verified: "2026-12-05"
+    steps:
+      - "In Python, start unattended threads with approval_mode=ApprovalMode.deny_all, as in the code below."
+      - "In TypeScript, pass approvalPolicy: \"never\" to startThread()."
+      - "Where a person must answer escalations, build an app-server client that routes approval requests to them instead."
+      - "Start a run that needs an escalation and check that it is refused rather than reviewed automatically."
+    code:
+      - lang: python
+        label: Python SDK, ApprovalMode.deny_all
+        url: https://github.com/openai/codex/blob/main/sdk/python/src/openai_codex/_approval_mode.py
+        text: |
+          from openai_codex import ApprovalMode, Codex
+
+          with Codex() as codex:
+              thread = codex.thread_start(approval_mode=ApprovalMode.deny_all)
+      - lang: typescript
+        label: TypeScript SDK, approvalPolicy
+        url: https://github.com/openai/codex/blob/main/sdk/typescript/src/threadOptions.ts
+        text: |
+          import { Codex } from "@openai/codex-sdk";
+
+          const codex = new Codex();
+          const thread = codex.startThread({ approvalPolicy: "never" });
+    note: "deny_all maps to approval policy never with no reviewer, while the Python default auto_review maps to on-request with Auto-review answering escalations."
+  prefixRules:
+    verified: "2026-12-05"
+    steps:
+      - "Add the [rules] table in the code below to /etc/codex/requirements.toml in the runner image, adjusting the prefixes to your destructive and deploy commands."
+      - "Make the file readable by the runner user and not writable by it."
+      - "Start a run that attempts one forbidden command and check that Codex refuses it."
+    code:
+      - lang: toml
+        label: requirements.toml (runner host)
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#enforce-command-rules-from-requirements
+        text: |
+          [rules]
+          prefix_rules = [
+            { pattern = [{ token = "rm" }, { any_of = ["-rf", "-fr"] }], decision = "forbidden", justification = "Recursive force delete is blocked." },
+            { pattern = [{ token = "terraform" }, { any_of = ["apply", "destroy"] }], decision = "forbidden", justification = "Deploys run in the release pipeline." },
+            { pattern = [{ token = "kubectl" }, { any_of = ["apply", "delete"] }], decision = "forbidden", justification = "Deploys run in the release pipeline." },
+            { pattern = [{ token = "git" }, { token = "push" }], decision = "prompt", justification = "Review before pushing." },
+          ]
+    note: "Requirement rules merge with .rules files so the most restrictive decision wins, and they can only prompt or forbid, never allow."
+  managedHooks:
+    verified: "2026-12-05"
+    steps:
+      - "Install your policy and DLP check and your output-screening script in an administrator-owned directory such as /enterprise/hooks in the runner image."
+      - "Add the hooks requirements in the code below to /etc/codex/requirements.toml, with absolute script paths under that directory."
+      - "Make the scripts and the file readable and executable by the runner user and not writable by it."
+      - "Start a run, trigger a tool call your policy denies and check that the PreToolUse hook blocks it."
+      - "Make the policy script fail or time out on purpose and record whether the tool call still runs before relying on the hook to block."
+    code:
+      - lang: toml
+        label: requirements.toml (runner host)
+        url: https://learn.chatgpt.com/docs/hooks#managed-hooks-in-local-codex
+        text: |
+          allow_managed_hooks_only = true
+
+          [features]
+          hooks = true
+
+          [hooks]
+          managed_dir = "/enterprise/hooks"
+
+          [[hooks.PreToolUse]]
+          matcher = "*"
+
+          [[hooks.PreToolUse.hooks]]
+          type = "command"
+          command = "python3 /enterprise/hooks/pre_tool_use_policy.py"
+          timeout = 30
+
+          [[hooks.PostToolUse]]
+          matcher = "*"
+
+          [[hooks.PostToolUse.hooks]]
+          type = "command"
+          command = "python3 /enterprise/hooks/post_tool_use_review.py"
+          timeout = 30
+    note: "Codex does not distribute the scripts in managed_dir, and allow_managed_hooks_only skips user, project, session and plugin hooks."
+  mcpServersAllowlist:
+    verified: "2026-12-05"
+    steps:
+      - "List each approved MCP server with the name the run configures it under, and its executable and arguments (stdio) or URL (streamable HTTP)."
+      - "Add one [mcp_servers.<name>] identity entry per approved server to /etc/codex/requirements.toml in the runner image, as in the code below."
+      - "Make the file readable by the runner user and not writable by it."
+      - "Start a run with an unlisted server configured and check that Codex disables it while approved servers start."
+    code:
+      - lang: toml
+        label: requirements.toml (runner host)
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#enforce-command-rules-from-requirements
+        text: |
+          [mcp_servers."<stdio-server-name>".identity]
+          command = { executable = "<absolute-path-to-server>", args = [
+            { match = "exact", value = "<first-argument>" },
+          ] }
+
+          [mcp_servers."<http-server-name>"]
+          identity = { url = "https://<approved-mcp-host>/mcp" }
+    note: "A server runs only when both its name and identity match an entry, structured rules do not inspect cwd or env, and an empty [mcp_servers] table disables every server."
+  mcpEnabledTools:
+    verified: "2026-12-05"
+    steps:
+      - "For each MCP server a workflow uses, list the tools it needs by name."
+      - "Set enabled_tools for that server in the runner's /etc/codex/config.toml, as in the code below, or pass it as a client config override."
+      - "Start a run and check that only the listed tools are offered."
+    code:
+      - lang: toml
+        label: /etc/codex/config.toml (runner host)
+        url: https://learn.chatgpt.com/docs/config-file/config-reference
+        text: |
+          [mcp_servers."<server-name>"]
+          enabled_tools = ["<tool-the-workflow-needs>", "<another-needed-tool>"]
+    note: "disabled_tools, when set, is applied after enabled_tools, so a tool in both lists stays off."
+  mcpToolApprovalMode:
+    verified: "2026-12-05"
+    steps:
+      - "List the MCP tools each workflow uses that change records or send data."
+      - "For each, add a [mcp_servers.<id>.tools.<tool>] table with approval_mode = \"prompt\" to the runner's /etc/codex/config.toml, as in the code below."
+      - "Start a run that calls one of those tools and check that it asks for approval."
+    code:
+      - lang: toml
+        label: /etc/codex/config.toml (runner host)
+        url: https://learn.chatgpt.com/docs/config-file/config-reference
+        text: |
+          [mcp_servers."<server-name>".tools."<tool-that-changes-data>"]
+          approval_mode = "prompt"
+    note: "approval_mode takes auto, prompt, writes or approve and overrides the server's default for that one tool."
+  marketplacesRestrict:
+    verified: "2026-12-05"
+    steps:
+      - "Add the [marketplaces] tables in the code below to /etc/codex/requirements.toml in the runner image, with your organisation's plugin repository URL."
+      - "Add the openai_curated source for https://github.com/openai/plugins.git only if runs may use OpenAI's curated catalogs."
+      - "Make the file readable by the runner user and not writable by it."
+      - "Start a run that adds a marketplace from another repository and check that Codex rejects it."
+    code:
+      - lang: toml
+        label: requirements.toml (runner host)
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#restrict-plugin-marketplace-sources
+        text: |
+          [marketplaces]
+          restrict_to_allowed_sources = true
+
+          [marketplaces.allowed_sources.company_plugins]
+          source = "git"
+          url = "https://<git-host>/<org>/<plugin-repo>.git"
+    note: "Unmatched marketplace adds, plugin installs and Git marketplace refreshes are rejected, and configured marketplaces are filtered at runtime."
+  maxConcurrentThreads:
+    verified: "2026-12-05"
+    steps:
+      - "Size the cap to the runner's CPU, memory and rate limits, starting at 4."
+      - "Set max_concurrent_threads_per_session under [agents] in the runner's /etc/codex/config.toml, as in the code below, or pass it as a client config override."
+      - "Start a run that spawns subagents and check that no more than the cap are open at once."
+    code:
+      - lang: toml
+        label: /etc/codex/config.toml (runner host)
+        url: https://learn.chatgpt.com/docs/agent-configuration/subagents
+        text: |
+          [agents]
+          max_concurrent_threads_per_session = 4
+    note: "The cap counts spawned-agent threads only, excluding the primary thread, and agents.max_threads remains a legacy alias."
+  mcpToolTimeout:
+    verified: "2026-12-05"
+    steps:
+      - "For each MCP server, decide the longest a single tool call should take."
+      - "Set tool_timeout_sec for that server in the runner's /etc/codex/config.toml, as in the code below, or pass it as a client config override."
+      - "Start a run that calls the server and check that calls finish within the limit."
+    code:
+      - lang: toml
+        label: /etc/codex/config.toml (runner host)
+        url: https://learn.chatgpt.com/docs/config-file/config-reference
+        text: |
+          [mcp_servers."<server-name>"]
+          tool_timeout_sec = 120 # replace with the longest a call to this server should take
+    note: "tool_timeout_sec overrides the default 60-second per-tool timeout for that one server."
+  turnInterrupt:
+    verified: "2026-12-05"
+    steps:
+      - "In TypeScript, create an AbortController per run and pass its signal to run(), as in the code below."
+      - "Call abort() from your job controller's cancel handler and from a timer set to the run-time ceiling."
+      - "In Python, start the turn with thread.turn() and call interrupt() on the returned handle from the same cancel and ceiling paths."
+      - "Cancel a test job and check that the turn stops."
+    code:
+      - lang: typescript
+        label: TypeScript SDK, run(input, { signal })
+        url: https://github.com/openai/codex/blob/main/sdk/typescript/src/turnOptions.ts
+        text: |
+          import { Codex } from "@openai/codex-sdk";
+
+          const thread = new Codex().startThread({ sandboxMode: "workspace-write" });
+          const controller = new AbortController();
+          const ceiling = setTimeout(() => controller.abort(), 30 * 60 * 1000); // run-time ceiling
+          // also call controller.abort() from your job controller's cancel handler
+          try {
+            const turn = await thread.run("<task prompt>", { signal: controller.signal });
+          } finally {
+            clearTimeout(ceiling);
+          }
+      - lang: python
+        label: Python SDK, TurnHandle.interrupt()
+        url: https://github.com/openai/codex/blob/main/sdk/python/docs/api-reference.md#turnhandle
+        text: |
+          from openai_codex import Codex
+
+          with Codex() as codex:
+              thread = codex.thread_start()
+              handle = thread.turn("<task prompt>")
+              # From your job controller's cancel path or run-time ceiling:
+              handle.interrupt()
+    note: "Python's thread.run() is the convenience path, so a cancellable job needs thread.turn() to get a handle with interrupt()."
+  networkAccessEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Set network_access = false under [sandbox_workspace_write] in the runner's /etc/codex/config.toml, as in the code below."
+      - "In TypeScript, pass networkAccessEnabled: false to startThread(), as in the code below."
+      - "Where a workflow needs hosts, turn network access on for that workflow only and limit it to approved hosts with the managed [experimental_network] requirements."
+      - "Start a run, ask Codex to fetch a public URL from a shell command and check that it fails."
+    code:
+      - lang: toml
+        label: /etc/codex/config.toml (runner host)
+        url: https://learn.chatgpt.com/docs/config-file/config-reference
+        text: |
+          [sandbox_workspace_write]
+          network_access = false
+      - lang: typescript
+        label: TypeScript SDK, networkAccessEnabled
+        url: https://github.com/openai/codex/blob/main/sdk/typescript/src/threadOptions.ts
+        text: |
+          import { Codex } from "@openai/codex-sdk";
+
+          const codex = new Codex();
+          const thread = codex.startThread({
+            sandboxMode: "workspace-write",
+            networkAccessEnabled: false,
+          });
+    note: "The setting governs the workspace-write sandbox only, and the TypeScript option is passed as sandbox_workspace_write.network_access on the CLI command line."
+  experimentalNetwork:
+    verified: "2026-12-05"
+    steps:
+      - "Add the [experimental_network] tables in the code below to /etc/codex/requirements.toml in the runner image, with your source control, package mirror and approved API hosts."
+      - "Make the file readable by the runner user and not writable by it."
+      - "Start a run and test one request that should succeed and one that should be blocked."
+    code:
+      - lang: toml
+        label: requirements.toml (runner host)
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#configure-network-access-requirements
+        text: |
+          [experimental_network]
+          enabled = true
+          managed_allowed_domains_only = true
+
+          [experimental_network.domains]
+          "<source-control-host>" = "allow"
+          "<package-mirror-host>" = "allow"
+          "<approved-api-host>" = "allow"
+    note: "The active sandbox must also allow command network access, and the proxy does not filter web search, apps, MCP servers or Codex service requests."
+  webSearchMode:
+    verified: "2026-12-05"
+    steps:
+      - "Set web_search = \"cached\" at the top level of the runner's /etc/codex/config.toml, as in the code below."
+      - "In TypeScript, pass webSearchMode: \"cached\" to startThread() and never \"live\" for jobs over untrusted input."
+      - "To enforce it, add allowed_web_search_modes = [\"cached\"] to the host requirements.toml."
+    code:
+      - lang: toml
+        label: /etc/codex/config.toml (runner host)
+        url: https://learn.chatgpt.com/docs/config-file/config-reference
+        text: |
+          web_search = "cached"
+      - lang: typescript
+        label: TypeScript SDK, webSearchMode
+        url: https://github.com/openai/codex/blob/main/sdk/typescript/src/threadOptions.ts
+        text: |
+          import { Codex } from "@openai/codex-sdk";
+
+          const codex = new Codex();
+          const thread = codex.startThread({ webSearchMode: "cached" });
+    note: "Cached uses an OpenAI-maintained index without external web access, and the default switches to live under a full-access sandbox."
+  otelExporter:
+    verified: "2026-12-05"
+    steps:
+      - "Add the [otel] table in the code below, with your collector's endpoint, to the runner's /etc/codex/config.toml."
+      - "To enforce it, put the same table in /etc/codex/requirements.toml instead."
+      - "Add trace_exporter in the same otlp-http shape if your collector receives traces."
+      - "Start a run and check that its events, tagged prod, reach the collector."
+    code:
+      - lang: toml
+        label: /etc/codex/config.toml (runner host)
+        url: https://learn.chatgpt.com/docs/config-file/config-advanced
+        text: |
+          [otel]
+          environment = "prod"
+          exporter = { otlp-http = { endpoint = "https://<collector-host>/v1/logs", protocol = "binary" } }
+    note: "With exporter set to none, the default, Codex records events but sends nothing, and exporters batch asynchronously and flush on shutdown."
+  otelLogUserPrompt:
+    verified: "2026-12-05"
+    steps:
+      - "Add log_user_prompt = false to the [otel] table in the runner's /etc/codex/config.toml, as in the code below."
+      - "To enforce it, put the same setting in /etc/codex/requirements.toml instead."
+      - "Start a run and check that exported events carry no prompt text."
+    code:
+      - lang: toml
+        label: /etc/codex/config.toml (runner host)
+        url: https://learn.chatgpt.com/docs/config-file/config-reference
+        text: |
+          [otel]
+          log_user_prompt = false
+    note: "false is already the default, and only the requirements.toml form stops a client config override from turning prompt logging back on."

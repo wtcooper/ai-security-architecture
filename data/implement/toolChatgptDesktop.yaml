@@ -1,0 +1,373 @@
+product: toolChatgptDesktop
+settings:
+  workLocal:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner, open Workspace settings › Permissions & roles and the Workspace tab."
+      - "Turn off Use Work locally, or Allow members to use Codex and Work Locally where the combined Codex and Work Local section appears."
+      - "Open Custom roles and open the role for the groups whose managed devices carry the Agent security or MDM requirements, or select Create role."
+      - "Turn the same permission on for that role."
+      - "Under Role assignments, select + Add, choose those groups and select Done."
+      - "Check every other role held by members outside those groups and set the permission off there, since one role granting it is enough."
+    note: "Console only, with no documented API; the combined control also grants local Codex, and enabling Use Work locally does not grant local Codex access in workspaces that show the two separately."
+  workLocalComputerAccess:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security and review the Global baseline and any Local overrides."
+      - "As a workspace owner, open Admin Console › Permissions and leave Allow local computer access, under Work Cloud, off in the workspace default."
+      - "Once the baseline is reviewed, open the custom role of the groups rolled out to local Work, check Work Cloud is on and turn on Allow local computer access."
+      - "Review the confirmation modal and confirm to turn on access."
+      - "Have those users update the ChatGPT desktop app to version 26.929 or higher."
+      - "Have a member select Cloud in the desktop composer, start a task and check it reaches an approved local file while the computer is connected."
+    note: "Console only, with no documented API; it is unavailable while any cloud policy sets enforce_residency, and turning it off interrupts running Work turns."
+  desktopWorkspacePin:
+    verified: "2026-12-05"
+    steps:
+      - "Write a requirements file that sets allowed_login_methods to chatgpt and allowed_chatgpt_workspaces to your workspace ID."
+      - "On macOS and Linux, deploy it as /etc/codex/requirements.toml; on Windows, deploy it to %ProgramData%\\OpenAI\\Codex\\requirements.toml through your endpoint management tool."
+      - "Give users read access to the file and prevent ordinary users from changing it."
+      - "For managed Macs, encode the TOML with base64 (no wrapping) and put the string in your MDM profile under the com.openai.codex domain at requirements_toml_base64."
+      - "Push the profile and ask users to restart the app."
+      - "Confirm the startup config summary reflects the managed values and that sign-in to a personal account or with an API key is refused."
+    code:
+      - lang: toml
+        label: System requirements.toml, login restrictions
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#manage-authentication-locally
+        text: |
+          allowed_login_methods = ["chatgpt"]
+          allowed_chatgpt_workspaces = ["<workspace-id>"]
+      - lang: xml
+        label: macOS managed preferences, com.openai.codex
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#macos-managed-preferences-mdm
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>requirements_toml_base64</key>
+            <string>&lt;base64-of-requirements-toml&gt;</string>
+          </dict>
+          </plist>
+    note: "Codex ignores these fields in cloud-managed requirements, so they work only from the local system requirements file or macOS MDM, and they also restrict Codex access tokens."
+  cliAuthCredentialsStore:
+    verified: "2026-12-05"
+    steps:
+      - "Add cli_auth_credentials_store set to keyring to the same requirements file that carries the login restrictions."
+      - "On macOS and Linux, deploy it as /etc/codex/requirements.toml; on Windows, deploy it to %ProgramData%\\OpenAI\\Codex\\requirements.toml through your endpoint management tool."
+      - "For managed Macs, base64-encode the TOML (no wrapping) and set it under the com.openai.codex domain at requirements_toml_base64."
+      - "Push the profile and ask users to restart the app."
+      - "Sign in on a test device and confirm the credential is held in the OS credential store rather than an auth.json file."
+    code:
+      - lang: toml
+        label: System requirements.toml, credential store
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#manage-authentication-locally
+        text: |
+          cli_auth_credentials_store = "keyring"
+      - lang: xml
+        label: macOS managed preferences, com.openai.codex
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#macos-managed-preferences-mdm
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>requirements_toml_base64</key>
+            <string>&lt;base64-of-requirements-toml&gt;</string>
+          </dict>
+          </plist>
+    note: "Keyring requires the OS credential store, unlike auto which falls back to a file, and the field is ignored in cloud-managed requirements."
+  desktopFeatureAvailability:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security and select Workspace default, or the policy under Overrides."
+      - "Open Global › Requirements › Desktop feature availability."
+      - "Leave In-app browser, Browser use, External browser use and Computer use allowed rather than Force off."
+      - "For Full CDP access, choose Block user opt-in."
+      - "Select Save changes."
+    code:
+      - lang: toml
+        label: requirements.toml, feature pin
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#pin-feature-flags
+        text: |
+          [features]
+          browser_use_full_cdp_access = false
+    note: "The TOML form is for Edit as TOML or a local requirements source; it disables full CDP access, including Browser Developer mode, and stops the desktop app enabling it."
+  browserSiteRules:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default or the policy under Overrides, and in Requirements go to Desktop browser controls."
+      - "In Site rules, open the Default row's actions, choose Edit Default, set Site access to Allow and Debug/CDP to Block, then choose Apply rule."
+      - "Choose Add site rule and enter in Site or pattern the origin of a file-sharing or webmail site your proxy blocks, with scheme and hostname and no path."
+      - "Set Site access to Block and choose Add rule."
+      - "Repeat Add site rule for each other file-sharing and webmail site your proxy blocks."
+      - "Review validation messages and select Save changes."
+      - "Test an allowed site and a blocked site on a supported client that receives the policy."
+    code:
+      - lang: toml
+        label: requirements.toml, Browser Use site rules
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#toml-configuration-reference
+        text: |
+          [browser_use.default_origin_policy]
+          access = "allow"
+          full_cdp_access = "deny"
+
+          [browser_use.origins."https://<blocked-file-sharing-site>"]
+          access = "deny"
+
+          [browser_use.origins."https://<blocked-webmail-site>"]
+          access = "deny"
+    note: "Site rules cover Browser Use only, so native-app Computer Use can still drive a browser unless App rules deny the browser app."
+  computerUseAppRules:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default or the policy under Overrides, and in Requirements go to Desktop app controls › App rules."
+      - "Use the Default row's actions to allow access for apps without a matching rule."
+      - "Choose Add app rule, select macOS bundle ID from App in Edit rule and enter the exact App identifier of a web browser."
+      - "Set App access to block the app and choose Add rule."
+      - "Repeat for each other web browser and for the password manager, using Windows AUMID or Windows executable (Publisher name and Product name) for Windows devices."
+      - "Review Save app approvals under Desktop app controls, review validation messages and select Save changes."
+      - "Test an allowed app and a blocked app on each supported operating system in your deployment."
+    code:
+      - lang: toml
+        label: requirements.toml, Computer Use app rules
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#toml-configuration-reference
+        text: |
+          [computer_use]
+          default_app_access = "allow"
+
+          [computer_use.macos.bundle_ids]
+          "<browser-bundle-id>" = "deny"
+          "<password-manager-bundle-id>" = "deny"
+
+          [computer_use.windows.aumids]
+          "<browser-aumid>" = "deny"
+    note: "Use verified app identity information, not a display name or file path, and Windows executable rules need publisher_name, product_name and access."
+  computerUsePersistentApproval:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default and open Global."
+      - "Select Edit as TOML and open the Global requirements.toml document."
+      - "Under [computer_use], set allow_persistent_approval to false."
+      - "Select Save changes."
+      - "On a test device, approve an app and confirm the option to save the approval across sessions is gone."
+    code:
+      - lang: toml
+        label: requirements.toml, app approvals
+        url: https://learn.chatgpt.com/docs/config-file/config-reference#requirementstoml
+        text: |
+          [computer_use]
+          allow_persistent_approval = false
+    note: "This removes the option to save app approvals across sessions while approvals for the current session remain available; in the visual editor it is Save app approvals under Desktop app controls."
+  browserPersistentApproval:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default and open Global."
+      - "Select Edit as TOML and open the Global requirements.toml document."
+      - "Under [browser_use], set allow_global_persistent_approval to false."
+      - "Select Save changes."
+    code:
+      - lang: toml
+        label: requirements.toml, site approvals
+        url: https://learn.chatgpt.com/docs/config-file/config-reference#requirementstoml
+        text: |
+          [browser_use]
+          allow_global_persistent_approval = false
+    note: "This stops Browser Use creating or honouring Always allow approvals that cover every site, and existing saved approvals are ignored rather than deleted."
+  lockedComputerUse:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security and select Workspace default, or the policy under Overrides."
+      - "Open Global › Requirements › Desktop app controls."
+      - "Set Allow use while locked to Disabled."
+      - "Select Save changes."
+    code:
+      - lang: toml
+        label: requirements.toml, Locked Use
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#restrict-locked-computer-use
+        text: |
+          [computer_use]
+          allow_locked_computer_use = false
+    note: "This removes the controls for enabling Locked Use on managed Macs but does not turn it off on a Mac where it is already enabled."
+  browserHistoryAccess:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default and open Global."
+      - "Select Edit as TOML and open the Global requirements.toml document."
+      - "Under [browser_use], set allow_history_access to false."
+      - "Select Save changes, then check Browser history under Requirements › Desktop browser controls reflects it."
+    code:
+      - lang: toml
+        label: requirements.toml, browser history
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#toml-configuration-reference
+        text: |
+          [browser_use]
+          allow_history_access = false
+    note: "Setting it to false prevents Browser Use reading browser history, while true or omitting it leaves normal history settings in place."
+  allowAppshots:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default and open Global."
+      - "Select Edit as TOML and open the Global requirements.toml document."
+      - "Check that no top-level allow_appshots key is present, and delete it if one is."
+      - "Select Save changes."
+      - "Check the system requirements.toml and MDM requirements_toml_base64 payloads for the same key and remove it there too."
+    note: "The recommended value is the key left unset, so there is nothing to write as code; omitting allow_appshots leaves Appshots to normal product availability."
+  computerHistory:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner, open Workspace Settings › Permissions & roles."
+      - "Find Computer History."
+      - "For each workspace role, leave Enable Computer History off."
+      - "Check the custom roles held by members as well, and turn Enable Computer History off where it is on."
+    note: "Console only, with no documented API; the permission only lets a member opt in on the macOS desktop app, and members without it cannot enable the feature through local settings."
+  sandboxModes:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default and open Global."
+      - "In Defaults › Command execution › Default permissions, choose the built-in workspace profile users start with."
+      - "Select Edit as TOML and open the Global requirements.toml document."
+      - "Set default_permissions to :workspace and add an allowed_permission_profiles table that sets :read-only and :workspace to true, leaving out :danger-full-access."
+      - "Select Save changes."
+      - "For legacy clients that still use sandbox_mode, open Requirements › Policy guardrails › Sandbox modes and allow only Read-only and Workspace write."
+    code:
+      - lang: toml
+        label: requirements.toml, permission profiles
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#control-available-permission-profiles
+        text: |
+          default_permissions = ":workspace"
+
+          [allowed_permission_profiles]
+          ":read-only" = true
+          ":workspace" = true
+    note: "When present, allowed_permission_profiles is the complete list, so omitted profiles such as :danger-full-access are denied, including built-ins added later."
+  managedHooks:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default and open Global."
+      - "Select Edit as TOML and open the Global requirements.toml document."
+      - "Set allow_managed_hooks_only to true at the top level."
+      - "Where you run an inspection hook, add it under [hooks] and pin hooks to true in the [features] table so it runs even for users who turned hooks off."
+      - "Select Save changes."
+      - "Install the scripts your managed hooks call through your own enterprise tooling, since Codex does not distribute them."
+    code:
+      - lang: toml
+        label: requirements.toml, managed hooks only
+        url: https://learn.chatgpt.com/docs/hooks#managed-hooks-in-local-codex
+        text: |
+          allow_managed_hooks_only = true
+    note: "This skips user, project, session and plugin hooks while still loading managed hooks, and cloud orchestration supports only Global MCP hooks."
+  mcpServersAllowlist:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default and open Global."
+      - "Select Edit as TOML and open the Global requirements.toml document."
+      - "Add an [mcp_servers] entry for each approved stdio server, matching the executable and each positional argument in identity.command."
+      - "Add an [mcp_servers] entry for each approved streamable HTTP server, matching its url in identity."
+      - "Select Save changes."
+      - "On a test device, confirm an approved server starts and an unlisted one is disabled."
+    code:
+      - lang: toml
+        label: requirements.toml, approved MCP servers
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#enforce-command-rules-from-requirements
+        text: |
+          [mcp_servers."<stdio-server-name>".identity]
+          command = { executable = "<absolute-path-to-server-executable>", args = [
+            { match = "exact", value = "<first-argument>" },
+          ] }
+
+          [mcp_servers."<http-server-name>"]
+          identity = { url = "https://<approved-mcp-host>/mcp" }
+    note: "A server is enabled only when both its name and identity match an approved entry, and an empty mcp_servers table disables every MCP server."
+  managedNetworking:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default and open Global › Requirements › Network use controls."
+      - "Set Managed networking to On."
+      - "Under Network rules, select Add network rule, enter your source control host in Domain without a scheme or path, choose Allow and select Save rule."
+      - "Repeat Add network rule for your package mirror and each approved API."
+      - "Set Only allow domains added by admins to On."
+      - "Review inherited rules and validation messages, then select Save changes."
+      - "Test a request that should succeed and one that should be blocked in every affected execution environment."
+    code:
+      - lang: toml
+        label: requirements.toml, managed command network
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#configure-network-access-requirements
+        text: |
+          [experimental_network]
+          enabled = true
+          managed_allowed_domains_only = true
+
+          [experimental_network.domains]
+          "<source-control-host>" = "allow"
+          "<package-mirror-host>" = "allow"
+          "<approved-api-host>" = "allow"
+    note: "The proxy routes only sandboxed commands and browser tools check its denies separately, it does not filter web search, apps, MCP servers or native-app traffic, and the active sandbox must also allow command network access."
+  applicationNetwork:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default and open Global."
+      - "Select Edit as TOML and open the Global requirements.toml document."
+      - "Check that no [application.network] table is present, and delete it if one is."
+      - "Select Save changes."
+      - "Enforce the desktop app's destinations at your corporate proxy instead."
+    note: "The recommended value is the table left absent, so there is nothing to write as code; an absent policy does not restrict desktop app destinations."
+  otelExporter:
+    verified: "2026-12-05"
+    steps:
+      - "Add an [otel] table to the requirements you deliver: the system requirements.toml, the MDM requirements_toml_base64 payload, or Global requirements.toml through Agent security › Edit as TOML."
+      - "Set environment, set exporter to otlp-http with your collector's logs endpoint and protocol binary, and set log_user_prompt to false."
+      - "Where the collector needs credentials, set headers_helper to an administrator-controlled helper in the system requirements.toml or MDM payload."
+      - "Deploy or save the requirements and restart the app on a test device."
+      - "Confirm events reach the collector without prompt text."
+    code:
+      - lang: toml
+        label: requirements.toml, OpenTelemetry
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#enforce-opentelemetry-settings
+        text: |
+          [otel]
+          environment = "<environment-name>"
+          exporter = { otlp-http = { endpoint = "https://<collector-host>/v1/logs", protocol = "binary" } }
+          log_user_prompt = false
+    note: "The page documents [otel] requirements for Codex CLI and the macOS desktop app; managed values override local configuration, and the highest-priority requirement that sets the exporter supplies its whole definition."
+  allowRemoteControl:
+    verified: "2026-12-05"
+    steps:
+      - "Open Admin Console › Agent security, select Workspace default and open Global."
+      - "Select Edit as TOML and open the Global requirements.toml document."
+      - "Set the top-level allow_remote_control field to false."
+      - "Select Save changes."
+    code:
+      - lang: toml
+        label: requirements.toml, device remote control
+        url: https://learn.chatgpt.com/docs/enterprise/managed-configuration#disable-device-remote-control
+        text: |
+          allow_remote_control = false
+    note: "This disables device remote control where it is supported but does not disable SSH remote connections."
+  inAppUpdates:
+    verified: "2026-12-05"
+    steps:
+      - "Identify the managed policies, system requirements.toml files and MDM profiles that apply to your users."
+      - "Remove in_app_updates = false from each applicable [features] table."
+      - "Save the policy changes and redeploy any updated device-managed requirements."
+      - "Ask affected users to fully quit and reopen the ChatGPT desktop app."
+      - "Check Settings › General to confirm the In-app updates managed row does not appear."
+    note: "The recommended value is the key left unset, so there is nothing to write as code; the built-in updater is on by default."
+  userUsageLimits:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner or admin, open Admin Console, select the workspace and select Usage limits."
+      - "On Workspace, set the Default usage limit to the monthly amount sized to normal use."
+      - "Next to Usage period, keep Monthly (default) or select Edit and choose Aligned to billing cycle."
+      - "On Groups, search for each heavy-use team and add a group override with its higher limit."
+      - "Under the request process, choose Default so increase requests reach Pending requests, or Custom to send members to your access request page."
+      - "On Users, check the Inherited usage limit and any User override limit of a few pilot members."
+    note: "OpenAI documents a Spend Controls API for these limits, but its endpoint reference could not be read, so only console steps are given."
+  workspaceOverageLimit:
+    verified: "2026-12-05"
+    steps:
+      - "As a workspace owner or admin, open Admin Console and select the workspace."
+      - "Select Billing."
+      - "Select Manage under Overage limit and enter the credit value agreed with finance."
+      - "Save the limit and check the Plan tab shows the new overage limit."
+      - "Configure usage alerts so recipients hear when the workspace uses all committed credits or reaches the overage limit."
+    note: "Console only, with no documented API; it applies to credit-based billing, while token-based workspaces set a monthly USD budget in billing settings instead."

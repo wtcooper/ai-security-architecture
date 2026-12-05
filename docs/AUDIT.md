@@ -1155,12 +1155,12 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | OpenAI Agents API | openai | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 27 | 2026-11-25 |  |
 | OpenAI Agents SDK | openai | Single agent workflow | 2026-09 | 20/20 | _none_ | 24 | 2026-10-30 |  |
 | ChatGPT Sites | openai | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 20 | 2026-11-25 |  |
-| ChatGPT Enterprise (chatgpt.com) | openai | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 28 | 2026-12-04 |  |
-| ChatGPT desktop app and Work Local | openai | Third-party coding & desktop agents | 2026-10 | 19/19 | _none_ | 23 | 2026-11-21 |  |
-| Codex | openai | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 35 | 2026-11-25 |  |
-| Codex cloud | openai | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 19 | 2026-10-30 |  |
-| Codex SDK | openai | Multi-agent workflow | 2026-09 | 23/23 | _none_ | 28 | 2026-10-30 |  |
-| OpenAI Dots | openai | Persistent managed agents | 2026-10 | 16/16 | _none_ | 18 | 2026-11-21 |  |
+| ChatGPT Enterprise (chatgpt.com) | openai | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 27 | 2026-12-05 |  |
+| ChatGPT desktop app and Work Local | openai | Third-party coding & desktop agents | 2026-10 | 19/19 | _none_ | 23 | 2026-12-05 |  |
+| Codex | openai | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 35 | 2026-12-05 |  |
+| Codex cloud | openai | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 19 | 2026-12-05 |  |
+| Codex SDK | openai | Multi-agent workflow | 2026-09 | 23/23 | _none_ | 28 | 2026-12-05 |  |
+| OpenAI Dots | openai | Persistent managed agents | 2026-10 | 16/16 | _none_ | 18 | 2026-12-05 |  |
 | Secure MCP Tunnel (tunnel-client) | openai | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 18 | 2026-10-30 |  |
 | OpenClaw | openclaw | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 37 | 2026-10-30 |  |
 | opencode | opencode | First-party coding & desktop agents | 2026-11 | 17/18 | Multi-factor Authentication | 19 | 2026-11-21 |  |
