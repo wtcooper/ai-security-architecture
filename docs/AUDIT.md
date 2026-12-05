@@ -346,19 +346,19 @@ Components protected by this risk's 4 controls, for comparison: Model Serving In
 
 > Tool Registry Tampering risk is introduced when vetted tool registries, MCP server manifests, or discovery endpoints lack ongoing integrity monitoring and tamper detection.
 
-Chosen: `Orchestration Input Handling`, `Tool Registry and Discovery`
+Chosen: `Tool Registry and Discovery`
 
 **Exposed**
 
 > This risk is exposed at deployment and runtime when compromised tool metadata redirects agent tool selection, causing invocation of unintended or malicious tools despite prior vetting.
 
-Chosen: `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Tool Registry and Discovery`
+Chosen: `External Tool Capabilities`, `Agent Reasoning Core`, `Tool Registry and Discovery`, `Perception`, `Agent Network Policy Enforcement Point`
 
 **Mitigated**
 
 > Mitigation involves runtime integrity monitoring of tool metadata against known-good baselines, configuration integrity verification, anomalous tool selection detection, and vulnerability management for registry infrastructure.
 
-Chosen: `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Tool Registry and Discovery`
+Chosen: `External Tool Capabilities`, `Agent Reasoning Core`, `Tool Registry and Discovery`, `Perception`
 
 Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Application, Orchestration Input Handling, Orchestration Output Handling, Perception, Rendering, Agent Reasoning Core, External Tool Capabilities, Tool Registry and Discovery
 
@@ -466,19 +466,19 @@ Components protected by this risk's 5 controls, for comparison: Application Inpu
 
 > Tool Source Provenance risk is introduced when tool registries, MCP server manifests, or discovery endpoints are adopted without provenance verification or publisher identity validation.
 
-Chosen: `Orchestration Input Handling`, `Tool Registry and Discovery`
+Chosen: `Tool Registry and Discovery`
 
 **Exposed**
 
 > This risk is exposed during tool discovery and selection, when unvetted metadata shapes which endpoints an agent may reach and which tool it selects, on unverified descriptions or schemas.
 
-Chosen: `External Tool Capabilities`, `Orchestration Input Handling`, `Agent Reasoning Core`, `Tool Registry and Discovery`, `Agent Network Policy Enforcement Point`
+Chosen: `External Tool Capabilities`, `Agent Reasoning Core`, `Tool Registry and Discovery`, `Agent Network Policy Enforcement Point`, `Perception`
 
 **Mitigated**
 
 > Mitigation involves cryptographic signing of tool manifests, publisher identity verification, namespace governance to prevent typosquatting, and least-privilege tool access policies.
 
-Chosen: `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Tool Registry and Discovery`
+Chosen: `External Tool Capabilities`, `Agent Reasoning Core`, `Tool Registry and Discovery`
 
 Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Model Evaluation, Training and Tuning, Model Storage, Model Registry and Marketplace, Agent Reasoning Core, External Tool Capabilities, Content / RAG, Model Memory, Tool Registry and Discovery
 
@@ -538,19 +538,19 @@ Components protected by this risk's 5 controls, for comparison: Data Filtering a
 
 > Introduced during deployment when delegation chain architecture is configured — specifically when orchestration layers, IAM policies, and MCP server configurations do not require structured delegation event emission at each hop.
 
-Chosen: `Orchestration Input Handling`, `Orchestration Output Handling`, `Tool Server`, `Authorization Federation Proxy`
+Chosen: `Tool Server`, `Authorization Federation Proxy`, `Agent Reasoning Core`
 
 **Exposed**
 
 > Exposed at runtime when multi-hop agent delegation occurs without correlation ID propagation or structured delegation events. The opacity persists until an incident requires forensic reconstruction of the actor chain, at which point the gap becomes visible.
 
-Chosen: `Agent Reasoning Core`, `Orchestration Input Handling`, `Orchestration Output Handling`, `External Tool Capabilities`, `Rendering`, `Authorization Federation Proxy`, `Audit Record Repository`
+Chosen: `Agent Reasoning Core`, `External Tool Capabilities`, `Rendering`, `Authorization Federation Proxy`, `Audit Record Repository`
 
 **Mitigated**
 
 > Mitigated by requiring orchestrators to emit signed delegation spans per hop with correlation IDs, actor identifiers, scope deltas, and timestamps, bound to an append-only store. Real-time detection of missing or out-of-order spans shifts the control from post-incident reconstruction to in-flight chain integrity monitoring.
 
-Chosen: `Perception`, `Rendering`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `External Tool Capabilities`, `Audit Record Repository`
+Chosen: `Perception`, `Rendering`, `Agent Reasoning Core`, `External Tool Capabilities`, `Audit Record Repository`
 
 Components protected by this risk's 3 controls, for comparison: Orchestration Input Handling, Orchestration Output Handling, Perception, Rendering, Agent Reasoning Core, External Tool Capabilities, Model Serving Infrastructure & Policy Enforcement Point
 
@@ -574,7 +574,7 @@ Chosen: `Agent Reasoning Core`, `External Tool Capabilities`, `Model Serving Inf
 
 > Mitigated by cryptographic binding of agent identity to specific signed model manifests, runtime attestation of the model artifact before authorizing tool access, and automated credential invalidation on any change to the bound model artifact.
 
-Chosen: `Model Serving Infrastructure & Policy Enforcement Point`, `Model Storage`, `Agent Reasoning Core`, `External Tool Capabilities`, `Orchestration Input Handling`, `Identity Provider`
+Chosen: `Model Serving Infrastructure & Policy Enforcement Point`, `Model Storage`, `Agent Reasoning Core`, `External Tool Capabilities`, `Identity Provider`, `Authorization Policy Enforcement Point`
 
 Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Model Evaluation, Training and Tuning, Model Storage, Model Registry and Marketplace, Agent Reasoning Core, External Tool Capabilities, Orchestration Input Handling, Orchestration Output Handling, Model Memory, Application
 
@@ -586,19 +586,19 @@ Components protected by this risk's 4 controls, for comparison: Model Serving In
 
 > Introduced during deployment when MCP connections are configured without mandatory TLS, mutual authentication, or origin validation — particularly when MCP servers run locally or in environments where agents connect to third-party endpoints.
 
-Chosen: `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Tool Transport Channel`
+Chosen: `Agent Tool Transport Channel`, `Agent Network Policy Enforcement Point`, `Tool Network Policy Enforcement Point`
 
 **Exposed**
 
 > Exposed at runtime when an attacker intercepts, modifies, or replays MCP messages on the transport channel. DNS rebinding attacks target locally-running MCP servers from remote websites.
 
-Chosen: `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Agent Tool Transport Channel`, `Tool Server`
+Chosen: `Agent Reasoning Core`, `Agent Tool Transport Channel`, `Tool Server`
 
 **Mitigated**
 
 > Mitigated by enforcing mutual TLS for all MCP connections, binding session tokens to transport-layer identifiers, validating Origin headers on all incoming connections, restricting local servers to localhost binding, and implementing replay protection with short-lived sessions.
 
-Chosen: `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `Agent Tool Transport Channel`, `Agent Network Policy Enforcement Point`, `Tool Network Policy Enforcement Point`
+Chosen: `External Tool Capabilities`, `Model Serving Infrastructure & Policy Enforcement Point`, `Agent Tool Transport Channel`, `Agent Network Policy Enforcement Point`, `Tool Network Policy Enforcement Point`
 
 Components protected by this risk's 3 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Training and Tuning, Model Evaluation, Model Storage, External Tool Capabilities, Orchestration Input Handling, Orchestration Output Handling, Application
 
@@ -616,13 +616,13 @@ Chosen: `Agent Reasoning Core`, `System Instructions`, `Application`, `Identity 
 
 > Exposed at runtime when unregistered agents interact with tools, MCP servers, or other agents using inherited or shared credentials. The exposure persists through maintenance cycles when decommissioning processes fail to revoke credentials for retired agents.
 
-Chosen: `Agent Reasoning Core`, `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`
+Chosen: `Agent Reasoning Core`, `External Tool Capabilities`, `Tool Server`
 
 **Mitigated**
 
 > Mitigated by central agent inventory management requiring registration before credential issuance, cryptographic attestation of agent identity, runtime detection of unregistered agents, and automated credential revocation on lifecycle state changes.
 
-Chosen: `Application`, `Agent Reasoning Core`, `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Identity Provider`
+Chosen: `Application`, `Agent Reasoning Core`, `External Tool Capabilities`, `Identity Provider`, `Agent Network Policy Enforcement Point`
 
 Components protected by this risk's 5 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Training and Tuning, Model Evaluation, Model Storage, Orchestration Input Handling, Orchestration Output Handling, Perception, Rendering, Agent Reasoning Core, External Tool Capabilities, Model Memory
 
@@ -658,19 +658,19 @@ Components protected by this risk's 2 controls, for comparison: Orchestration In
 
 > Introduced during deployment when agent delegation boundaries are configured without caller authorization validation — specifically when high-privilege agents accept delegation requests without verifying whether the caller's authority matches the requested action's privilege level.
 
-Chosen: `Agent Reasoning Core`, `Orchestration Input Handling`, `External Tool Capabilities`, `Authorization Federation Proxy`
+Chosen: `Agent Reasoning Core`, `External Tool Capabilities`, `Authorization Federation Proxy`, `Perception`
 
 **Exposed**
 
 > Exposed at runtime when a less-privileged caller (another agent, external input, or low-privilege user) submits a request that the high-privilege deputy fulfills using its own permissions. The deputy cannot distinguish the caller's authorization scope from its own.
 
-Chosen: `Perception`, `Agent Reasoning Core`, `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Authorization Federation Proxy`, `Tool Server`
+Chosen: `Perception`, `Agent Reasoning Core`, `External Tool Capabilities`, `Authorization Federation Proxy`, `Tool Server`
 
 **Mitigated**
 
 > Mitigated by enforcing caller authorization validation at every delegation boundary, scoping the deputy's effective permissions to the intersection of its own permissions and the caller's authorization, and applying least-privilege narrowing at each delegation hop.
 
-Chosen: `Perception`, `Agent Reasoning Core`, `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Authorization Federation Proxy`, `Authorization Policy Enforcement Point`
+Chosen: `Perception`, `Agent Reasoning Core`, `External Tool Capabilities`, `Authorization Federation Proxy`, `Authorization Policy Enforcement Point`
 
 Components protected by this risk's 3 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Training and Tuning, Model Evaluation, Model Storage, Agent Reasoning Core, External Tool Capabilities, Content / RAG, Model Memory, Orchestration Input Handling, Orchestration Output Handling, Perception, Rendering
 
@@ -682,19 +682,19 @@ Components protected by this risk's 3 controls, for comparison: Model Serving In
 
 > Introduced during deployment when agent identities, credential pools, or MCP server endpoints are configured to serve multiple tenants without strict tenant-scoped isolation at the identity layer.
 
-Chosen: `Orchestration Input Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `Tool Server`, `Identity Provider`
+Chosen: `Model Serving Infrastructure & Policy Enforcement Point`, `Tool Server`, `Identity Provider`
 
 **Exposed**
 
 > Exposed at runtime when a compromise in one tenant (credential theft, infrastructure exploitation, or insider access) yields credentials that authenticate to other tenants' resources because the credentials are not tenant-scoped.
 
-Chosen: `Agent Reasoning Core`, `External Tool Capabilities`, `Model Memory`, `Orchestration Output Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `Tool Server`, `Authorization Federation Proxy`
+Chosen: `Agent Reasoning Core`, `External Tool Capabilities`, `Model Memory`, `Model Serving Infrastructure & Policy Enforcement Point`, `Tool Server`, `Authorization Federation Proxy`
 
 **Mitigated**
 
 > Mitigated by issuing strictly tenant-scoped agent credentials with no cross-tenant validity, enforcing tenant boundary validation at every MCP hop and delegation step, and isolating credential pools, token caches, and MCP endpoints per tenant.
 
-Chosen: `External Tool Capabilities`, `Model Memory`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `Tool Server`, `Identity Provider`, `Authorization Federation Proxy`
+Chosen: `External Tool Capabilities`, `Model Memory`, `Model Serving Infrastructure & Policy Enforcement Point`, `Tool Server`, `Identity Provider`, `Authorization Federation Proxy`, `Tool Network Policy Enforcement Point`
 
 Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Training and Tuning, Model Evaluation, Model Storage, Agent Reasoning Core, External Tool Capabilities, Content / RAG, Model Memory, Orchestration Input Handling, Orchestration Output Handling
 
@@ -706,19 +706,19 @@ Components protected by this risk's 4 controls, for comparison: Model Serving In
 
 > Introduced during deployment when MCP servers are provisioned and registered in tool registries, DNS, or agent configurations.
 
-Chosen: `Orchestration Input Handling`, `Tool Server`, `Tool Registry and Discovery`
+Chosen: `Tool Server`, `Tool Registry and Discovery`, `Agent Network Policy Enforcement Point`
 
 **Exposed**
 
 > Exposed at runtime when decommissioned servers are not fully removed from all discovery mechanisms. Agents continue calling stale endpoints because registry presence implies legitimacy. The exposure persists through maintenance cycles when decommissioning processes are incomplete.
 
-Chosen: `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Tool Server`, `Tool Registry and Discovery`
+Chosen: `Agent Reasoning Core`, `Tool Server`, `Tool Registry and Discovery`, `Agent Network Policy Enforcement Point`, `Perception`
 
 **Mitigated**
 
 > Mitigated by requiring cryptographic attestation and runtime liveness verification for all MCP server endpoints, automating removal from all discovery mechanisms on decommission, and monitoring for agent calls to unresponsive or unverified endpoints.
 
-Chosen: `Application`, `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Tool Registry and Discovery`, `Agent Network Policy Enforcement Point`
+Chosen: `Application`, `External Tool Capabilities`, `Agent Reasoning Core`, `Tool Registry and Discovery`, `Agent Network Policy Enforcement Point`
 
 Components protected by this risk's 4 controls, for comparison: Orchestration Input Handling, Orchestration Output Handling, Perception, Rendering, Agent Reasoning Core, External Tool Capabilities, Model Serving Infrastructure & Policy Enforcement Point, Application
 

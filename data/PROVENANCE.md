@@ -104,7 +104,12 @@ from the vendored CoSAI snapshot and badged in the UI so the two are never confu
 `data/overlay/risk-components.yaml` is original work in this repository. Each entry records
 `source: saif` (translated from the seed above) or `source: authored` (written for the 21
 risks CoSAI added after the SAIF donation, derived from each risk's own `tourContent`
-prose, `lifecycleStage`, and mapped controls).
+prose, `lifecycleStage`, and mapped controls). Where a risk concerns tool, MCP or agent-to-agent
+traffic, its highlights follow the October 2026 edges, in which Orchestration Input and Output
+Handling connect only to Model Serving, Memory, RAG Content and the audit store and the tool path
+runs through the agent and tool network enforcement points and handlers. They do so even where a
+mapped control still lists the orchestration handlers. Runaway Agent Tool Loops keeps them, because
+its control sets the limits "at the orchestration layer".
 
 ## Incidents
 
