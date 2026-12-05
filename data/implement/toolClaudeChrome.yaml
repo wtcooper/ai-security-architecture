@@ -284,3 +284,88 @@ settings:
       - "Click \"Save\"."
       - "Repeat for every group whose members use the agent."
     note: "An individual spend limit takes precedence over a group limit; groups and group spend limits are on Enterprise plans, and no API or CLI is documented for group limits."
+  forceLoginOrgUUID:
+    verified: "2026-12-05"
+    steps:
+      - "In claude.ai, open Organization settings › Organization and access, scroll to the bottom of the page and copy the Organization ID."
+      - "In the Google Admin console, go to Menu › Devices › Chrome › Apps & extensions › Users & browsers and select the organizational unit where the extension is force-installed (see ExtensionSettings)."
+      - "Click the Claude extension (fcoeoabgfenejglbffodgkkbkcdhcgfn), paste the JSON in the first block below into Policy for extensions and click Save."
+      - "Where Chrome takes policy from Group Policy or the registry instead, write forceLoginOrgUUID as a string (REG_SZ) under HKLM\\SOFTWARE\\Policies\\Google\\Chrome\\3rdparty\\extensions\\fcoeoabgfenejglbffodgkkbkcdhcgfn\\policy, as in the PowerShell below."
+      - "On Macs, deploy a configuration profile for the com.google.Chrome.extensions.fcoeoabgfenejglbffodgkkbkcdhcgfn preference domain with forceLoginOrgUUID as a string, as in the XML below."
+      - "On a test device, open chrome://policy, click Reload policies and check that forceLoginOrgUUID is listed with your UUID under the Claude extension."
+      - "Sign in to the extension with an account outside your organization and check that it shows \"Claude in Chrome is turned off for this organization\"."
+    code:
+      - lang: json
+        label: Admin console Policy for extensions JSON
+        url: https://www.chromium.org/administrators/configuring-policy-for-extensions/
+        text: |
+          {
+            "forceLoginOrgUUID": {
+              "Value": "<your-org-uuid>"
+            }
+          }
+      - lang: powershell
+        label: Windows registry, Claude extension policy key
+        url: https://www.chromium.org/administrators/configuring-policy-for-extensions/
+        text: |
+          # Run as administrator; Chrome reads extension policy from 3rdparty\extensions\<extension-id>\policy
+          $key = "HKLM:\SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\fcoeoabgfenejglbffodgkkbkcdhcgfn\policy"
+          # Create the key only if it is missing: New-Item -Force on an existing key can delete the values already in it
+          if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
+          Set-ItemProperty -Path $key -Name "forceLoginOrgUUID" -Type String -Value "<your-org-uuid>"
+      - lang: xml
+        label: macOS configuration profile (.mobileconfig)
+        url: https://www.chromium.org/administrators/configuring-policy-for-extensions/
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>PayloadContent</key>
+            <array>
+              <dict>
+                <key>PayloadContent</key>
+                <dict>
+                  <key>com.google.Chrome.extensions.fcoeoabgfenejglbffodgkkbkcdhcgfn</key>
+                  <dict>
+                    <key>Forced</key>
+                    <array>
+                      <dict>
+                        <key>mcx_preference_settings</key>
+                        <dict>
+                          <key>forceLoginOrgUUID</key>
+                          <string>&lt;your-org-uuid&gt;</string>
+                        </dict>
+                      </dict>
+                    </array>
+                  </dict>
+                </dict>
+                <key>PayloadEnabled</key>
+                <true/>
+                <key>PayloadIdentifier</key>
+                <string>&lt;payload-uuid&gt;</string>
+                <key>PayloadType</key>
+                <string>com.apple.ManagedClient.preferences</string>
+                <key>PayloadUUID</key>
+                <string>&lt;payload-uuid&gt;</string>
+                <key>PayloadVersion</key>
+                <integer>1</integer>
+              </dict>
+            </array>
+            <key>PayloadDisplayName</key>
+            <string>Claude in Chrome organization</string>
+            <key>PayloadIdentifier</key>
+            <string>&lt;profile-identifier&gt;</string>
+            <key>PayloadRemovalDisallowed</key>
+            <true/>
+            <key>PayloadScope</key>
+            <string>System</string>
+            <key>PayloadType</key>
+            <string>Configuration</string>
+            <key>PayloadUUID</key>
+            <string>&lt;profile-uuid&gt;</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+          </dict>
+          </plist>
+    note: "The extension fails open: a non-string value, an empty array or invalid JSON leaves it usable with any organization (check chrome://policy), while a comma-separated list matches none. Signed in outside the list, it also refuses browser actions from Claude Desktop and Claude Code."

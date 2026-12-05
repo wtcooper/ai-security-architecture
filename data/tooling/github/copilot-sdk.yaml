@@ -30,6 +30,9 @@
 # Usage counts both npm packages (api.npmjs.org, 2026-11-01 to 2026-11-30): @microsoft/copilot-sdk (v2, published from
 # 2026-11-10) 68,205 plus @github/copilot-sdk (v1, deprecated) 7,027,669 = 7,095,874. The v2 count alone would understate
 # use about 100 times while installs move across; the link goes to the current package.
+# 2026-12-05: new execution.maxToolTurns row from docs/features/session-limits.md and nodejs dist/types.d.ts at
+# v2.0.8 (unset = uncapped on create; per-send override; local sub-agents get their own budgets; remote sessions and
+# HydraFusion unsupported); the denial-of-wallet note now says the caps are opt-in.
 vendor: github
 family: Microsoft Copilot SDK
 tools:
@@ -190,9 +193,10 @@ tools:
           network. The in-process default removes the network link but puts the runtime inside the application.
       - risk: riskEconomicDenialOfWallet
         note: >-
-          The built-in ceilings are a per-request turn cap (execution.maxToolTurns, applied to each sub-agent
-          separately) and an experimental soft per-session AI-credit cap (execution.limits.maxAiCredits) that asks the
-          host for a decision when it runs out; there is no rate limiting or session cap, so the application must
+          The SDK's ceilings are opt-in: a per-request turn cap (execution.maxToolTurns; unset means uncapped, a
+          per-send maxToolTurns overrides it, each local sub-agent gets its own budget, and remote sessions and
+          HydraFusion do not support it) and an experimental soft per-session AI-credit cap
+          (execution.limits.maxAiCredits) that asks the host for a decision when it runs out; there is no rate limiting or session cap, so the application must
           enforce limits and evict idle sessions.
       - risk: riskToolSourceProvenance
         note: >-
@@ -1689,6 +1693,18 @@ tools:
         recommended: A per-session cap of at least 30 sized to the task, with interest registered in session_limits_exhausted.requested and a handler that answers "cancel" unless an operator raises the cap
         value: "A per-session cap sized to the task"
         why: A looping session stops spending at the cap. The cap is experimental and soft, checked after model calls return, so one response can overrun it; once a client has registered interest, the turn waits on exhaustion for that client's answer, so the handler must answer ("cancel" stops the run) or the run stays parked.
+        mitigations: [AML.M0036]
+        url: https://github.com/microsoft/copilot-sdk/blob/main/docs/features/session-limits.md
+        verified: "2026-12-05"
+      - id: maxToolTurns
+        name: execution.maxToolTurns
+        where: "createSession({ execution: { maxToolTurns } }) and resumeSession; agents.definitions[].maxToolTurns per custom agent"
+        setVia: [code]
+        area: tools
+        default: Unset (no per-request cap on create; resume keeps the session's current cap)
+        recommended: A per-request cap sized to the task on createSession and resumeSession, lower caps on custom agents that need one, and no per-send maxToolTurns taken from user input
+        value: "A per-request turn cap sized to the task"
+        why: A looping or injected request stops after that many model turns, with session.error errorType "max_tool_turns" instead of another model call; each local sub-agent has its own budget rather than a share of one, and remote sessions and HydraFusion do not support it.
         mitigations: [AML.M0036]
         url: https://github.com/microsoft/copilot-sdk/blob/main/docs/features/session-limits.md
         verified: "2026-12-05"

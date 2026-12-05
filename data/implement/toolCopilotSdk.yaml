@@ -676,3 +676,66 @@ settings:
             },
         });
     note: "Content capture is opt-in, and the option sets OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT on the runtime the client owns."
+  maxToolTurns:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession and resumeSession, set execution.maxToolTurns (execution max_tool_turns in Python) to the most model turns one request of the task needs, as in the code below."
+    - "On each agents.definitions entry that needs a tighter bound, set its own maxToolTurns lower than the session's; without one, a sub-agent uses its parent's effective limit."
+    - "Leave maxToolTurns off session.send, or set it there only from your own configuration, because a per-send value overrides the session's cap for that request."
+    - "Subscribe to session.error and, when errorType is \"max_tool_turns\", end and log the request rather than resending it with a higher cap."
+    - "On a test session with maxToolTurns set to 1, send a prompt that needs a tool and check that the session emits session.error with errorType \"max_tool_turns\"."
+    code:
+    - lang: typescript
+      label: "execution.maxToolTurns and a sub-agent cap (TypeScript)"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/features/session-limits.md
+      text: |
+        const session = await client.createSession({
+            execution: {
+                maxToolTurns: 20, // size to the task; 0 prevents the first model call
+            },
+            agents: {
+                definitions: [
+                    {
+                        name: "<agent-name>",
+                        prompt: "<agent-prompt>",
+                        maxToolTurns: 5, // lower than the session's cap
+                    },
+                ],
+            },
+            tools: { availableTools: ["custom:<tool-name>"] },
+        });
+
+        session.on("session.error", (event) => {
+            if (event.data.errorType === "max_tool_turns") {
+                // The request reached its cap: end it and log it; do not resend with a higher cap.
+            }
+        });
+
+        const resumed = await client.resumeSession(session.sessionId, {
+            execution: { maxToolTurns: 20 },
+            tools: { availableTools: ["custom:<tool-name>"] },
+        });
+    - lang: python
+      label: "execution max_tool_turns and a sub-agent cap (Python)"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/python/copilot/client.py
+      text: |
+        from copilot import CopilotClient
+
+
+        async def main(client: CopilotClient):
+            session = await client.create_session(
+                execution={"max_tool_turns": 20},
+                agents={
+                    "definitions": [
+                        {"name": "<agent-name>", "prompt": "<agent-prompt>", "max_tool_turns": 5},
+                    ]
+                },
+                tools={"available_tools": ["custom:<tool-name>"]},
+            )
+
+            resumed = await client.resume_session(
+                session.session_id,
+                execution={"max_tool_turns": 20},
+                tools={"available_tools": ["custom:<tool-name>"]},
+            )
+    note: "Each logical model turn counts and tools asked for on the last allowed turn still run, while each local sub-agent has its own budget, so the cap bounds one request per agent rather than the whole tree, and remote sessions and HydraFusion do not support it."

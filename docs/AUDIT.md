@@ -68,7 +68,7 @@ The map also draws what sits *outside* the system. CoSAI models the system only,
 | Actor | Boundary it marks |
 | --- | --- |
 | User (`actorUser`) | The person the system acts for — and the untrusted side of the application boundary. |
-| External Sources (`actorExternalSources`) | Third-party services, tool registries, package proxies and content the agent reaches out to at runtime. |
+| External Sources (`actorExternalSources`) | Third-party services, package proxies and content the agent's tools reach out to at runtime. |
 | External Data (`actorExternalData`) | Data gathered from outside the organisation before it ever reaches the pipeline. |
 
 ### Display names
@@ -1207,7 +1207,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Claude Ship (Code Review, PR Steward, Claude Approvals) | anthropic | Agentic software factory | 2026-11 | 21/21 | _none_ | 16 | 2026-11-26 |  |
 | Claude Tag (Claude in Slack) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 22 | 2026-12-05 |  |
 | Amazon Bedrock AgentCore | aws | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 40 | 2026-12-03 |  |
-| Amazon Quick Automate (automation groups, UI agents, custom agents, human-in-the-loop tasks, scheduled and API triggers) | aws | UI/low-code managed agent runtime | 2026-10 | 12/12 | _none_ | 22 | 2026-11-26 |  |
+| Amazon Quick Automate (automation groups, UI agents, custom agents, human-in-the-loop tasks, scheduled and API triggers) | aws | UI/low-code managed agent runtime | 2026-10 | 12/12 | _none_ | 22 | 2026-12-05 |  |
 | Strands Agents | aws | Single agent workflow | 2026-11 | 20/20 | _none_ | 28 | 2026-12-05 |  |
 | Cline | cline | First-party coding & desktop agents | 2026-09 | 17/18 | Multi-factor Authentication | 26 | 2026-12-05 |  |
 | CrewAI | crewai | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-12-05 |  |
@@ -1221,7 +1221,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | GitHub Copilot CLI | github | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 33 | 2026-12-05 |  |
 | GitHub Copilot cloud agent | github | Coding & desktop session managed agent runtime | 2026-10 | 14/14 | _none_ | 32 | 2026-12-05 |  |
 | GitHub Copilot in editors | github | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 33 | 2026-12-05 |  |
-| Microsoft Copilot SDK (formerly GitHub Copilot SDK) | github | Multi-agent workflow | 2026-12 | 23/23 | _none_ | 24 | 2026-12-05 |  |
+| Microsoft Copilot SDK (formerly GitHub Copilot SDK) | github | Multi-agent workflow | 2026-12 | 23/23 | _none_ | 25 | 2026-12-05 |  |
 | GitHub MCP server | github | Remote MCP server you publish | 2026-09 | 13/13 | _none_ | 23 | 2026-12-05 |  |
 | Google Agent Development Kit (ADK) | google | Agent-to-agent federation across platforms | 2026-11 | 8/13 | Access Policy Administration, AI Vendor Risk Assessment, Agent Kill Switch and Quarantine, Memory Hardening, Tool and MCP Server Integrity | 13 | 2026-12-05 |  |
 | Gemini Enterprise Agent Platform Agent Runtime (Vertex AI Agent Engine) | google | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 34 | 2026-12-03 |  |
