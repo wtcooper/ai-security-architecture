@@ -2,7 +2,8 @@
  * Compile the vendored CoSAI-RM YAML, the risk-component overlay, the incident patterns and the
  * deep dives into a single typed JSON dataset the app imports at build time, and the feed and the
  * security tools into files of their own (see writeFeed), so the feed never rides in the bundle
- * every page loads. Everything written here is generated and never committed.
+ * every page loads. The browser is given a light copy of the dataset and loads the rest a page at a
+ * time (scripts/lib/client-data.ts). Everything written here is generated and never committed.
  *
  * Every cross-reference is checked; a dangling id fails the build rather than rendering
  * an empty box in the UI.
@@ -20,6 +21,7 @@ import { loadEnablement, loadOrgControls } from "./lib/enablement";
 import { standIn } from "../src/components/drawing/crossings";
 import { checkSettings, loadClouds, loadProductStatus } from "./lib/products";
 import { loadImplementations, writeImplementations } from "./lib/implement";
+import { writeClientData } from "./lib/client-data";
 import { loadSpecializations } from "./lib/specializations";
 import { loadThreatModels } from "./lib/threat-models";
 import { loadFeed, publicFeed } from "./lib/feed";
@@ -603,6 +605,8 @@ async function main() {
 
   await mkdir(OUT_DIR, { recursive: true });
   await writeFile(join(OUT_DIR, "dataset.json"), JSON.stringify(dataset) + "\n");
+  // The light copy the browser bundles, and the detail each page loads (scripts/lib/client-data.ts).
+  await writeClientData(ROOT, OUT_DIR, dataset);
   await writeFeed(feed, loadedFeed.overviews, securityTools);
   await writeImplementations(ROOT, implementations);
 

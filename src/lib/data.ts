@@ -1,5 +1,8 @@
+// The browser is given a light copy of this (next.config.ts) and loads the rest a page at a time:
+// see src/lib/data-split.ts for what it leaves out and src/lib/data-loader.ts for how a page loads it.
 import raw from "@/data/generated/dataset.json";
 import { bandFor, type BandId } from "./bands";
+import { isOnPattern } from "./data-split";
 import { deriveIncidentPattern } from "./incident-patterns";
 import { ACTORS, actorById } from "./map-layout";
 import { DISPLAY_NAME } from "./naming";
@@ -325,8 +328,7 @@ export const toolsForVendor = (vendorId: string): Tool[] =>
  * Every product on this architecture: those that instantiate it, and the frameworks that build
  * it although they are catalogued on another (an agent framework builds every agent pattern).
  */
-export const toolsForArchetype = (archetypeId: string): Tool[] =>
-  toolsInOrder.filter((t) => t.architecture === archetypeId || t.builder?.also?.some((o) => o.architecture === archetypeId));
+export const toolsForArchetype = (archetypeId: string): Tool[] => toolsInOrder.filter((t) => isOnPattern(t, archetypeId));
 
 /** The boxes a framework builds on one pattern. */
 export const fillsOn = (tool: Tool, archetypeId: string): string[] =>
@@ -366,7 +368,10 @@ export type Product =
       service?: Tool;
     };
 
-/** The products on one architecture: its clouds first (where the architecture is built, not bought), then its tools. */
+/**
+ * The products on one architecture: its clouds first (where the architecture is built, not bought), then its tools.
+ * Their settings are detail: in the browser, only once the pattern's patch is in (useData, src/lib/data-loader.ts).
+ */
 export function productsForArchetype(archetypeId: string): Product[] {
   const cloudProducts: Product[] = clouds.flatMap((cloud) => {
     const implementation = cloud.implementations.find((i) => i.architecture === archetypeId);

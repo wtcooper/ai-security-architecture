@@ -25,6 +25,9 @@ import { SECURITY_TOOL_KINDS, SECURITY_TOOL_STATUSES } from "@/lib/feed-vocabula
 import { ArchetypeLinks } from "@/components/reference/ArchetypeLinks";
 import { StatusHeading, StatusPill } from "@/components/StatusPill";
 import { cloudOptionsForControl } from "@/components/cloud/model";
+import { DataPending } from "@/components/shell/DataPending";
+import { useData } from "@/lib/data-loader";
+import { controlPatchName } from "@/lib/data-split";
 import { cloudHref, controlHref, cosaiControlHref, feedHref, riskHref, componentHref } from "@/lib/routes";
 
 const toolKind = new Map<string, string>(SECURITY_TOOL_KINDS.map((k) => [k.id, k.label]));
@@ -83,7 +86,9 @@ export function ControlDetail({
   const components = componentsForMitigation(mitigation.id);
   const categoryTitle = controlCategories.find((c) => c.id === mitigation.category)?.title;
   const family = enableGroupFor(mitigation.id);
-  const cloudOptions = cloudOptionsForControl(mitigation.id);
+  // Each platform's settings for this control are loaded when it is opened (src/lib/data-split.ts).
+  const cloudData = useData([controlPatchName(mitigation.id)]);
+  const cloudOptions = cloudData.status === "ready" ? cloudOptionsForControl(mitigation.id) : [];
   const own = statusFile[mitigation.id];
 
   return (
@@ -191,6 +196,13 @@ export function ControlDetail({
             {family.title} <span className="text-ink-3">· {family.function}</span>
           </p>
           <p className="mt-1 text-xs text-ink-3">The category this control is grouped under on every pattern. Authored here: NIST publishes no mapping to MITRE.</p>
+        </div>
+      )}
+
+      {cloudData.status !== "ready" && (
+        <div className="mt-6">
+          <p className="eyebrow">On each cloud</p>
+          <DataPending status={cloudData.status} onRetry={cloudData.retry} what="each cloud's setting" className="mt-1" />
         </div>
       )}
 

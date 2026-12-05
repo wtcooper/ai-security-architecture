@@ -596,14 +596,21 @@ scripts/
 ├── lib/feed.ts                   loads and checks the feed, its stories, overviews and decisions (data/feed/), naming the
 │                                   file and item of every problem, and strips the review material before anything is served
 ├── lib/security-tools.ts         loads and checks the security tools (data/security-tools/), naming the file and tool
-└── lib/products.ts               checks settings rows, cloud implementations and your products (data/org/products.yaml)
+├── lib/products.ts               checks settings rows, cloud implementations and your products (data/org/products.yaml)
+└── lib/client-data.ts            writes the browser's light copy (client.json) and the patches pages fetch on demand
+                                    (public/data/pattern/, cloud/ and control/), cut by src/lib/data-split.ts
 
 src/
-├── data/generated/               written by `npm run data`, never committed: dataset.json (every page),
-│                                   feed.json and security-tools.json (read only by files under app/)
+├── data/generated/               written by `npm run data`, never committed: dataset.json (every page, as the
+│                                   build, the tests and the scripts read it), client.json (the light copy the
+│                                   browser bundles in its place, by next.config.ts's alias), feed.json and
+│                                   security-tools.json (read only by files under app/)
 ├── lib/
 │   ├── types.ts                  every shape, including Mitigation and Surface
 │   ├── data.ts                   the typed accessors the whole app reads
+│   ├── data-split.ts             what the light copy leaves out, and the pattern, platform and control patches
+│   │                               that bring it back
+│   ├── data-loader.ts            useData(): fetches a patch in the browser and merges it into the dataset
 │   ├── map-layout.ts             hand-authored SVG geometry for the map
 │   ├── icon-names.ts             the icons a component's items may use
 │   ├── bands.ts                  component → stack band
