@@ -1,0 +1,684 @@
+product: toolClaudeAgentSdk
+settings:
+  workloadIdentityFederation:
+    verified: "2026-12-05"
+    steps:
+      - "As an admin in the Claude Console, go to the Workload identity page (platform.claude.com/keys/workload-identity) and select Connect workload."
+      - "Select the tile for your identity provider (GitHub Actions, AWS, Google Cloud, Microsoft Entra ID or Kubernetes), or Custom OIDC for another provider."
+      - "Fill in the issuer configuration, the match conditions for this agent workload's JWTs, and names for its own service account and federation rule."
+      - "Select Verify issuer to dry-run the issuer configuration before the wizard creates anything."
+      - "Let the wizard create the issuer, service account and federation rule, then trigger a token exchange from the workload within 15 minutes to confirm the connection."
+      - "Pass ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, ANTHROPIC_SERVICE_ACCOUNT_ID and ANTHROPIC_IDENTITY_TOKEN_FILE to the agent through options.env or the container environment, as in the code below."
+      - "Remove ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN and any apiKeyHelper setting from everywhere the workload runs, because each ranks above federation credentials."
+      - "Repeat for each agent workload, so each has its own service account and federation rule."
+    code:
+      - lang: typescript
+        label: query() options.env for Workload Identity Federation
+        url: https://platform.claude.com/docs/en/manage-claude/workload-identity-federation
+        text: |
+          import { query } from "@anthropic-ai/claude-agent-sdk";
+
+          declare const prompt: string;
+
+          // These credentials rank above federation, so keep them out of the subprocess
+          const { ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN, ...inherited } = process.env;
+
+          for await (const message of query({
+            prompt,
+            options: {
+              env: {
+                ...inherited,
+                ANTHROPIC_FEDERATION_RULE_ID: "<federation-rule-id>",
+                ANTHROPIC_ORGANIZATION_ID: "<organization-id>",
+                ANTHROPIC_SERVICE_ACCOUNT_ID: "<service-account-id>",
+                ANTHROPIC_IDENTITY_TOKEN_FILE: "/var/run/secrets/anthropic.com/token",
+              },
+            },
+          })) {
+            // ...
+          }
+    note: "Claude Code reads federation variables only when both ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID are set, and not in bare mode; the WIF Admin API can create the same resources from infrastructure as code."
+  ipAllowlist:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization admin, open the Security page in the Claude Console (platform.claude.com/settings/security)."
+      - "Turn on the IP allowlist toggle; nothing changes until you save."
+      - "Click Add entry and enter the public egress addresses or CIDR ranges of the agent's hosts, CI and your own network, separated by commas, then press Enter."
+      - "Select the Allow admins to access this settings page from any IP address checkbox."
+      - "Click Save and confirm."
+      - "Over the next 15 minutes and through every daily or weekly job, watch the agent for 403 permission_error responses and add any address you missed."
+    note: "The beta allowlist covers Claude API calls made with a key or federation token, not Bedrock, Claude Platform on AWS, Google Cloud or Foundry, and limits where a key works but not for how long."
+  subagentMcpServers:
+    verified: "2026-12-05"
+    steps:
+      - "Remove the server from the parent's options.mcpServers."
+      - "Define it inline in the mcpServers list of the one AgentDefinition that needs it, with a token minted for that agent in headers, as in the code below."
+      - "Give that AgentDefinition an explicit tools list that names only the server's tools it needs."
+      - "On every other AgentDefinition, leave the server out of mcpServers."
+    code:
+      - lang: typescript
+        label: AgentDefinition with an inline MCP server
+        url: https://code.claude.com/docs/en/agent-sdk/typescript#agentmcpserverspec
+        text: |
+          import { query } from "@anthropic-ai/claude-agent-sdk";
+
+          declare const prompt: string;
+          declare const crmToken: string; // minted for this subagent only
+
+          for await (const message of query({
+            prompt,
+            options: {
+              agents: {
+                "crm-reader": {
+                  description: "Looks up customer records in the CRM",
+                  prompt: "Answer questions using the CRM tools only.",
+                  tools: ["mcp__crm__get_customer"],
+                  mcpServers: [
+                    {
+                      crm: {
+                        type: "http",
+                        url: "https://<crm-mcp-host>/mcp",
+                        headers: { Authorization: `Bearer ${crmToken}` },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          })) {
+            // ...
+          }
+    note: "A server passed to a subagent by name comes from the parent's mcpServers, so only an inline definition keeps the credential out of the parent; in-process createSdkMcpServer() servers belong in the parent's options."
+  perUserMcpHeaders:
+    verified: "2026-12-05"
+    steps:
+      - "Complete the OAuth flow for the requesting user in your own application; the SDK doesn't run an interactive OAuth flow."
+      - "On each query(), pass that user's access token in the data server's headers, as in the code below."
+      - "Remove any shared service credential for the server from options.env and the container environment."
+      - "Poll get_mcp_status() (Python) or mcpServerStatus() (TypeScript) and refuse the run when the server reports needs-auth or failed."
+    code:
+      - lang: python
+        label: ClaudeAgentOptions mcp_servers headers per user
+        url: https://code.claude.com/docs/en/agent-sdk/mcp#oauth2-authentication
+        text: |
+          from claude_agent_sdk import ClaudeAgentOptions
+
+
+          def options_for(user_access_token: str) -> ClaudeAgentOptions:
+              # user_access_token comes from your app's OAuth flow for this user
+              return ClaudeAgentOptions(
+                  mcp_servers={
+                      "docs": {
+                          "type": "http",
+                          "url": "https://<docs-mcp-host>/mcp",
+                          "headers": {"Authorization": f"Bearer {user_access_token}"},
+                      }
+                  },
+                  allowed_tools=["mcp__docs__*"],
+              )
+    note: "When a server returns an authorization challenge and no token is sent, the run continues without that server's tools rather than failing."
+  settingSources:
+    verified: "2026-12-05"
+    steps:
+      - "Pass settingSources: [] (TypeScript) or setting_sources=[] (Python) on every query(), as in the code below."
+      - "Pass the agent's instructions, tools, hooks and subagents in the query options instead of CLAUDE.md, .claude/settings.json or skills directories."
+      - "Also set CLAUDE_CODE_DISABLE_AUTO_MEMORY to 1 in env (see the auto memory row), because auto memory loads whatever settingSources says."
+      - "Set strictMcpConfig to true so claude.ai connectors don't load either."
+    code:
+      - lang: python
+        label: ClaudeAgentOptions setting_sources
+        url: https://code.claude.com/docs/en/agent-sdk/claude-code-features#control-filesystem-settings-with-settingsources
+        text: |
+          from claude_agent_sdk import ClaudeAgentOptions
+
+          options = ClaudeAgentOptions(
+              setting_sources=[],  # no user, project or local settings
+          )
+    note: "Endpoint-managed policy and, with an organization credential, server-managed settings still load, as does the ~/.claude.json global config unless CLAUDE_CONFIG_DIR moves it."
+  disableAutoMemory:
+    verified: "2026-12-05"
+    steps:
+      - "Add CLAUDE_CODE_DISABLE_AUTO_MEMORY set to 1 to options.env on every query(), as in the code below."
+      - "In TypeScript, spread process.env into env as well, because env replaces the subprocess environment."
+      - "Where the agent loads a settings file, also set autoMemoryEnabled to false in it."
+    code:
+      - lang: python
+        label: ClaudeAgentOptions env
+        url: https://code.claude.com/docs/en/agent-sdk/claude-code-features#what-settingsources-does-not-control
+        text: |
+          from claude_agent_sdk import ClaudeAgentOptions
+
+          options = ClaudeAgentOptions(
+              setting_sources=[],
+              env={"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
+          )
+    note: "Set to 1, Claude does not create or load auto memory files, whereas 0 forces auto memory on even when autoMemoryEnabled is false."
+  perTenantConfigDir:
+    verified: "2026-12-05"
+    steps:
+      - "Create a working directory and a config directory for each tenant that no other tenant can read."
+      - "Pass the tenant's working directory as cwd on every query()."
+      - "Set CLAUDE_CONFIG_DIR in options.env to the tenant's config directory, as in the code below."
+      - "Pass settingSources: [] and CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 on the same call."
+      - "If you pass a SessionStore, give each tenant its own storage location, such as a separate key prefix."
+      - "Apply per-tenant egress rules at your proxy, such as distinct outbound addresses, credentials or domain allowlists."
+    code:
+      - lang: typescript
+        label: query() options for one tenant
+        url: https://code.claude.com/docs/en/agent-sdk/hosting#multi-tenant-isolation
+        text: |
+          import { query } from "@anthropic-ai/claude-agent-sdk";
+
+          declare const prompt: string;
+          declare const tenantDir: string;
+          declare const configDir: string;
+
+          for await (const message of query({
+            prompt,
+            options: {
+              cwd: tenantDir,
+              settingSources: [],
+              env: {
+                ...process.env,
+                CLAUDE_CONFIG_DIR: configDir,
+                CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+              },
+            },
+          })) {
+            // ...
+          }
+    note: "Server-managed settings are still fetched when the process authenticates with an organization credential, and filesystem isolation does not remove them."
+  sessionStore:
+    verified: "2026-12-05"
+    steps:
+      - "Copy a reference adapter (S3, Redis or Postgres) from the SDK repository's session store examples, or implement append and load yourself."
+      - "Implement delete so that deleting the main key cascades to every subkey of the session and removes its summary entry."
+      - "Construct one store per tenant, or one key prefix per tenant, as in the code below."
+      - "Pass the store as sessionStore (TypeScript) or session_store (Python) on every query()."
+      - "Set your backend's expiry or lifecycle mechanism to delete transcripts after 30 days."
+      - "Call deleteSession({ sessionStore }) in TypeScript or delete_session_via_store() in Python when a session must be erased."
+    code:
+      - lang: typescript
+        label: query() with a per-tenant S3 session store
+        url: https://code.claude.com/docs/en/agent-sdk/session-storage
+        text: |
+          import { query } from "@anthropic-ai/claude-agent-sdk";
+          import { S3Client } from "@aws-sdk/client-s3";
+          import { S3SessionStore } from "./S3SessionStore"; // copied from examples/session-stores/s3
+
+          declare const prompt: string;
+
+          const store = new S3SessionStore({
+            bucket: "<transcript-bucket>",
+            prefix: "transcripts/<tenant-id>",
+            client: new S3Client({ region: "<region>" }),
+          });
+
+          for await (const message of query({ prompt, options: { sessionStore: store } })) {
+            // ...
+          }
+    note: "The SDK never deletes from your store on its own, an adapter without delete makes deletion a no-op, and local transcripts under CLAUDE_CONFIG_DIR are swept separately by cleanupPeriodDays."
+  permissionMode:
+    verified: "2026-12-05"
+    steps:
+      - "Pass permissionMode: \"default\" (TypeScript) or permission_mode=\"default\" (Python) on every query(), as in the code below."
+      - "Pass a canUseTool callback on the same call, because in default mode a call needing approval is denied unless an allow rule, hook or the callback approves it."
+      - "Remove permissions.defaultMode from any settings file the agent loads."
+    code:
+      - lang: python
+        label: ClaudeAgentOptions permission_mode
+        url: https://code.claude.com/docs/en/agent-sdk/permissions#available-modes
+        text: |
+          from claude_agent_sdk import ClaudeAgentOptions
+
+          options = ClaudeAgentOptions(
+              permission_mode="default",
+          )
+    note: "With Claude Code v2.1.302 or later an app starts in default unless a mode is set or a loaded settings file supplies permissions.defaultMode, and dontAsk denies calls that would prompt instead of asking."
+  allowDangerouslySkipPermissions:
+    verified: "2026-12-05"
+    steps:
+      - "Leave allowDangerouslySkipPermissions false (its default) or set it explicitly, as in the code below."
+      - "Never pass permissionMode: \"bypassPermissions\" at startup, because the option doesn't stop that."
+      - "Search your code for setPermissionMode(\"bypassPermissions\") calls and remove them."
+    code:
+      - lang: typescript
+        label: query() options
+        url: https://code.claude.com/docs/en/agent-sdk/typescript#options
+        text: |
+          import { query } from "@anthropic-ai/claude-agent-sdk";
+
+          declare const prompt: string;
+
+          for await (const message of query({
+            prompt,
+            options: {
+              permissionMode: "default",
+              allowDangerouslySkipPermissions: false,
+            },
+          })) {
+            // ...
+          }
+    note: "The option only gates switching a running session to bypassPermissions through setPermissionMode(), so to keep sessions out of that mode at startup too, set permissions.disableBypassPermissionsMode to \"disable\" in managedSettings."
+  disallowedTools:
+    verified: "2026-12-05"
+    steps:
+      - "List the bare names of built-in tools the agent never needs in disallowedTools (TypeScript) or disallowed_tools (Python), which removes them from Claude's context."
+      - "Add scoped rules for secret paths and risky commands, such as Read(./.env*), Edit(//etc/**) and Bash(git push *), as in the code below."
+      - "Use mcp__<server> or mcp__* patterns to remove MCP tools the agent never needs."
+      - "Pair Bash rules with the sandbox, because a Bash rule matches the command as written and not, for example, /bin/rm."
+    code:
+      - lang: python
+        label: ClaudeAgentOptions disallowed_tools
+        url: https://code.claude.com/docs/en/agent-sdk/permissions#allow-and-deny-rules
+        text: |
+          from claude_agent_sdk import ClaudeAgentOptions
+
+          options = ClaudeAgentOptions(
+              disallowed_tools=[
+                  "WebSearch",          # a tool this agent never needs
+                  "Read(./.env*)",      # secret paths
+                  "Edit(//etc/**)",
+                  "Bash(git push *)",   # risky commands, as written
+              ],
+          )
+    note: "A deny rule from disallowed_tools is applied even in bypassPermissions mode and when a hook returned allow, and canUseTool is never called for it."
+  canUseTool:
+    verified: "2026-12-05"
+    steps:
+      - "Write a canUseTool callback that shows the tool name, its final input and agentID to an authenticated approver in your application, as in the code below."
+      - "Return { behavior: \"deny\", message } when the approver declines or your approval wait times out."
+      - "Add permissions.ask rules for the calls a person must confirm, in options.settings."
+      - "In allowedTools, pre-approve only scoped rules such as mcp__<server>__get_*, never a bare tool name, because an allowed call skips the callback."
+      - "Put checks that must also cover auto-approved calls in a PreToolUse hook instead."
+    code:
+      - lang: typescript
+        label: canUseTool callback with ask rules
+        url: https://code.claude.com/docs/en/agent-sdk/typescript#canusetool
+        text: |
+          import { query, type CanUseTool } from "@anthropic-ai/claude-agent-sdk";
+
+          declare const prompt: string;
+          // Your authenticated approval flow; resolves false on decline or timeout
+          declare function askApprover(req: object, signal: AbortSignal): Promise<boolean>;
+
+          const canUseTool: CanUseTool = async (toolName, input, { signal, agentID }) =>
+            (await askApprover({ toolName, input, agentID }, signal))
+              ? { behavior: "allow", updatedInput: input }
+              : { behavior: "deny", message: "Not approved" };
+
+          for await (const message of query({
+            prompt,
+            options: { canUseTool, settings: { permissions: { ask: ["Bash(git push *)"] } } },
+          })) {
+            // ...
+          }
+    note: "Without canUseTool, a query() denies any call that would have prompted unless a PermissionRequest hook allows it."
+  preToolUseHook:
+    verified: "2026-12-05"
+    steps:
+      - "Write a PreToolUse callback that checks the requesting principal, tool_name and tool_input against your policy, as in the code below."
+      - "Return permissionDecision deny (or ask) with a permissionDecisionReason when the policy fails, and an empty object otherwise."
+      - "Register it with a matcher covering every consequential tool, such as Bash, Write, Edit, WebFetch and mcp__ tools."
+      - "Set the matcher's timeout to the time your policy service needs, because a PreToolUse hook that times out blocks the tool call."
+    code:
+      - lang: python
+        label: PreToolUse policy hook
+        url: https://code.claude.com/docs/en/agent-sdk/hooks
+        text: |
+          from claude_agent_sdk import ClaudeAgentOptions, HookMatcher
+
+
+          async def enforce_policy(input_data, tool_use_id, context):
+              # policy_allows: your check of the principal, tool and arguments
+              if policy_allows(input_data["tool_name"], input_data["tool_input"]):
+                  return {}
+              return {
+                  "hookSpecificOutput": {
+                      "hookEventName": "PreToolUse",
+                      "permissionDecision": "deny",
+                      "permissionDecisionReason": "Blocked by <policy-name>",
+                  }
+              }
+
+
+          options = ClaudeAgentOptions(
+              hooks={
+                  "PreToolUse": [
+                      HookMatcher(
+                          matcher="^(Bash|Write|Edit|WebFetch|mcp__.*)$",
+                          hooks=[enforce_policy],
+                          timeout=30,
+                      )
+                  ]
+              },
+          )
+    note: "Matching hooks run in parallel and the most restrictive decision wins, so one hook's deny blocks the call even in bypassPermissions mode."
+  managedSettings:
+    verified: "2026-12-05"
+    steps:
+      - "In TypeScript, pass managedSettings on every query() with permissions.deny for secret paths, allowedMcpServers with allowManagedMcpServersOnly, and sandbox.network.allowManagedDomainsOnly with allowedDomains, as in the code below."
+      - "In Python, which has no managedSettings option, bake the same keys into /etc/claude-code/managed-settings.json in the container image."
+      - "On a host that also has admin-deployed managed settings, set parentSettingsBehavior to \"merge\" in the highest-priority managed source, or put these keys there instead."
+      - "Enable the sandbox (see the sandbox row), because the managed domain list governs sandboxed commands and WebFetch rules only."
+    code:
+      - lang: typescript
+        label: query() managedSettings
+        url: https://code.claude.com/docs/en/agent-sdk/typescript#options
+        text: |
+          import { query } from "@anthropic-ai/claude-agent-sdk";
+
+          declare const prompt: string;
+
+          for await (const message of query({
+            prompt,
+            options: {
+              managedSettings: {
+                permissions: { deny: ["Read(./.env*)", "Read(./secrets/**)"] },
+                allowManagedMcpServersOnly: true,
+                allowedMcpServers: [{ serverName: "<approved-server>" }],
+                sandbox: {
+                  network: { allowManagedDomainsOnly: true, allowedDomains: ["<approved-host>"] },
+                },
+              },
+            },
+          })) {
+            // ...
+          }
+    note: "On machines with admin-deployed managed settings Claude Code ignores managedSettings unless that source sets parentSettingsBehavior merge, and never merges it while a policyHelper supplies managed settings."
+  agentDefinitionTools:
+    verified: "2026-12-05"
+    steps:
+      - "Give every AgentDefinition an explicit tools list with only the tools its task needs, as in the code below; omitting tools inherits every tool available to subagents."
+      - "Add CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS set to 1 to options.env, which removes Explore, Plan and general-purpose."
+      - "Define a custom agent for every task you delegate, because once general-purpose is removed an Agent tool call without a subagent_type fails with subagent_type is required."
+    code:
+      - lang: python
+        label: AgentDefinition tools and built-in agents off
+        url: https://code.claude.com/docs/en/agent-sdk/subagents#agentdefinition-configuration
+        text: |
+          from claude_agent_sdk import AgentDefinition, ClaudeAgentOptions
+
+          options = ClaudeAgentOptions(
+              agents={
+                  "test-runner": AgentDefinition(
+                      description="Runs the test suite and reports failures",
+                      prompt="Run the tests and summarise the failures.",
+                      tools=["Bash", "Read", "Grep"],
+                  ),
+              },
+              env={"CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1"},
+          )
+    note: "Listing a tool in an AgentDefinition doesn't pre-approve it, and AgentDefinition fields keep camelCase names in Python."
+  strictMcpConfig:
+    verified: "2026-12-05"
+    steps:
+      - "Build mcpServers (TypeScript) or mcp_servers (Python) from your approved server registry."
+      - "Pin each stdio server's package to an exact version in its args."
+      - "Set strictMcpConfig: true (TypeScript) or strict_mcp_config=True (Python), as in the code below."
+    code:
+      - lang: python
+        label: ClaudeAgentOptions strict_mcp_config
+        url: https://code.claude.com/docs/en/agent-sdk/python#claudeagentoptions
+        text: |
+          from claude_agent_sdk import ClaudeAgentOptions
+
+          options = ClaudeAgentOptions(
+              mcp_servers={
+                  "files": {
+                      "type": "stdio",
+                      "command": "npx",
+                      "args": ["-y", "@modelcontextprotocol/server-filesystem@<version>", "<workspace-dir>"],
+                  }
+              },
+              strict_mcp_config=True,
+          )
+    note: "With it, project .mcp.json, user settings, plugin-provided servers and claude.ai connectors are ignored, whereas passing an empty mcpServers alone does not suppress the connectors."
+  sandbox:
+    verified: "2026-12-05"
+    steps:
+      - "On Linux hosts, install bubblewrap and socat, which the sandbox depends on."
+      - "Pass sandbox with enabled true, failIfUnavailable true and allowUnsandboxedCommands false, and no excludedCommands, as in the code below."
+      - "Wrap the query() loop in a try block, because a single-shot query() throws after an error_during_execution result when the sandbox can't start."
+    code:
+      - lang: typescript
+        label: query() sandbox settings
+        url: https://code.claude.com/docs/en/agent-sdk/typescript#sandboxsettings
+        text: |
+          import { query } from "@anthropic-ai/claude-agent-sdk";
+
+          declare const prompt: string;
+
+          try {
+            for await (const message of query({
+              prompt,
+              options: {
+                sandbox: {
+                  enabled: true,
+                  failIfUnavailable: true,
+                  allowUnsandboxedCommands: false,
+                },
+              },
+            })) {
+              // ...
+            }
+          } catch (error) {
+            // The sandbox could not start: stop rather than run unsandboxed
+          }
+    note: "Python runs commands unsandboxed by default when the sandbox can't start, so there add \"failIfUnavailable\": True to the sandbox dict and catch ResultError; the sandbox's network settings don't restrict WebFetch, which follows permission rules."
+  subprocessEnvScrub:
+    verified: "2026-12-05"
+    steps:
+      - "Add CLAUDE_CODE_SUBPROCESS_ENV_SCRUB set to 1 to options.env or the container environment, as in the code below."
+      - "Move the credentials that commands genuinely need behind a credential-injecting proxy, because the scrub leaves GitHub tokens and proxy settings in place."
+    code:
+      - lang: python
+        label: ClaudeAgentOptions env
+        url: https://code.claude.com/docs/en/env-vars
+        text: |
+          from claude_agent_sdk import ClaudeAgentOptions
+
+          options = ClaudeAgentOptions(
+              env={"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"},
+          )
+    note: "The scrub strips credentials, recognised by variable name or value, from Bash commands, hooks and stdio MCP servers that Claude Code starts."
+  maxTurns:
+    verified: "2026-12-05"
+    steps:
+      - "Pass maxTurns (TypeScript) or max_turns (Python) sized to the task on every query(), as in the code below; 0 means no limit."
+      - "Set maxTurns on every AgentDefinition as well."
+      - "Treat a result whose subtype is error_max_turns as a failed run, and wrap a single-shot query() loop in a try block because the SDK raises after yielding it."
+    code:
+      - lang: python
+        label: ClaudeAgentOptions max_turns
+        url: https://code.claude.com/docs/en/agent-sdk/configuration#limit-turns-and-spend
+        text: |
+          from claude_agent_sdk import AgentDefinition, ClaudeAgentOptions
+
+          options = ClaudeAgentOptions(
+              max_turns=30,  # sized to the task
+              agents={
+                  "researcher": AgentDefinition(
+                      description="Finds the files relevant to a question",
+                      prompt="Search the repository and list the relevant files.",
+                      tools=["Read", "Grep", "Glob"],
+                      maxTurns=10,
+                  ),
+              },
+          )
+    note: "In streaming input the session stays alive past a cap result and the max-turns count starts over, so the cap applies to each message rather than to the whole conversation."
+  maxBudgetUsd:
+    verified: "2026-12-05"
+    steps:
+      - "Pass maxBudgetUsd (TypeScript) or max_budget_usd (Python) sized to what one run should cost, with headroom, as in the code below; 0 is rejected at startup."
+      - "Treat a result whose subtype is error_max_budget_usd as a failed run, and wrap a single-shot query() loop in a try block because the SDK raises after yielding it."
+      - "Reconcile spend from your own usage reporting, because the cap uses a client-side estimate that can pass the value."
+    code:
+      - lang: python
+        label: ClaudeAgentOptions max_budget_usd
+        url: https://code.claude.com/docs/en/agent-sdk/configuration#limit-turns-and-spend
+        text: |
+          from claude_agent_sdk import ClaudeAgentOptions
+
+          options = ClaudeAgentOptions(
+              max_budget_usd=5.0,  # sized to one run, with headroom
+          )
+    note: "The cap counts only the call's own spend, so totals restored from a resumed session don't count toward it."
+  postToolUseHook:
+    verified: "2026-12-05"
+    steps:
+      - "Write a PostToolUse callback that passes tool_response to your injection classifier and PII or secret detector, as in the code below."
+      - "On a hit, return updatedToolOutput in the tool's own output shape: for Bash an object with stdout, stderr, interrupted and isImage, for WebFetch its result field, and for MCP tools a string or content blocks."
+      - "Register it with a matcher covering every tool that returns external content, such as WebFetch, WebSearch, Bash, Read and mcp__ tools."
+      - "Read the output shapes for WebSearch and Read in the SDK reference's tool input and output types before adding them."
+      - "Set the matcher's timeout to the time your detector needs, because after a PostToolUse timeout Claude reads the original output."
+    code:
+      - lang: python
+        label: PostToolUse hook with updatedToolOutput
+        url: https://code.claude.com/docs/en/hooks#posttooluse-decision-control
+        text: |
+          from claude_agent_sdk import ClaudeAgentOptions, HookMatcher
+
+          TEXT_FIELD = {"Bash": "stdout", "WebFetch": "result"}
+
+
+          async def scrub_tool_output(input_data, tool_use_id, context):
+              # flags_content: your injection classifier and PII / secret detector
+              if not flags_content(input_data["tool_response"]):
+                  return {}
+              name = input_data["tool_name"]
+              if name in TEXT_FIELD:
+                  replacement = {**input_data["tool_response"], TEXT_FIELD[name]: "[redacted]"}
+              else:  # MCP tools take a string or content blocks
+                  replacement = [{"type": "text", "text": "[redacted]"}]
+              return {
+                  "hookSpecificOutput": {
+                      "hookEventName": "PostToolUse",
+                      "updatedToolOutput": replacement,
+                  }
+              }
+
+
+          options = ClaudeAgentOptions(
+              hooks={
+                  "PostToolUse": [
+                      HookMatcher(matcher="^(Bash|WebFetch|mcp__.*)$", hooks=[scrub_tool_output])
+                  ]
+              },
+          )
+    note: "updatedToolOutput only changes what Claude sees: the tool has already run, OpenTelemetry tool spans keep the original output, and a value that doesn't match the tool's output shape can be replaced by the original."
+  userPromptSubmitHook:
+    verified: "2026-12-05"
+    steps:
+      - "Write a UserPromptSubmit callback that passes the prompt field to your classifier, as in the code below."
+      - "On a hit, return decision \"block\" with a reason, which is shown to the user and not added to Claude's context."
+      - "Register it under UserPromptSubmit in the query's hooks."
+      - "Keep the classifier within the 30-second default timeout, or set the matcher's timeout, because a timeout blocks the prompt."
+    code:
+      - lang: python
+        label: UserPromptSubmit hook that blocks
+        url: https://code.claude.com/docs/en/hooks#userpromptsubmit-decision-control
+        text: |
+          from claude_agent_sdk import ClaudeAgentOptions, HookMatcher
+
+
+          async def screen_prompt(input_data, tool_use_id, context):
+              # is_blocked: your classifier for injected or policy-breaking requests
+              if is_blocked(input_data["prompt"]):
+                  return {"decision": "block", "reason": "This request was blocked by policy."}
+              return {}
+
+
+          options = ClaudeAgentOptions(
+              hooks={"UserPromptSubmit": [HookMatcher(hooks=[screen_prompt])]},
+          )
+    note: "The hook also fires for turns Claude Code starts on its own, so a blocked prompt stops before any model call for that turn."
+  sandboxNetwork:
+    verified: "2026-12-05"
+    steps:
+      - "With the sandbox enabled, list your source control, package mirror and approved API hosts in sandbox.network.allowedDomains, as in the code below."
+      - "Set sandbox.network.strictAllowlist to true so sandboxed commands are denied other hosts instead of prompting."
+      - "Govern WebFetch separately with WebFetch(domain:...) permission rules, because these settings don't restrict it."
+      - "To lock the list, put the same keys with allowManagedDomainsOnly in managedSettings instead (see the managedSettings row)."
+    code:
+      - lang: typescript
+        label: query() sandbox network allowlist
+        url: https://code.claude.com/docs/en/agent-sdk/typescript#sandboxnetworkconfig
+        text: |
+          import { query } from "@anthropic-ai/claude-agent-sdk";
+
+          declare const prompt: string;
+
+          for await (const message of query({
+            prompt,
+            options: {
+              sandbox: {
+                enabled: true,
+                network: {
+                  allowedDomains: ["<source-control-host>", "<package-mirror-host>"],
+                  strictAllowlist: true,
+                },
+              },
+            },
+          })) {
+            // ...
+          }
+    note: "strictAllowlist is honoured only from user, managed or --settings sources and needs Claude Code v2.1.219 or later; the sandbox proxy matches hostnames without inspecting TLS, so domain fronting can bypass it."
+  anthropicBaseUrlProxy:
+    verified: "2026-12-05"
+    steps:
+      - "Run a credential-injecting proxy outside the agent's container that holds the Claude API key and enforces an allowlist of permitted endpoints."
+      - "Run the container with --network none and mount the proxy's Unix socket into it, relaying the localhost port below to that socket."
+      - "Set ANTHROPIC_BASE_URL, HTTP_PROXY and HTTPS_PROXY in the container environment to the proxy, as in the code below."
+      - "Leave ANTHROPIC_API_KEY out of the container environment."
+      - "For other HTTPS services whose credentials the proxy must add, install a TLS-terminating proxy's CA certificate in the container's trust store."
+    code:
+      - lang: bash
+        label: Agent container environment
+        url: https://code.claude.com/docs/en/agent-sdk/secure-deployment#configuring-claude-code-to-use-a-proxy
+        text: |
+          # Inside the agent container; the proxy outside it adds credentials
+          export ANTHROPIC_BASE_URL="http://localhost:8080"
+          export HTTP_PROXY="http://localhost:8080"
+          export HTTPS_PROXY="http://localhost:8080"
+    note: "Through HTTPS_PROXY the proxy sees only an opaque CONNECT tunnel unless it terminates TLS, and some programs, such as Node.js fetch(), ignore these variables by default."
+  otelTelemetry:
+    verified: "2026-12-05"
+    steps:
+      - "Set CLAUDE_CODE_ENABLE_TELEMETRY to 1 and CLAUDE_CODE_ENHANCED_TELEMETRY_BETA to 1 in options.env, as in the code below."
+      - "Set OTEL_TRACES_EXPORTER, OTEL_METRICS_EXPORTER and OTEL_LOGS_EXPORTER to otlp, never console, which writes to the SDK's message channel."
+      - "Set OTEL_EXPORTER_OTLP_PROTOCOL and OTEL_EXPORTER_OTLP_ENDPOINT to your collector."
+      - "On each query(), set OTEL_RESOURCE_ATTRIBUTES to the percent-encoded enduser.id and tenant.id of the request."
+      - "Set CLAUDE_CODE_OTEL_DIAG_STDERR to 1 while testing and read exporter errors through the stderr callback."
+      - "Check your collector for spans, metrics and the claude_code.tool_decision events after a run."
+    code:
+      - lang: python
+        label: ClaudeAgentOptions env for OpenTelemetry
+        url: https://code.claude.com/docs/en/agent-sdk/observability
+        text: |
+          from urllib.parse import quote
+
+          from claude_agent_sdk import ClaudeAgentOptions
+
+
+          def options_for(user_id: str, tenant_id: str) -> ClaudeAgentOptions:
+              return ClaudeAgentOptions(
+                  env={
+                      "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+                      "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "1",
+                      "OTEL_TRACES_EXPORTER": "otlp",
+                      "OTEL_METRICS_EXPORTER": "otlp",
+                      "OTEL_LOGS_EXPORTER": "otlp",
+                      "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+                      "OTEL_EXPORTER_OTLP_ENDPOINT": "https://<collector-host>:4318",
+                      "OTEL_RESOURCE_ATTRIBUTES": f"enduser.id={quote(user_id)},tenant.id={quote(tenant_id)}",
+                  },
+              )
+    note: "The CLI drops telemetry silently when the collector is unreachable, and a collector token belongs in OTEL_EXPORTER_OTLP_HEADERS from your secret store, not in source."
+  otelContentOptIns:
+    verified: "2026-12-05"
+    steps:
+      - "Check that options.env, the container environment and any loaded settings file set none of OTEL_LOG_USER_PROMPTS, OTEL_LOG_TOOL_DETAILS, OTEL_LOG_TOOL_CONTENT or OTEL_LOG_RAW_API_BODIES."
+      - "In TypeScript, where env spreads process.env, check the host process environment for the same variables."
+      - "Set one only after your observability pipeline is approved to store the content it adds, and only for that deployment."
+    note: "The recommended state is the variables left unset, so there is no code to apply; telemetry is then structural, with no prompt text, tool arguments, tool output or API bodies exported."

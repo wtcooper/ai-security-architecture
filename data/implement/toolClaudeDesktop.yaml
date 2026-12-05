@@ -1,0 +1,517 @@
+product: toolClaudeDesktop
+settings:
+  requireSso:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, open claude.ai Organization settings › Organization and access (claude.ai/admin-settings/organization)."
+      - "In the Domains section, click Add or edit domains, add each company domain with the + button and click Save."
+      - "Click Verify next to each domain, enter the domain and click Continue, then add the TXT record value that begins with anthropic-domain-verification- at your DNS provider."
+      - "Click Refresh until each domain shows the green Verified badge."
+      - "In the Authentication section, click Setup SSO and follow the setup guide for your identity provider."
+      - "At the end of the guide, run Test Single Sign-on and confirm it reports no errors."
+      - "In your IdP, assign the Anthropic app to every person and group that uses Claude Desktop."
+      - "In your IdP, apply a sign-on policy to the Anthropic app that requires MFA."
+      - "Back in the Authentication section, toggle on Require SSO for Claude."
+    note: "Anthropic documents no API for this: the SSO connection is made through the WorkOS flow in the admin console, and MFA is enforced by your IdP, not by Claude."
+  shortenedSessionLength:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Enterprise organization as an Admin or above and open Organization settings › Organization and access."
+      - "Locate the Session security section."
+      - "Click Enable next to Shortened session length."
+      - "Select 7 days from the dropdown."
+      - "Click Enable to confirm."
+    note: "Console setting only, with no documented API; sessions older than seven days expire at once, and a member of several organisations gets the shortest duration among them."
+  forceLoginOrgUUID:
+    verified: "2026-12-05"
+    steps:
+      - "In claude.ai, open Organization settings › Organization and access, scroll to the bottom of the page and copy the Organization ID."
+      - "macOS: add forceLoginOrgUUID as a string holding that ID to a computer-level configuration profile for the com.anthropic.claudefordesktop domain, as in the XML below, and deploy it with your MDM tool (Jamf Pro, Kandji, Intune)."
+      - "Windows: write forceLoginOrgUUID as a string value (REG_SZ) holding that ID under HKLM\\SOFTWARE\\Policies\\Claude with Group Policy, Intune or the PowerShell below."
+      - "Keep every other Claude Desktop key in the same machine-level profile or HKLM key, since Claude Desktop ignores HKCU values while HKLM holds one."
+      - "On a test computer, quit and reopen Claude Desktop, because it reads the key only at launch."
+      - "Go to Help > Troubleshooting > Generate Diagnostic Report to check the value the app read."
+      - "Sign in with an account outside your organisation and check that Claude Desktop shows \"This account is not approved by your enterprise admin\"."
+    code:
+      - lang: xml
+        label: macOS profile, com.anthropic.claudefordesktop domain
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>forceLoginOrgUUID</key>
+            <string>&lt;your-org-uuid&gt;</string>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, HKLM\SOFTWARE\Policies\Claude
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          New-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Claude' -Name forceLoginOrgUUID -PropertyType String -Value '<your-org-uuid>' -Force
+    note: "A value Claude Desktop cannot read as an organisation ID blocks everyone on that computer; the Enterprise toggle Limit Claude Desktop to allowed organizations starts only after a member signs in and lapses after 30 unused days."
+  migrateAccounts:
+    verified: "2026-12-05"
+    steps:
+      - "On Organization settings › Organization and access, check that the domain shows Verified, Restrict organization creation is on, Require SSO for Claude is on and the provisioning mode is JIT or SCIM."
+      - "Scroll down to Security and toggle Migrate accounts using your domain on."
+      - "In the preview of affected accounts, export the list as a CSV."
+      - "Compare the accounts marked as not in your IdP with your IdP and add everyone who needs access there."
+      - "Read the one-way warning and confirm to start the 30-day migration window."
+    note: "Cannot be reversed and has no documented API; anyone not in your IdP by the deadline loses their personal account and its data."
+  tenantRestrictions:
+    verified: "2026-12-05"
+    steps:
+      - "In claude.ai, open Organization settings › Organization and access and scroll to the bottom of the page to copy the Organization ID."
+      - "In your TLS-inspecting proxy, create a rule named Claude Tenant Restriction for claude.ai, api.anthropic.com, claude.com and anthropic.com."
+      - "Set the rule's Action to Inject Header."
+      - "Set Header Name to anthropic-allowed-org-ids and Header Value to your organization UUID (comma-separated, no spaces, for more than one)."
+      - "Set the rule to overwrite the header on every request rather than add it only if absent."
+      - "Turn on TLS inspection for those four hosts."
+      - "Apply the rule to the traffic of managed devices, Claude Desktop included."
+      - "From the corporate network, sign in to Claude Desktop with a personal account and check that it cannot use Claude, then check that an account in your organization still works."
+    note: "Anthropic documents the header and its format, not a configuration for any proxy product, so the rule is written in your proxy's own policy (Cato, Cloudflare Gateway, Island, Netskope, Prisma Access, Zscaler and others are listed as supported)."
+  requireTrustedDevices:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, go to claude.ai Organization settings › Capabilities › Remote sessions (claude.ai/admin-settings/capabilities)."
+      - "Turn on Require trusted devices."
+      - "Tell members that the first time they view or steer a Remote Control session from a browser, phone or desktop app, they are asked to enroll that device."
+      - "On a test device, view a new Remote Control session from claude.ai and check that it prompts you to enroll that device."
+      - "For a lost or stolen device, have the member remove it under Trusted devices at claude.ai/settings/account, or use Sign out everywhere in the admin console if they cannot sign in."
+    note: "Console setting only, with no documented API; it covers Remote Control and Computer access sessions started after it is turned on, and sessions already running continue without the device check."
+  computerAccess:
+    verified: "2026-12-05"
+    steps:
+      - "In claude.ai, open Organization settings › Roles."
+      - "Click the role of a group that does not need to reach its computer from scheduled tasks, Claude on the web or Claude Mobile."
+      - "On the Capabilities tab, if Capability access is All capabilities or All generally available, choose Only selected."
+      - "Under Remote sessions, turn Computer access off."
+      - "Click Save role."
+      - "Repeat for every role whose groups do not need it, leaving Computer access on only for the roles of groups that do."
+      - "Check a member with Organization settings › Members › the ⋮ menu › View effective role."
+    note: "Set in the console only; it applies to members whose role is Custom, role changes take up to 15 minutes, and sessions run from Claude Desktop on the computer itself are unaffected."
+  computerUse:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to Claude as an Owner or Primary Owner and go to Organization settings › Capabilities."
+      - "Team: under Claude Desktop, leave Computer use off, since without custom roles it covers every user."
+      - "Enterprise: before turning it on, set every member who must not have it from User, Admin or Owner to Custom, and wait 15 minutes."
+      - "Enterprise: for each custom role set to All capabilities that must not have it, set Capability access to Only selected, turn off Computer use on the role, click Save role and wait 15 minutes."
+      - "Enterprise: for chats, check that Chat and Cowork unified is on (Claude Code does not need it)."
+      - "Enterprise, only where a group's work needs desktop apps: under Claude Desktop, find Computer use and turn it on."
+      - "In the list of roles that opens, clear every role that should not have computer use, then click Turn on."
+      - "Under App access, below Computer use, choose Allow only these apps and add the apps the work needs (see App access)."
+      - "Change which roles have it later with Edit role access, beside the setting."
+    note: "Console setting only, with no documented API; turning it off or taking a role away can take about an hour, sometimes longer, to reach each user's Claude Desktop."
+  computerUseAppAccess:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, navigate to Organization settings › Capabilities."
+      - "Under Claude Desktop, find App access, below Computer use."
+      - "Choose Allow only these apps."
+      - "Click Add app."
+      - "Under Apps, search the list and select each app the work needs; type the ID of an app not listed in App IDs, one per line (the bundle ID on a Mac, the program file name or AUMID on Windows)."
+      - "Leave password managers, terminals and remote-desktop clients off the list."
+      - "Click Done."
+      - "After a minute, quit and reopen Claude Desktop on a test computer and ask Claude in a new chat for an unlisted app by its exact name, checking that it says the app is not on your organisation's list."
+    note: "Console setting only; changes take about an hour to reach each Claude Desktop, users not on the latest version lose computer use while an allow list is in use, and Claude in Chrome, Claude Code's other tools and extensions are not covered."
+  computerUseEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Update Claude Desktop to 5.1231.0 or later on every computer first, since an older version does not know the key."
+      - "On Windows, move any Claude settings under HKEY_CURRENT_USER to HKEY_LOCAL_MACHINE, because no user-level Claude setting is read while HKLM\\SOFTWARE\\Policies\\Claude holds a value."
+      - "macOS: add computerUseEnabled as a Boolean false to a computer-level configuration profile for the com.anthropic.claudefordesktop domain, as in the XML below, and deploy it to every computer outside the approved group."
+      - "Windows: set computerUseEnabled as a DWORD value of 0 under HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Claude with the PowerShell below, run as administrator, on every computer outside the approved group."
+      - "Quit and reopen Claude Desktop on a test computer; closing its window is not enough."
+      - "Open Settings in Claude Desktop and check that the Enable computer use toggle is grayed out and says \"Your organization has turned off computer use on this computer.\""
+    code:
+      - lang: xml
+        label: macOS profile, com.anthropic.claudefordesktop domain
+        url: https://support.claude.com/en/articles/18483812-set-up-computer-use-for-team-and-enterprise-plans
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>computerUseEnabled</key>
+            <false/>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, HKLM\SOFTWARE\Policies\Claude
+        url: https://support.claude.com/en/articles/18483812-set-up-computer-use-for-team-and-enterprise-plans
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Claude" -Name "computerUseEnabled" -Value 0 -Type DWord
+    note: "It does not cover Record a skill, Claude in Chrome, the built-in browser, Claude Code in a terminal, local MCP servers or desktop extensions, and any policy key marks the computer as managed, so WSL sessions are refused unless disableWslSessions is false."
+  artifactAppsOrgSettings:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, go to Organization settings › Artifacts."
+      - "Turn off Full access to the computer."
+      - "Where the organisation does not want artifact apps, turn off Install as app, which App permissions and Full access to the computer both require."
+      - "Where it does, turn on Install as app (off by default on Enterprise, on by default on Team)."
+      - "Wait up to about an hour for the change to reach members."
+      - "To cover personal accounts on company computers too, also set the device keys in isArtifactAppsEnabled, isArtifactAppPermissionsEnabled, isArtifactAppFullAccessEnabled."
+    note: "Console setting only, with no documented API; installs, permission answers, what an app does on the computer and changes to these three settings are not logged in the Compliance API."
+  isArtifactAppFullAccessEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Update Claude Desktop to 6.6395.1 or later on macOS and 6.6395.0 or later on Windows before adding the key, since on Windows an older version that does not know it can turn off computer use."
+      - "macOS: add isArtifactAppFullAccessEnabled set to false to a computer-level profile for the domain com.anthropic.claudefordesktop, as in the XML below."
+      - "Windows: set isArtifactAppFullAccessEnabled to DWORD 0 under HKLM\\SOFTWARE\\Policies\\Claude, as in the PowerShell below."
+      - "Keep all your Claude keys in HKLM on Windows, because once HKLM holds a Claude value, Claude ignores values under HKCU."
+      - "Deploy the profile or registry value to every managed computer with your device management tool."
+      - "Allow up to about five minutes for the key to take effect on each computer."
+    code:
+      - lang: xml
+        label: macOS profile, com.anthropic.claudefordesktop domain
+        url: https://support.claude.com/en/articles/16994751-artifacts-admin-guide-for-team-and-enterprise-plans
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>isArtifactAppFullAccessEnabled</key>
+            <false/>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, HKLM\SOFTWARE\Policies\Claude
+        url: https://support.claude.com/en/articles/16994751-artifacts-admin-guide-for-team-and-enterprise-plans
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Claude" -Name "isArtifactAppFullAccessEnabled" -Value 0 -Type DWord
+    note: "The keys can only turn features off and cover every account on the computer; setting any key marks it as managed, which hides the Release channel setting, and turning a key back on needs a Claude Desktop restart."
+  isLocalDevMcpEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "macOS: add isLocalDevMcpEnabled with the value false to the configuration profile for the com.anthropic.claudefordesktop preference domain, as in the XML below."
+      - "Windows: set isLocalDevMcpEnabled to 0 as a DWORD under HKLM\\SOFTWARE\\Policies\\Claude, as in the PowerShell below."
+      - "Deploy the profile or registry value to every managed computer with your MDM tool (Jamf Pro, Kandji, Intune) or Group Policy."
+      - "On a test computer, quit and reopen Claude Desktop."
+      - "Open the Local MCP servers settings (claude.ai/desktop/settings/desktop/developer) on that computer and check for the notice that developer MCP servers are disabled on this device."
+      - "Go to Help > Troubleshooting > Generate Diagnostic Report, click Export to file and check that managed-config.txt lists isLocalDevMcpEnabled as false."
+    code:
+      - lang: xml
+        label: macOS profile, com.anthropic.claudefordesktop domain
+        url: https://claude.com/docs/cowork/hipaa-setup#deploy-the-claude-desktop-policy
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>isLocalDevMcpEnabled</key>
+            <string>false</string>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, HKLM\SOFTWARE\Policies\Claude
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Claude" -Name "isLocalDevMcpEnabled" -Value 0 -Type DWord
+    note: "Off also stops plugins' local MCP servers and the setup that connects Claude Desktop to Claude in Chrome, while desktop extensions keep running local servers unless isDesktopExtensionEnabled or Block all desktop extensions stops them."
+  isDesktopExtensionEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "In the com.anthropic.claudefordesktop profile (macOS) and under HKLM\\SOFTWARE\\Policies\\Claude (Windows), leave isDesktopExtensionEnabled and isDesktopExtensionDirectoryEnabled out, and delete them where an earlier policy set them."
+      - "Redeploy the profile or registry policy to every managed computer."
+      - "Turn on the desktop extension allowlist in claude.ai Organization settings › Connectors, as in Allowlist (desktop extensions)."
+      - "Only for computers that must run no extensions, set isDesktopExtensionEnabled to false in a computer-level profile or under HKLM instead."
+      - "On a test computer, quit and reopen Claude Desktop, go to Help > Troubleshooting > Generate Diagnostic Report, click Export to file and check that managed-config.txt marks isDesktopExtensionEnabled as a default."
+    note: "No code block: the recommended state is the keys' absence, since either key set to false overrides the in-app allowlist, and once isDesktopExtensionEnabled is set it decides whether extensions work, even at true."
+  desktopExtensionAllowlist:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, go to claude.ai Organization settings › Connectors and find Allowed extensions, under Desktop extension allowlist or, on some Enterprise plans, Claude Desktop."
+      - "Select Add desktop extensions, select an approved extension and select Add to your team; repeat for each approved extension."
+      - "For your own extension, select Upload desktop extension (or Add › Custom › Desktop), choose the .mcpb file, then open its three-dot menu › See details and select Add to your team."
+      - "Turn on the Limit the desktop extensions that your team can install on their desktop. toggle and check that Claude shows Allowlist enabled."
+      - "Check that device policy does not set isDesktopExtensionEnabled or isDesktopExtensionDirectoryEnabled to false, so the allowlist can populate."
+      - "Ask members whose extensions show Not allowed in your current organization to install approved ones again from the directory."
+      - "To take an extension off the list later, open the three-dot menu on its row and select Remove from allowlist."
+    note: "Console setting only, with no documented API; the allowlist follows the account, not the computer, needs Claude Desktop 0.13.91 or later and does not guard against tampering with an installed extension's files."
+  isClaudeCodeForDesktopEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "macOS: add isClaudeCodeForDesktopEnabled with the value false to the com.anthropic.claudefordesktop configuration profile scoped to computers outside the groups that hold Claude Code, as in the XML below."
+      - "Windows: set isClaudeCodeForDesktopEnabled to 0 as a DWORD under HKLM\\SOFTWARE\\Policies\\Claude on those computers, as in the PowerShell below."
+      - "Leave the key out of the profile or registry policy deployed to the Claude Code groups' computers."
+      - "Deploy both with your MDM tool or Group Policy."
+      - "On a test computer outside the Claude Code groups, quit and reopen Claude Desktop and check that the Code tab is not offered."
+    code:
+      - lang: xml
+        label: macOS profile, com.anthropic.claudefordesktop domain
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>isClaudeCodeForDesktopEnabled</key>
+            <false/>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, HKLM\SOFTWARE\Policies\Claude
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Claude" -Name "isClaudeCodeForDesktopEnabled" -Value 0 -Type DWord
+    note: "Device policy covers every account on the computer; the Desktop toggle in claude.ai Organization settings › Claude Code turns Claude Code in the desktop app on or off for the whole organisation instead."
+  inferenceHooks:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Data and privacy and turn on Allow for your organization in the Inference hooks section."
+      - "Open the Inference hooks section to reach the Data and privacy / Inference hooks settings page."
+      - "Click Configure, enter your AI security server's https:// Endpoint URL and click Next."
+      - "Copy the signing secret, which is shown once, into your secrets store and click Next."
+      - "Add the Custom request headers your server authenticates with, click Test connection, then click Save."
+      - "Under Failure handling, set Mode to Shadow mode."
+      - "Under Rollout, set Requests inspected (%) to 100."
+      - "Turn on Enforce verdicts and confirm, leaving Validate tool calls on."
+      - "After the monitor-only period, set Mode to Block the request or Allow the request, either of which enforces deny verdicts."
+    note: "Configured only in the console, with no documented API; Block the request fails closed when your server cannot answer, and Allow the request lets those requests through uninspected."
+  memory:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Capabilities."
+      - "Turn memory off for the organization."
+    note: "Article 11817273 now says this organisation-wide setting is on by default and that memory starts on for members of most organisations created on or after 31 October 2026; turning it off does not delete existing entries, and no API is documented."
+  complianceApi:
+    verified: "2026-12-05"
+    steps:
+      - "As the primary owner, open claude.ai Organization settings › API and enable the Compliance API by accepting the EFS and Enterprise Data Controls terms."
+      - "In the Keys section, click Create key and name it."
+      - "Select read:compliance_activities and read:compliance_user_data and click Create."
+      - "Copy the secret, which starts with sk-ant-api01- and is shown once, into your secrets manager."
+      - "Only when deletion is needed, create a second key with delete:compliance_user_data alone."
+      - "Point your SIEM and eDiscovery collectors at the Activity Feed and the chats endpoints with the read key, as in the code below; Code tab and Cowork sessions on the computer are on the local session endpoints."
+    code:
+      - lang: bash
+        label: Compliance API, pull the Activity Feed
+        url: https://platform.claude.com/docs/en/manage-claude/compliance-activity-feed
+        text: |
+          # Compliance Access Key with read:compliance_activities
+          # Newest first; while has_more is true, repeat with --data-urlencode "after_id=<last_id>"
+          curl --fail-with-body -sS -G \
+            "https://api.anthropic.com/v1/compliance/activities" \
+            -H "x-api-key: $ANTHROPIC_COMPLIANCE_ACCESS_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            --data-urlencode "created_at.gte=<last-poll-time>" \
+            --data-urlencode "limit=100"
+      - lang: bash
+        label: Compliance API, list chats changed since last poll
+        url: https://platform.claude.com/docs/en/manage-claude/compliance-content-data
+        text: |
+          # Compliance Access Key with read:compliance_user_data
+          # Chats changed since your last poll, then each chat's /messages for the content
+          curl --fail-with-body -sS -G \
+            "https://api.anthropic.com/v1/compliance/apps/chats" \
+            -H "x-api-key: $ANTHROPIC_COMPLIANCE_ACCESS_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            --data-urlencode "order_by=updated_at" \
+            --data-urlencode "updated_at.gte=<last-poll-time>" \
+            --data-urlencode "limit=100"
+    note: "Turning the Compliance API off stops activity recording, and activity not recorded while it is off cannot be recovered."
+  disableAutoUpdates:
+    verified: "2026-12-05"
+    steps:
+      - "macOS: set disableAutoUpdates to false and autoUpdaterEnforcementHours to 72 in the configuration profile for the com.anthropic.claudefordesktop domain, as in the XML below."
+      - "Windows: set the same two values as DWORDs under HKLM\\SOFTWARE\\Policies\\Claude, as in the PowerShell below."
+      - "Put every other Claude Desktop key you use in the same profile or registry key, since a profile holding only app-behavior keys makes the app ignore other sources' values for them."
+      - "Deploy the profile or registry values with your MDM tool or Group Policy."
+      - "Enterprise: leave Auto-updates on in claude.ai Organization settings › Capabilities."
+      - "Only where your MDM itself pins and ships Claude Desktop versions, set disableAutoUpdates to true instead and push each release."
+    code:
+      - lang: xml
+        label: macOS profile, com.anthropic.claudefordesktop domain
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>disableAutoUpdates</key>
+            <false/>
+            <key>autoUpdaterEnforcementHours</key>
+            <integer>72</integer>
+          </dict>
+          </plist>
+      - lang: powershell
+        label: Windows registry, HKLM\SOFTWARE\Policies\Claude
+        url: https://support.claude.com/en/articles/12622667-enterprise-configuration-for-claude-desktop
+        text: |
+          # Run as administrator
+          New-Item -Path "HKLM:\SOFTWARE\Policies\Claude" -ErrorAction SilentlyContinue
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Claude" -Name "disableAutoUpdates" -Value 0 -Type DWord
+          Set-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Claude" -Name "autoUpdaterEnforcementHours" -Value 72 -Type DWord
+    note: "With autoUpdaterEnforcementHours set to a number, even 72, Claude restarts when the time is up even if the user is active; a policy key on the computer wins over the organisation's Auto-updates setting."
+  managedMcpServers:
+    verified: "2026-12-05"
+    steps:
+      - "For each approved server, list the exact tool names it exposes and decide which are allowed and which need approval."
+      - "Write managedMcpServers as a JSON array with one entry per approved server: name, transport and url (or transport stdio with command), and a toolPolicy of \"*\": \"blocked\" plus an \"allow\" or \"ask\" entry for each approved tool, as in the code below."
+      - "Write \"ask\", never \"ask-session\", which the app reads as \"blocked\" and reports as a configuration error."
+      - "Enterprise Admin Console: in claude.ai Organization settings › Desktop 3P › Connectors, add the same servers under Managed MCP servers with the same tool permissions, then click Save changes."
+      - "MDM: put the array as one string value of managedMcpServers in the com.anthropic.claudefordesktop profile (macOS) or a REG_SZ under HKLM\\SOFTWARE\\Policies\\Claude (Windows), or as native JSON in /etc/claude-desktop/managed-settings.json (Linux)."
+      - "On a test device, quit and reopen Claude Desktop so it reads the configuration."
+      - "With Claude Desktop 18.19841.0 or later and the server connected, go to Help > Troubleshooting > Generate Diagnostic Report and check that it lists no toolPolicy name that matches none of the server's tools."
+      - "Open the connector's settings and check that unlisted tools show as blocked by your organization."
+    code:
+      - lang: json
+        label: Add to /etc/claude-desktop/managed-settings.json (3P)
+        url: https://claude.com/docs/third-party/claude-desktop/configuration#managedmcpservers
+        text: |
+          {
+            "managedMcpServers": [
+              {
+                "name": "<approved-server-name>",
+                "transport": "http",
+                "url": "https://<approved-mcp-host>/<path>",
+                "toolPolicy": {
+                  "*": "blocked",
+                  "<read-tool-name>": "allow",
+                  "<write-tool-name>": "ask"
+                }
+              }
+            ]
+          }
+    note: "Deny-by-default does not hold on a marketplace plugin's own server, where the wildcard blocked outranks an exact allow, and allow does not pre-approve Claude's calls in Code sessions."
+  mcpPersistentAlwaysAllowEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Enterprise Admin Console: in claude.ai Organization settings › Desktop 3P › Connectors, turn off Allow persistent tool approvals and click Save changes."
+      - "MDM: set mcpPersistentAlwaysAllowEnabled to false in the com.anthropic.claudefordesktop profile (macOS), under HKLM\\SOFTWARE\\Policies\\Claude (Windows) or in /etc/claude-desktop/managed-settings.json (Linux), as in the code below."
+      - "Leave mcpScheduledTaskApprovalLifetimeDays unset or at 0, since 1 or more brings the persistent option back for scheduled tasks."
+      - "For Code sessions, remove MCP allow rules from users' and projects' Claude Code settings files, which still apply."
+      - "On a test device, quit and reopen Claude Desktop, call an MCP tool and check that the approval prompt offers no Always allow option."
+    code:
+      - lang: json
+        label: Add to /etc/claude-desktop/managed-settings.json (3P)
+        url: https://claude.com/docs/third-party/claude-desktop/configuration#mcppersistentalwaysallowenabled
+        text: |
+          {
+            "mcpPersistentAlwaysAllowEnabled": false
+          }
+      - lang: xml
+        label: Add to the com.anthropic.claudefordesktop profile (3P)
+        url: https://claude.com/docs/third-party/claude-desktop/configuration-format#value-types-in-a-profile-or-registry-policy
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>mcpPersistentAlwaysAllowEnabled</key>
+            <false/>
+          </dict>
+          </plist>
+    note: "Approvals users saved earlier in Chat and Cowork stop applying, and live artifacts ask at each call unless you provide the server and allow the tool."
+  isDesktopExtensionSignatureRequired:
+    verified: "2026-12-05"
+    steps:
+      - "Sign each extension your organisation builds before deploying, so it is not rejected."
+      - "Enterprise Admin Console: in claude.ai Organization settings › Desktop 3P › Connectors, turn on Require signed extensions and click Save changes."
+      - "MDM: set isDesktopExtensionSignatureRequired to true in the com.anthropic.claudefordesktop profile (macOS), under HKLM\\SOFTWARE\\Policies\\Claude (Windows) or in /etc/claude-desktop/managed-settings.json (Linux), as in the code below."
+      - "On a test device, quit and reopen Claude Desktop so it reads the configuration."
+      - "Find unsigned extensions members already have and remove them, since they keep working."
+    code:
+      - lang: json
+        label: Add to /etc/claude-desktop/managed-settings.json (3P)
+        url: https://claude.com/docs/third-party/claude-desktop/configuration#isdesktopextensionsignaturerequired
+        text: |
+          {
+            "isDesktopExtensionSignatureRequired": true
+          }
+      - lang: xml
+        label: Add to the com.anthropic.claudefordesktop profile
+        url: https://claude.com/docs/connectors/custom/desktop-extensions-admin#set-device-keys-for-desktop-extensions
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>isDesktopExtensionSignatureRequired</key>
+            <true/>
+          </dict>
+          </plist>
+    note: "Unsigned extensions members already have keep working, a member trying a new one is told it isn't signed, and the same device key also applies on computers signed in to claude.ai."
+  disableDeploymentModeChooser:
+    verified: "2026-12-05"
+    steps:
+      - "Check that the MDM profile names your inference connection, since with no connection Claude.ai sign-in still opens."
+      - "Add disableDeploymentModeChooser with the value true to the com.anthropic.claudefordesktop profile (macOS) or under HKLM\\SOFTWARE\\Policies\\Claude (Windows), as in the XML below."
+      - "In the same profile, set deploymentMode to 3p, which Claude Desktop 4.16336.0 and later read in its place; keep both keys until every device has updated."
+      - "On a device with a bootstrap server, rely on deploymentMode 3p in the profile, because the server's response replaces the profile's disableDeploymentModeChooser."
+      - "Linux: add both keys to /etc/claude-desktop/managed-settings.json, adding deploymentMode only after the device has updated."
+      - "Deploy the profile, then quit and reopen Claude Desktop on a test device and check that the login screen offers only your provider, with no option to sign in to Claude.ai."
+    code:
+      - lang: xml
+        label: Add to the com.anthropic.claudefordesktop profile (3P)
+        url: https://claude.com/docs/third-party/claude-desktop/mdm#restrict-a-device-to-one-deployment-mode
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>disableDeploymentModeChooser</key>
+            <true/>
+            <key>deploymentMode</key>
+            <string>3p</string>
+          </dict>
+          </plist>
+    note: "MDM only: the Enterprise Admin Console cannot set either key, and with 3p a user cannot move the device to an Admin Console organisation; a misspelled deploymentMode counts as 3p."
+  chatSessionRetentionDays:
+    verified: "2026-12-05"
+    steps:
+      - "Before rollout, have anyone under a legal hold get a separate configuration whose retention periods are 3650 days."
+      - "Enterprise Admin Console: in claude.ai Organization settings › Desktop 3P › Limits, set Chat retention period to 30 and click Save changes."
+      - "MDM: set chatSessionRetentionDays to 30 in the com.anthropic.claudefordesktop profile (macOS), under HKLM\\SOFTWARE\\Policies\\Claude (Windows) or in /etc/claude-desktop/managed-settings.json (Linux), as in the code below."
+      - "Deploy the configuration, then quit and reopen Claude Desktop on a test device."
+    code:
+      - lang: json
+        label: Add to /etc/claude-desktop/managed-settings.json (3P)
+        url: https://claude.com/docs/third-party/claude-desktop/configuration#chatsessionretentiondays
+        text: |
+          {
+            "chatSessionRetentionDays": 30
+          }
+    note: "Deletion can start soon after the app gets the setting and cannot be undone; with Unified Claude on, home-screen conversations on devices that can run Cowork are Cowork sessions, which only coworkSessionRetentionDays deletes."
+  otlpEndpoint:
+    verified: "2026-12-05"
+    steps:
+      - "Run an OpenTelemetry Collector that receives OTLP over HTTP, in both protobuf and JSON encodings, and forwards to your SIEM."
+      - "Enterprise Admin Console: in claude.ai Organization settings › Desktop 3P › Telemetry & updates, set the OTLP endpoint to the collector's https:// base address, without /v1/logs or /v1/metrics, and click Save changes."
+      - "MDM: set otlpEndpoint to the same address in the com.anthropic.claudefordesktop profile, under HKLM\\SOFTWARE\\Policies\\Claude or in /etc/claude-desktop/managed-settings.json, as in the code below."
+      - "Leave otlpContentCapture unset, so the export carries session metadata and not message content."
+      - "Give the collector a credential through otlpHeadersHelper, a script on the device that prints the headers, not in otlpHeaders, which is stored unencrypted."
+      - "Allow the collector's host through your perimeter firewall."
+      - "Have users quit and reopen Claude Desktop, then check the collector's request logs for records under service.name cowork, claude-code-desktop and claude-desktop."
+    code:
+      - lang: json
+        label: Add to /etc/claude-desktop/managed-settings.json (3P)
+        url: https://claude.com/docs/third-party/claude-desktop/telemetry#collector-endpoint-and-headers
+        text: |
+          {
+            "otlpEndpoint": "https://<collector-host>:4318"
+          }
+    note: "If the collector refuses requests or cannot be reached, the app shows no error and drops the batches, so the collector's own request logs are the only check."
+  memberSpendLimit:
+    verified: "2026-12-05"
+    steps:
+      - "In claude.ai, go to Organization settings › Groups and click Add group (or SCIM Sync for IdP groups) to set up a group for the members who use Claude Desktop."
+      - "Go to Organization settings › Usage and select the By group/tier tab."
+      - "Find the group, click the menu button to its right, then Edit limit."
+      - "Select Member limit and enter the monthly amount per member."
+      - "Click Save."
+      - "Repeat for every group whose members use the agent."
+    note: "An individual spend limit takes precedence over a group limit; groups and group spend limits are on Enterprise plans, and no API or CLI is documented for them."
