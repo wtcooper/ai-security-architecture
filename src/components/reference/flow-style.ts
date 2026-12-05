@@ -84,7 +84,7 @@ export const BLOCK_STYLE: Record<
 /**
  * The reference architectures colour by what a thing is, in three layers plus grey: application
  * code, model & its infrastructure (one green — a model provider or a serving stack covers both,
- * and a two-colour tab is a puzzle, not a legend), and data. The risk map keeps its four bands;
+ * and a two-colour tab is a puzzle, not a legend), and data. The risk map keeps its five bands;
  * this collapse exists only on these diagrams.
  */
 export const REF_LAYERS = [
@@ -95,6 +95,9 @@ export const REF_LAYERS = [
 
 const LAYER_COLOR: Record<BandId, string> = {
   application: "var(--band-app-rail)",
+  // Pattern drawings keep the application colour for tool blocks, as before CoSAI gave tools a
+  // category of their own, so a block's tab does not change with the risk map's new column.
+  externalTools: "var(--band-app-rail)",
   model: "var(--band-infra-rail)",
   modelInfrastructure: "var(--band-infra-rail)",
   dataInfrastructure: "var(--band-data-rail)",

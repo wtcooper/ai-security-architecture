@@ -10,7 +10,7 @@ unchanged.
 
 ## What is missing?
 
-31 of 35 CoSAI controls have at least one supporting control mapping. This is connectivity,
+33 of 37 CoSAI controls have at least one supporting control mapping. This is connectivity,
 not a completeness or effectiveness score. The four with no mapping are model privacy-enhancing
 technologies, user transparency/data controls, user education and internal policy/education.
 The last two are deliberately outside a technology catalogue; ATLAS does include the

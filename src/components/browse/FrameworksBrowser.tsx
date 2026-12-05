@@ -88,6 +88,14 @@ export function FrameworksBrowser() {
               {view.framework.version && (
                 <span className="ident">version {view.framework.version}</span>
               )}
+              {view.framework.priorVersions?.length ? (
+                <span
+                  className="text-[12px] text-ink-2"
+                  title="CoSAI made these mappings against the earlier edition and has not re-stamped them. The reference text here is from that edition."
+                >
+                  mappings stamped {view.framework.priorVersions.map((v) => v.split("@")[1] ?? v).join(", ")}
+                </span>
+              ) : null}
               {view.framework.authored ? (
                 <span
                   className="rounded-full bg-mist px-2 py-[2px] text-[11px] font-semibold text-ink-2"

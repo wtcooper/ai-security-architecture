@@ -7,7 +7,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-const COSAI_REF = "afa43cd605674bcbaa5b1420f7b018ee23b4e8d6";
+const COSAI_REF = "622605a13fafaa2784acbdbe3f8d23ee22da4be7";
 
 const FILES = [
   "components",

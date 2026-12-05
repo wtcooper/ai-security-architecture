@@ -1,5 +1,5 @@
 /**
- * The map's four visual bands.
+ * The map's five visual bands.
  *
  * The taxonomy on this map is entirely CoSAI's — every box is a CoSAI component, every
  * arrow a CoSAI edge. The *arrangement* follows Google's SAIF map, because that layout is
@@ -8,15 +8,24 @@
  *
  * Default rule, applied to every component:
  *
- *   componentsApplication                                 -> application
- *   componentsModel                                       -> model
- *   componentsInfrastructure / componentsModelDeployment  -> modelInfrastructure
- *   componentsInfrastructure / componentsData             -> dataInfrastructure
+ *   componentsApplication                                  -> application
+ *   componentsExternalTools                                -> externalTools
+ *   componentsModel                                        -> model
+ *   componentsInfrastructure / componentsData              -> dataInfrastructure
+ *   componentsInfrastructure / anything else               -> modelInfrastructure
+ *     (Deployment, Registries, Identity)
  *
  * CoSAI folding data under Infrastructure is a genuine improvement on SAIF — data and model
- * infrastructure really are two halves of the same layer — so the band names say so.
+ * infrastructure really are two halves of the same layer — so the band names say so. The
+ * External tools category arrived with CoSAI's agentic component model (October 2026); it is
+ * drawn as a column beside the application and model bands, where SAIF drew external sources.
  */
-export type BandId = "application" | "model" | "modelInfrastructure" | "dataInfrastructure";
+export type BandId =
+  | "application"
+  | "externalTools"
+  | "model"
+  | "modelInfrastructure"
+  | "dataInfrastructure";
 
 /**
  * The deliberate exceptions, and why. The build fails if a component is drawn outside its
@@ -24,17 +33,14 @@ export type BandId = "application" | "model" | "modelInfrastructure" | "dataInfr
  */
 export const BAND_DEVIATIONS: Record<string, { band: BandId; reason: string }> = {
   // Orchestration is the harness around the model, not the model artefact. CoSAI files it
-  // under componentsModel; SAIF drew it inside the Agent box, and so do we — the agent's
-  // tools, memory and retrieval are plumbing the application owns and operates.
+  // under componentsModel and, since October 2026, reaches it only through Model Serving;
+  // SAIF drew it inside the Agent box, and so do we — memory and retrieval are plumbing the
+  // agent's operator owns. The arrows still run to and from Model Serving, as CoSAI declares.
   componentOrchestrationInputHandling: {
     band: "application",
     reason: "Agent plumbing — drawn inside the Agent group, as in SAIF",
   },
   componentOrchestrationOutputHandling: {
-    band: "application",
-    reason: "Agent plumbing — drawn inside the Agent group, as in SAIF",
-  },
-  componentTools: {
     band: "application",
     reason: "Agent plumbing — drawn inside the Agent group, as in SAIF",
   },
@@ -67,6 +73,7 @@ export const BAND_DEVIATIONS: Record<string, { band: BandId; reason: string }> =
 /** The band CoSAI's own classification implies, before any deviation. */
 export function cosaiBandFor(category: string, subcategory?: string): BandId {
   if (category === "componentsApplication") return "application";
+  if (category === "componentsExternalTools") return "externalTools";
   if (category === "componentsModel") return "model";
   if (category === "componentsInfrastructure") {
     return subcategory === "componentsData" ? "dataInfrastructure" : "modelInfrastructure";

@@ -17,8 +17,9 @@ export interface ComponentNote {
 
 const BAND_LABEL: Record<string, string> = {
   application: "Application",
+  externalTools: "External Tools",
   model: "Model",
-  modelInfrastructure: "Model Infrastructure",
+  modelInfrastructure: "Infrastructure",
   dataInfrastructure: "Data Infrastructure",
 };
 
@@ -48,11 +49,14 @@ export function notesFor(componentId: string): ComponentNote[] {
     }
   }
 
+  // One note per reason: a sink with twenty-two undrawn writers gets one note, not twenty-two.
   const undrawn = UNDRAWN_EDGES.filter((e) => e.from === componentId || e.to === componentId);
-  for (const e of undrawn) {
+  const byReason = new Map<string, number>();
+  for (const e of undrawn) byReason.set(e.reason, (byReason.get(e.reason) ?? 0) + 1);
+  for (const [reason, n] of byReason) {
     notes.push({
       kind: "direction",
-      text: `The flow ${e.from === componentId ? "to" : "from"} the other end of this pair is not drawn on the map. ${e.reason}`,
+      text: `${n === 1 ? "One of this component's flows is" : `${n} of this component's flows are`} not drawn on the map. ${reason}`,
     });
   }
 
@@ -61,11 +65,11 @@ export function notesFor(componentId: string): ComponentNote[] {
 
 /** The three loci of input and output handling, explained once. */
 export const HANDLING_EXPLAINER = {
-  title: "Why there are three Input and Output Handling components",
+  title: "Why there are four Input and Output Handling pairs",
   body: [
-    "CoSAI defines a component as an architectural shape, and says a second component is earned by a second locus — a distinct place where something is decided or enforced. Input and output handling appears three times because an AI system has three distinct trust boundaries, each enforced somewhere different.",
-    "Application handling guards the boundary between the application and the model: what reaches the model, and what comes back. Agent handling guards the boundary between the outside world and the agent — SAIF called these perception and rendering. Orchestration handling guards the boundary between the agent and the tools, retrieval and memory it calls.",
-    "CoSAI gives all three pairs the same titles and relies on the category to distinguish them. On a diagram that shows all six at once, this map names each pair after the boundary it guards instead.",
-    "There is no fourth pair for the boundary between the user and the application: CoSAI folds that into the Application component itself. The User actor marks that boundary on the map rather than a component.",
+    "CoSAI defines a component as an architectural shape, and says a second component is earned by a second locus — a distinct place where something is decided or enforced. Input and output handling appears four times because an AI system has four distinct trust boundaries, each enforced somewhere different.",
+    "Application handling sits between the application and what reaches it from outside, through its network enforcement point and its consent surface, and checks what goes back out the same way. Agent handling does the same for the agent's reasoning core: the user's query, the system instructions and outside input pass through it on the way in, and responses on the way out. SAIF called the agent pair perception and rendering, and the map keeps those names.",
+    "Orchestration handling sits between model serving and the memory and retrieved content it reads and writes. Tool handling is on the tool provider's side of the boundary: it checks each call before the tool server acts on it, and each response before it goes back toward the agent.",
+    "CoSAI titles each pair after its layer — Application, Agent, Orchestration and Tool Input Handling — and the map uses those titles for every pair except the agent's.",
   ],
 };

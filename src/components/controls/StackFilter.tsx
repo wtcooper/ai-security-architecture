@@ -4,7 +4,7 @@ import { BAND_TOKENS, BANDS } from "@/lib/map-layout";
 import type { BandId } from "@/lib/bands";
 
 /**
- * The four stack layers as a filter — the same bands, colors, and order as the map, so the
+ * The five stack layers as a filter — the same bands, colors, and order as the map, so the
  * "every surface runs this stack" framing and the component filter are one element.
  */
 export function StackFilter({

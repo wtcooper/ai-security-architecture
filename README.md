@@ -70,33 +70,41 @@ build, and surfaced in the product on the component it affects:
 
 | | Count | Declared in |
 | --- | --- | --- |
-| Components drawn outside their CoSAI band | 8 | `BAND_DEVIATIONS` |
-| Edges drawn opposite to CoSAI's direction | 4 | `EDGE_DEVIATIONS` |
+| Components drawn outside their CoSAI band | 7 | `BAND_DEVIATIONS` |
+| Edges drawn opposite to CoSAI's direction | 0 | `EDGE_DEVIATIONS` |
 | Edges shown by nesting instead of an arrow | 2 | `CONTAINMENT_EDGES` |
-| Edges deliberately not drawn | 4 | `UNDRAWN_EDGES` |
-| Components renamed for the diagram | 9 | `DISPLAY_NAME` |
+| Edges deliberately not drawn | 37 | `UNDRAWN_EDGES` |
+| Components renamed for the diagram | 5 | `DISPLAY_NAME` |
 
 `npm run build` fails if a component is drawn in a band nobody declared, if an arrow appears that
 CoSAI does not declare, or if a CoSAI edge is neither drawn, nested, nor documented as omitted.
 
 ### The larger judgement calls
 
-- **Orchestration lives with the agent.** CoSAI files tools, retrieval, memory and their handlers
-  under `componentsModel`. They are the harness around the model, not the model artefact, so they
-  are drawn inside the Agent group as SAIF drew them.
+- **Orchestration lives with the agent.** CoSAI files retrieval, memory and their handlers under
+  `componentsModel`. They are the harness around the model, not the model artefact, so they are
+  drawn inside the Agent group as SAIF drew them; the arrows still run to and from Model Serving,
+  as CoSAI declares.
+- **External tools get a column.** CoSAI's October 2026 release added an External Tools category
+  (the tool's network enforcement point, its input and output handling, authorization, the tool
+  server and the capabilities it exposes). It is drawn as a column beside the application and
+  model bands, where SAIF drew external sources.
 - **Data is infrastructure.** CoSAI folds data under Infrastructure, which is a genuine
-  improvement on SAIF. The bands are named for it: **Model Infrastructure** and **Data
-  Infrastructure**.
-- **Three Input/Output Handling pairs, not one.** CoSAI's own contributor guide explains why: a
+  improvement on SAIF. The bands are named for it: **Infrastructure** (deployment, registries,
+  identity and training) and **Data Infrastructure**.
+- **Four Input/Output Handling pairs, not one.** CoSAI's own contributor guide explains why: a
   second component is earned by "a second *locus* — a distinct place where something is decided
-  or enforced". Application, agent and orchestration handling are three real trust boundaries.
-  CoSAI gives all three pairs identical titles and lets a category column separate them; on a
-  diagram showing all six at once, each is named for the boundary it guards instead.
-- **One contradiction in the source data.** CoSAI's edges route the application out through
-  Output Handling and back in through Input Handling; its own prose says output handling guards
-  "dangerous outputs from a model". The map follows the prose, which is also SAIF's reading.
-- **The boundary is drawn.** Three dashed actors — **User**, **External Sources** on the agent
-  side and **External Data** upstream of the pipeline — mark where untrusted input crosses in.
+  or enforced". Application, agent, orchestration and tool handling are four real trust
+  boundaries. CoSAI titles each pair after its layer and the map uses those titles, except for
+  the agent pair, which keeps SAIF's names Perception and Rendering.
+- **Some flows are lifted, not drawn.** 22 components write to the Audit Record Repository, and
+  the identity provider, policy decision point and federation proxy are consulted by every gate.
+  CoSAI's own diagram lifts the audit writes (its ADR-036) and its ADR-030 types the identity and
+  policy edges as consults rather than data flow, so the map does the same: the audit box says
+  how many components write to it, and each lifted edge is listed with its reason.
+- **The boundary is drawn.** Three dashed actors — **User**, **External Sources** beside the
+  external tools and **External Data** upstream of the pipeline — mark where untrusted input
+  crosses in.
   CoSAI models the system and not what sits outside it, so none of the three is a component and
   none carries a CoSAI risk or control; but most of the 2026 incidents happen exactly there, so
   incident steps name them and the Components tab explains each one.
@@ -136,11 +144,11 @@ CoSAI controls, Components, Personas, Frameworks, Clouds & on-premises).
 | **A deep dive** (`/incidents/<id>/`) | One real incident walked step by step across its pattern, every step sourced, ending at the controls that would have broken the chain, each a link to its row on the pattern's Enable tab. The breadcrumb reads **Incidents › <incident pattern> › <title>**, its incident pattern chip opens that incident pattern, and "In the feed: N reports" links to the feed items that point to it (one on the feed, several in the Incidents page's report list). Deep dives and incident patterns share the address; the build keeps them apart. |
 | **Daily feed** (`/feed/`) | The AI security daily, reviewed every day: six kinds of item (incidents, product updates, security tools, launches, guidance and research), each weighed as a headline (at most three a day), notable or a brief. A header line gives how many items, the newest filing day, **N new since your last visit** (by the day each was filed, remembered in this browser; new items carry a quiet **New**) and an **RSS** link to `/feed.xml`. At the top, kind chips with counts (`?kind=`), which apply to every section below. Then the sections, each with its heading, its count after the chips (and how many are new) and its overview, always visible: **Latest**, the items the daily run filed on its newest day (`added`), whatever day each came to light, headed **Today's feed** when that is today and **Latest feed · <day>** otherwise, always open; **This week** and each week before it, newest first, grouped by the day items came to light (`date`), each folded behind an expander. An open section lists its stories (the story's title, then its items newest first) and its standalone items by weight then date; the headline and notable ones show, the briefs fold behind **+N briefs**. Each item shows its kind, its weight (a headline marked), its date (an incident also its incident pattern chip and evidence tag), the title and summary, **Why it matters**, tags for its vendor, products (each opening that product's settings on its pattern's Enable tab), controls (chips into the control catalogue) and patterns, the security tool it announced, **Deep dive →** for an incident that has one, **Read more →** to its first source and the others after it. A link to an item (`#<id>`) opens its week, and its briefs if it is one. The incident filters are on the Incidents page: an old `/feed/` address with `?category=`, `?pattern=`, `?evidence=` or `?incident=` goes to its report list with the same filters (or, naming an item, stays on the feed at that item). No page shows review material: the site updates items imply, and the owner's decisions on them, stay in the repository (`npm run queue`). The page is built with its newest seven days and everything filed in them; older months load from `/data/feed/<YYYY-MM>.json` when a week is opened or a link names an older item. |
 | **Reference › Risks** | All 36 by category: causes, impact, personas, lifecycle / impact / attacker-access facets, framework mappings, linked controls. |
-| **Reference › CoSAI controls** (`/reference/cosai-controls/`) | The 35 CoSAI controls in six groups. A CoSAI control's status rolls up from the catalogue controls that deliver it. |
+| **Reference › CoSAI controls** (`/reference/cosai-controls/`) | The 37 CoSAI controls in six groups. A CoSAI control's status rolls up from the catalogue controls that deliver it. |
 | **Controls** (`/controls/`) | The full catalogue — 60 MITRE mitigations and 17 authored specialisations — as a matrix of NIST CSF category × deployment surface, tinted by status; one switch regroups the rows by CoSAI control group (`/controls?by=cosai`). Filter by pattern, risk category, stack layer or source. A control's detail shows the MITRE definition, the authored implementation scope, example technologies, its CSF category, the CoSAI controls it contributes to and the patterns that pin it. |
 | **Reference** (`/reference/`) | What each reference page is for, how risk is described, and where the data comes from. |
 | **Reference › Clouds & on-premises** (`/reference/clouds/`) | One platform at a time (AWS, Azure, Google Cloud, your own data centre): the patterns mapped onto it, each with the vendor reference architecture it follows, and the cloud's own setting for every control under its NIST CSF category, with where it is set, the value to set, why, and the patterns that use it. |
-| **Reference › Components** | Click any of the 23 components for its description, data flow, the risks that touch it, the controls that protect it — and any place the map differs from CoSAI. |
+| **Reference › Components** | Click any of the 42 components for its description, data flow, the risks that touch it, the controls that protect it — and any place the map differs from CoSAI. |
 | **Reference › Personas** | CoSAI's eight actors — responsibilities, "is this you?" questions, and the risks and controls each carries. |
 | **Reference › Frameworks** | The cross-reference, read backwards. Pick OWASP LLM 2026 / OWASP Agentic / OWASP MCP / ATLAS / STRIDE / NIST / ISO, see what maps to each entry, and watch it light up the map. |
 
@@ -171,12 +179,12 @@ filter, not an exclusion list: it returns the moment mappings appear.
 
 | Framework | Applies to | Entries | Coverage |
 | --- | --- | --- | --- |
-| MITRE ATLAS | risks, controls | 39 | 20/36 risks, 10/35 controls |
+| MITRE ATLAS | risks, controls | 37 | 19/36 risks, 9/37 controls |
 | STRIDE | risks | 6 | 26/36 risks |
-| NIST AI RMF | controls | 10 | 8/35 controls |
-| ISO 22989 | personas | 6 | 6/8 personas |
+| NIST AI RMF | controls | 8 | 8/37 controls |
+| ISO 22989 | personas | 6 | 6/10 personas |
 | **OWASP Agentic Top 10** | risks | 10 | 21/36 risks — **added here** |
-| **OWASP LLM Top 10 2026** | risks, controls | 10 | 19/36 risks, 7/35 controls — **added here**, replaces CoSAI's 2025 |
+| **OWASP LLM Top 10 2026** | risks, controls | 10 | 19/36 risks, 7/37 controls — **added here**, replaces CoSAI's 2025 |
 
 Nothing maps to components, so the mapping block was removed from that tab rather than left
 rendering nothing.
@@ -255,10 +263,10 @@ technologies, deployment responsibility and CoSAI crosswalk are authored in
 `data/overlay/mitigations.yaml`. The build rejects invented IDs and overrides of upstream names
 or definitions, and checks each specialisation against its parent.
 
-**31 of 35 CoSAI controls have a supporting mapping; this does not mean they are fulfilled.**
+**33 of 37 CoSAI controls have a supporting mapping; this does not mean they are fulfilled.**
 The four unmapped controls and important partial matches are documented in
 [the gap assessment](docs/MITRE-CAPABILITY-GAPS.md) and rendered in the app. A separate authored
-NIST CSF 2.0 crosswalk maps 34 of the 35 controls at category level; all 22 CSF categories are
+NIST CSF 2.0 crosswalk maps 36 of the 37 controls at category level; all 22 CSF categories are
 visible, including unmapped ones.
 
 ### Status and your own controls
@@ -541,8 +549,8 @@ committed; `dev`, `build` and `test` all run it first.
 data/
 ├── cosai/                        VENDORED, pinned commit, Apache-2.0 © Google LLC → CoSAI
 │   ├── risks.yaml                36 risks in 5 categories
-│   ├── controls.yaml             35 controls in 6 categories
-│   ├── components.yaml           23 components in 3 categories
+│   ├── controls.yaml             37 controls in 6 categories
+│   ├── components.yaml           42 components in 4 categories
 │   ├── personas.yaml             8 active personas (+ deprecated)
 │   ├── frameworks.yaml           the 6 frameworks CoSAI maps onto
 │   └── …                         actor-access, impact-type, lifecycle-stage vocabularies

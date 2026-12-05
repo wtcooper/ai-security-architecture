@@ -62,8 +62,15 @@ export interface Framework {
   attribution?: string;
   /** How the authored mappings were decided, and what was deliberately left unmapped. */
   mappingRationale?: string;
-  /** The framework id this one replaces. That framework is hidden from the UI. */
+  /**
+   * The framework id this one replaces. That framework is hidden from the UI. CoSAI also uses
+   * it for an earlier edition of the same framework ("mitre-atlas@5.0.1"), which hides nothing.
+   */
   supersedes?: string;
+  /** CoSAI's edition identifier, e.g. "mitre-atlas@2026.09". */
+  versionId?: string;
+  /** Earlier editions CoSAI's mappings were carried forward from. */
+  priorVersions?: string[];
   /**
    * Set by the build on the framework named by someone else's `supersedes`. Its data stays —
    * it is what CoSAI actually publishes, and the crosswalk is built from it — but it is not

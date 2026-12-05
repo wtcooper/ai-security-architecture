@@ -21,7 +21,7 @@ import {
   risksForComponent,
 } from "@/lib/data";
 import { HANDLING_EXPLAINER, notesFor } from "@/lib/deviations";
-import { ACTORS, GROUP_IDS, GROUPS, type Actor } from "@/lib/map-layout";
+import { ACTORS, BOXES, GROUP_IDS, GROUPS, type Actor } from "@/lib/map-layout";
 import type { Phase } from "@/lib/types";
 import { cosaiControlHref, riskMapHref } from "@/lib/routes";
 
@@ -59,7 +59,7 @@ export function ComponentsBrowser() {
       <div className="mx-auto flex w-full max-w-[1500px] flex-col gap-8 px-6 py-8 lg:flex-row">
         <div className="min-w-0 flex-1">
           <p className="text-[13px] text-ink-3">
-            Click any of the 23 components, the Agent group, or the {ACTORS.length} dashed
+            Click any of the {BOXES.length} components, the Agent group, or the {ACTORS.length} dashed
             boundary actors
           </p>
           <RiskMap

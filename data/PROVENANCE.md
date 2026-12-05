@@ -5,7 +5,7 @@
 `data/cosai/*.yaml` is a verbatim snapshot of the `risk-map/yaml/` directory from:
 
 - **Repository:** https://github.com/cosai-oasis/secure-ai-tooling
-- **Pinned commit:** `afa43cd605674bcbaa5b1420f7b018ee23b4e8d6` (2026-08-07)
+- **Pinned commit:** `622605a13fafaa2784acbdbe3f8d23ee22da4be7` (2026-10-20; last risk-map change 2026-10-02)
 - **License:** Apache License 2.0
 - **Copyright:** © Google LLC, contributed to the Coalition for Secure AI (CoSAI), an OASIS Open Project.
 
@@ -37,8 +37,9 @@ the Frameworks tab shows `AML.M0003` with nothing to read. Each block records it
 
 - **MITRE ATLAS** — `dist/ATLAS.yaml` at tag `v5.0.1`, the version CoSAI's mappings declare.
   Labels are ATLAS names verbatim; descriptions are the first sentence of the ATLAS
-  description. Two identifiers CoSAI stamps `@5.0.1` (`AML.T0034.002`, `AML.M0028`) were not
-  defined until later; their text comes from `v5.6.0` and each carries a note saying so.
+  description. CoSAI's framework record now names ATLAS `2026.09` (with `5.0.1` as its prior
+  version), but every mapping is still stamped `@5.0.1` and `AML.T0019` is not in 2026.09, so
+  the text stays with the stamped edition. The Frameworks tab shows both.
 - **OWASP Top 10 for LLM 2025** — the opening of OWASP's own Description section for each
   entry, from the project's `2_0_vulns/` source files, trimmed to the definitional sentences.
 - **STRIDE** — Microsoft's own wording for each category, from the Threat Modeling Tool
@@ -173,11 +174,15 @@ reviewed is the claim rather than the drawing. The F5 grammar maps onto this fra
   logical-over-exact deviation from CoSAI's classification, and the renderer enforces it (an
   `external` block's tab is always the data colour). Model and model infrastructure share one green on these
   diagrams — a model provider covers both, and a two-colour tab is a puzzle, not a legend; the
-  risk map keeps its four bands. CoSAI's Memory and RAG Content components, which the risk map
+  risk map keeps its five bands. Blocks anchored to CoSAI's External Tools components keep the
+  application colour, as they had before CoSAI gave tools a category of their own. CoSAI's
+  Memory and RAG Content components, which the risk map
   draws inside the agent, survive as item-level anchors within those amber blocks so the
   cross-links stay precise. A quiet grey tab is
-  reserved for the security and governance machinery CoSAI does not model: gateways, identity
-  edges, sandboxes, and the governance plane itself. The endpoint personal-agent architecture
+  reserved for the security and governance machinery the drawings do not anchor to a CoSAI
+  component: gateways, identity edges, sandboxes, and the governance plane itself. Identity
+  providers and authorization servers anchor to CoSAI's Identity Provider, which the October
+  2026 release added, and so take the infrastructure green. The endpoint personal-agent architecture
   draws no governance column at all, which is that diagram's finding. docs/AUDIT.md section 4d
   tables every block's anchor so the claims stay reviewable.
 - **Block titles are a standard vocabulary** — the granular, architecture-level counterpart to

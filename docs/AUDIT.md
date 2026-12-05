@@ -15,31 +15,49 @@ Every box on the map is a CoSAI component. Band assignment starts from each comp
 | Model Frameworks and Code | `componentsModel` / `componentsModelTraining` | model | **modelInfrastructure** | deviation |
 | Model Evaluation | `componentsModel` / `componentsModelTraining` | model | **modelInfrastructure** | deviation |
 | Training and Tuning | `componentsModel` / `componentsModelTraining` | model | **modelInfrastructure** | deviation |
-| Model Storage | `componentsInfrastructure` / `componentsModelDeployment` | modelInfrastructure | **modelInfrastructure** |  |
-| Model Serving Infrastructure | `componentsInfrastructure` / `componentsModelDeployment` | modelInfrastructure | **modelInfrastructure** |  |
+| Model Storage | `componentsInfrastructure` / `componentsDeployment` | modelInfrastructure | **modelInfrastructure** |  |
+| Model Serving Infrastructure & Policy Enforcement Point | `componentsModel` / `componentsModelCore` | model | **model** |  |
+| Model Registry and Marketplace | `componentsInfrastructure` / `componentsRegistries` | modelInfrastructure | **modelInfrastructure** |  |
 | The Model | `componentsModel` / `componentsModelCore` | model | **model** |  |
 | Application | `componentsApplication` / `componentsApplicationCore` | application | **application** |  |
-| Model Output Handling | `componentsApplication` / `componentsApplicationCore` | application | **application** |  |
-| Model Input Handling | `componentsApplication` / `componentsApplicationCore` | application | **application** |  |
+| Application Output Handling | `componentsApplication` / `componentsApplicationCore` | application | **application** |  |
+| Application Input Handling | `componentsApplication` / `componentsApplicationCore` | application | **application** |  |
 | Agent Reasoning Core | `componentsApplication` / `componentsAgent` | application | **application** |  |
-| Orchestration Output | `componentsModel` / `componentsOrchestration` | model | **application** | deviation |
-| Orchestration Input | `componentsModel` / `componentsOrchestration` | model | **application** | deviation |
-| External Tools and Services | `componentsModel` / `componentsOrchestration` | model | **application** | deviation |
+| Orchestration Output Handling | `componentsModel` / `componentsOrchestration` | model | **application** | deviation |
+| Orchestration Input Handling | `componentsModel` / `componentsOrchestration` | model | **application** | deviation |
+| External Tool Capabilities | `componentsExternalTools` / `componentsToolInvocationPath` | externalTools | **externalTools** |  |
+| Tool Registry and Discovery | `componentsInfrastructure` / `componentsRegistries` | modelInfrastructure | **modelInfrastructure** |  |
 | Model Memory | `componentsModel` / `componentsOrchestration` | model | **application** | deviation |
 | Content / RAG | `componentsModel` / `componentsOrchestration` | model | **application** | deviation |
 | User Query | `componentsApplication` / `componentsAgent` | application | **application** |  |
 | System Instructions | `componentsApplication` / `componentsAgent` | application | **application** |  |
 | Perception | `componentsApplication` / `componentsAgent` | application | **application** |  |
 | Rendering | `componentsApplication` / `componentsAgent` | application | **application** |  |
+| Identity Provider | `componentsInfrastructure` / `componentsIdentity` | modelInfrastructure | **modelInfrastructure** |  |
+| Authorization Policy Decision Point | `componentsInfrastructure` / `componentsIdentity` | modelInfrastructure | **modelInfrastructure** |  |
+| Agent Consent Elicitation Surface | `componentsApplication` / `componentsAgent` | application | **application** |  |
+| Isolation Runtime Boundary | `componentsInfrastructure` / `componentsDeployment` | modelInfrastructure | **modelInfrastructure** |  |
+| Tool Server | `componentsExternalTools` / `componentsToolInvocationPath` | externalTools | **externalTools** |  |
+| Agent Tool Transport Channel | `componentsApplication` / `componentsAgent` | application | **application** |  |
+| Authorization Federation Proxy | `componentsInfrastructure` / `componentsIdentity` | modelInfrastructure | **modelInfrastructure** |  |
+| Agent Network Policy Enforcement Point | `componentsApplication` / `componentsAgent` | application | **application** |  |
+| Authorization Policy Enforcement Point | `componentsExternalTools` / `componentsToolInvocationPath` | externalTools | **externalTools** |  |
+| Tool Network Policy Enforcement Point | `componentsExternalTools` / `componentsToolNetworkControls` | externalTools | **externalTools** |  |
+| Application Consent Surface | `componentsApplication` / `componentsApplicationCore` | application | **application** |  |
+| Application Network Policy Enforcement Point | `componentsApplication` / `componentsApplicationCore` | application | **application** |  |
+| Tool Hosting | `componentsInfrastructure` / `componentsDeployment` | modelInfrastructure | **modelInfrastructure** |  |
+| Runtime Hosting | `componentsInfrastructure` / `componentsDeployment` | modelInfrastructure | **modelInfrastructure** |  |
+| Tool Input Handling | `componentsExternalTools` / `componentsToolInvocationPath` | externalTools | **externalTools** |  |
+| Tool Output Handling | `componentsExternalTools` / `componentsToolInvocationPath` | externalTools | **externalTools** |  |
+| Audit Record Repository | `componentsInfrastructure` / `componentsDeployment` | modelInfrastructure | **modelInfrastructure** |  |
 
-23 components, all drawn on the map. 8 are drawn outside the band CoSAI's classification implies. Each is a deliberate, declared choice in `BAND_DEVIATIONS` (`src/lib/bands.ts`); the build fails on any undeclared divergence:
+42 components, all drawn on the map. 7 are drawn outside the band CoSAI's classification implies. Each is a deliberate, declared choice in `BAND_DEVIATIONS` (`src/lib/bands.ts`); the build fails on any undeclared divergence:
 
 - **Model Frameworks and Code** — Model-creation process — kept in the creation half, as in SAIF
 - **Model Evaluation** — Model-creation process — kept in the creation half, as in SAIF
 - **Training and Tuning** — Model-creation process — kept in the creation half, as in SAIF
-- **Orchestration Output** — Agent plumbing — drawn inside the Agent group, as in SAIF
-- **Orchestration Input** — Agent plumbing — drawn inside the Agent group, as in SAIF
-- **External Tools and Services** — Agent plumbing — drawn inside the Agent group, as in SAIF
+- **Orchestration Output Handling** — Agent plumbing — drawn inside the Agent group, as in SAIF
+- **Orchestration Input Handling** — Agent plumbing — drawn inside the Agent group, as in SAIF
 - **Model Memory** — Agent plumbing — drawn inside the Agent group, as in SAIF
 - **Content / RAG** — Agent plumbing — drawn inside the Agent group, as in SAIF
 
@@ -59,14 +77,10 @@ CoSAI's titles are written for a table, where a category column disambiguates th
 
 | CoSAI title | Shown as | Why |
 | --- | --- | --- |
-| Input Handling | **Perception** | CoSAI titles this “Input Handling”. It is the agent's input transformation — the point where user instructions and contextual data are collected and made safe — so it takes SAIF's name for that boundary, Perception. System Instructions and User Query are drawn inside it, because CoSAI's edges route both of them into it. |
-| Output Handling | **Rendering** | CoSAI titles this “Output Handling”. It is the agent's output transformation — formatting a response for display inside a trusted application — so it takes SAIF's name for that boundary, Rendering. |
+| Agent Input Handling | **Perception** | CoSAI titles this “Agent Input Handling”. It is the agent's input transformation — the point where user instructions and contextual data are collected and made safe — and SAIF's map names that boundary Perception, so the map keeps SAIF's name. System Instructions and User Query are drawn inside it, because CoSAI's edges route both of them into it. |
+| Agent Output Handling | **Rendering** | CoSAI titles this “Agent Output Handling”. It is the agent's output transformation — formatting a response for display inside a trusted application, which CoSAI's own description calls response rendering — so the map keeps SAIF's name for that boundary, Rendering. |
 | Agent User Query | **User Query** | CoSAI titles this “Agent User Query”. It is simply the user's query; the “Agent” prefix is redundant once the box is drawn inside the agent. |
 | Agent System Instructions | **System Instructions** | CoSAI titles this “Agent System Instructions”, for the same reason. Drawn as “System Instructions”. |
-| Input Handling | **Model Input Handling** | CoSAI titles this “Input Handling” and files it under the application, but its only edges run to and from the model — it is an application-owned guard on the model boundary, and the name says which boundary it guards. |
-| Output Handling | **Model Output Handling** | CoSAI titles this “Output Handling”, for the same reason. Its description is explicit that it protects against “dangerous outputs from a model”. |
-| Input Handling | **Orchestration Input** | CoSAI titles this “Input Handling”; the layer prefix separates it from the other two handlers of that name. |
-| Output Handling | **Orchestration Output** | CoSAI titles this “Output Handling”; the layer prefix separates it from the other two handlers of that name. |
 | Retrieval Augmented Generation & Content | **Content / RAG** | CoSAI titles this “Retrieval Augmented Generation & Content”, which does not fit the box. Shortened to SAIF's label. |
 
 ## 2. Flows
@@ -75,41 +89,68 @@ Every arrow on the map is an edge declared in `components.yaml` — nothing is i
 
 | From | To |
 | --- | --- |
+| Agent Consent Elicitation Surface | Perception |
 | Perception | Agent Reasoning Core |
-| Rendering | Application |
-| Application | Model Input Handling |
-| Application | Perception |
-| Model Input Handling | The Model |
-| Model Output Handling | Application |
+| Agent Network Policy Enforcement Point | Application Network Policy Enforcement Point |
+| Agent Network Policy Enforcement Point | Perception |
+| Agent Network Policy Enforcement Point | Model Serving Infrastructure & Policy Enforcement Point |
+| Agent Network Policy Enforcement Point | Agent Tool Transport Channel |
+| Rendering | Agent Network Policy Enforcement Point |
+| Rendering | Agent Consent Elicitation Surface |
+| Agent Tool Transport Channel | Agent Network Policy Enforcement Point |
+| Agent Tool Transport Channel | Tool Network Policy Enforcement Point |
+| Application | Application Output Handling |
+| Application Consent Surface | Application Input Handling |
+| Application Input Handling | Application |
+| Application Network Policy Enforcement Point | Application Input Handling |
+| Application Network Policy Enforcement Point | Agent Network Policy Enforcement Point |
+| Application Network Policy Enforcement Point | Model Serving Infrastructure & Policy Enforcement Point |
+| Application Output Handling | Application Network Policy Enforcement Point |
+| Application Output Handling | Application Consent Surface |
+| Authorization Policy Enforcement Point | Tool Server |
 | Data Filtering and Processing | Training Data |
 | Data Sources | Data Filtering and Processing |
 | Data Storage Infrastructure | Training and Tuning |
-| Model Memory | Orchestration Output |
+| Identity Provider | Authorization Policy Decision Point |
+| Identity Provider | Authorization Federation Proxy |
+| Isolation Runtime Boundary | Tool Hosting |
+| Isolation Runtime Boundary | Runtime Hosting |
+| Model Memory | Orchestration Output Handling |
 | Model Evaluation | Training and Tuning |
 | Model Frameworks and Code | Training and Tuning |
-| Model Serving Infrastructure | The Model |
-| Model Storage | The Model |
+| Model Registry and Marketplace | Model Storage |
+| Model Registry and Marketplace | Model Serving Infrastructure & Policy Enforcement Point |
+| Model Serving Infrastructure & Policy Enforcement Point | The Model |
+| Model Serving Infrastructure & Policy Enforcement Point | Application Network Policy Enforcement Point |
+| Model Serving Infrastructure & Policy Enforcement Point | Agent Network Policy Enforcement Point |
+| Model Serving Infrastructure & Policy Enforcement Point | Orchestration Input Handling |
+| Model Storage | Model Serving Infrastructure & Policy Enforcement Point |
 | Training and Tuning | The Model |
-| Orchestration Input | External Tools and Services |
-| Orchestration Input | Content / RAG |
-| Orchestration Input | Model Memory |
-| Orchestration Output | Agent Reasoning Core |
-| Content / RAG | Orchestration Output |
+| Training and Tuning | Model Storage |
+| Training and Tuning | Model Registry and Marketplace |
+| Orchestration Input Handling | Model Memory |
+| Orchestration Input Handling | Content / RAG |
+| Orchestration Input Handling | Orchestration Output Handling |
+| Orchestration Output Handling | Model Serving Infrastructure & Policy Enforcement Point |
+| Content / RAG | Orchestration Output Handling |
 | Agent Reasoning Core | Rendering |
-| Agent Reasoning Core | Orchestration Input |
 | The Model | Model Evaluation |
-| The Model | Model Output Handling |
-| External Tools and Services | Orchestration Output |
+| The Model | Model Serving Infrastructure & Policy Enforcement Point |
+| Tool Hosting | Tool Server |
+| Tool Input Handling | Authorization Policy Enforcement Point |
+| Tool Network Policy Enforcement Point | Agent Tool Transport Channel |
+| Tool Network Policy Enforcement Point | Tool Input Handling |
+| Tool Output Handling | Tool Network Policy Enforcement Point |
+| External Tool Capabilities | Tool Server |
+| External Tool Capabilities | Tool Registry and Discovery |
+| Tool Server | Tool Output Handling |
+| Tool Server | External Tool Capabilities |
 | Training Data | Data Storage Infrastructure |
 
-26 edges drawn.
+57 edges drawn.
 
 ### Edges drawn in the opposite direction
 
-- **Application → Model Input Handling** — CoSAI's edges route the application out through Output Handling and back in through Input Handling — an application-centric reading. Its own prose is model-centric: output handling "protects against dangerous outputs from a model". We draw the prose reading, which is also SAIF's: input handling guards what reaches the model, output handling guards what comes back.
-- **Model Input Handling → The Model** — Same swap — input handling sits on the path into the model.
-- **The Model → Model Output Handling** — Same swap — output handling sits on the path out of the model.
-- **Model Output Handling → Application** — Same swap — the handled model output returns to the application.
 
 ### Routing convention at the agent boundary
 
@@ -122,10 +163,43 @@ Four flows cross between the application layer and the model: the application's 
 
 ### Declared edges not drawn
 
-- **The Model → Perception** — The agent's traffic to and from the model is already drawn, through the model handlers. A second line bypassing them says nothing new and crowds the boundary.
-- **Rendering → The Model** — Return leg of the same duplicate path; the drawn route out through Model Output Handling already carries it.
-- **The Model → Orchestration Input** — The model reaching orchestration directly duplicates the Reasoning Core path already drawn, and needs a long route across three bands to show it.
-- **Orchestration Output → The Model** — Return leg of the same duplicate path; the drawn Orchestration → Reasoning Core → Model route already carries it.
+- **Perception → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Agent Network Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Rendering → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Application → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Application Input Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Application Network Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Application Output Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Authorization Policy Decision Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Authorization Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Authorization Federation Proxy → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Identity Provider → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Model Registry and Marketplace → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Model Serving Infrastructure & Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Orchestration Input Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Orchestration Output Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Agent Reasoning Core → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Tool Input Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Tool Network Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Tool Output Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Tool Registry and Discovery → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Tool Server → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **External Tool Capabilities → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
+- **Identity Provider → Agent Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
+- **Identity Provider → Application Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
+- **Identity Provider → Tool Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
+- **Identity Provider → Model Serving Infrastructure & Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
+- **Authorization Policy Decision Point → Agent Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
+- **Authorization Policy Decision Point → Application Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
+- **Authorization Policy Decision Point → Tool Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
+- **Authorization Policy Decision Point → Authorization Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
+- **Authorization Policy Decision Point → Model Serving Infrastructure & Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
+- **Authorization Federation Proxy → Agent Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
+- **Authorization Federation Proxy → Tool Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
+- **Tool Registry and Discovery → Agent Network Policy Enforcement Point** — The agent's enforcement point checks the tool registry before it admits a connection to a tool endpoint. CoSAI's ADR-030 (D9, D14) types this as a consult, not a data flow, and the line would run from the infrastructure band up through the whole agent.
+- **Runtime Hosting → Application** — Runtime Hosting is the substrate the application, the agent's reasoning core and model serving run on, not a flow between them. CoSAI's own diagram routes it through a single "runtime hosting" port rather than lines; here the box sits with the rest of Deployment.
+- **Runtime Hosting → Agent Reasoning Core** — Runtime Hosting is the substrate the application, the agent's reasoning core and model serving run on, not a flow between them. CoSAI's own diagram routes it through a single "runtime hosting" port rather than lines; here the box sits with the rest of Deployment.
+- **Runtime Hosting → Model Serving Infrastructure & Policy Enforcement Point** — Runtime Hosting is the substrate the application, the agent's reasoning core and model serving run on, not a flow between them. CoSAI's own diagram routes it through a single "runtime hosting" port rather than lines; here the box sits with the rest of Deployment.
 
 Both remain visible in the product: the Components tab lists every component's full `receives from` / `sends to` set, so no CoSAI relationship is hidden.
 
@@ -152,19 +226,19 @@ CoSAI publishes `tourContent` prose for introduced / exposed / mitigated but no 
 
 > The risk is introduced when the application or deployment architecture lacks strict controls for handling live user data, such as enabling excessive logging or insecure session management.
 
-Chosen: `Application`, `Model Output Handling`, `Data Storage Infrastructure`
+Chosen: `Application`, `Application Output Handling`, `Data Storage Infrastructure`
 
 **Exposed**
 
 > This risk is exposed in application logs, memory caches, and intermediary systems that store user interaction data beyond the immediate need of the session.
 
-Chosen: `Application`, `Data Storage Infrastructure`, `Model Memory`
+Chosen: `Application`, `Data Storage Infrastructure`, `Model Memory`, `Audit Record Repository`
 
 **Mitigated**
 
 > Mitigate this risk with data minimization techniques (e.g., logging only essential metadata), using ephemeral storage for session data, and enforcing strict data handling and retention policies for all runtime data.
 
-Chosen: `Application`, `Model Input Handling`, `Model Output Handling`, `Data Storage Infrastructure`
+Chosen: `Application`, `Application Input Handling`, `Application Output Handling`, `Data Storage Infrastructure`
 
 Components protected by this risk's 2 controls, for comparison: Data Storage Infrastructure, Application
 
@@ -176,21 +250,21 @@ Components protected by this risk's 2 controls, for comparison: Data Storage Inf
 
 > Accelerator and System Side-channels are introduced when AI workloads share hardware resources (CPUs, GPUs, TPUs, memory systems, interconnects) without adequate isolation mechanisms, allowing malicious processes to exploit timing, cache, speculative execution, or memory access patterns to extract information from co-located tenants.
 
-Chosen: `Model Serving Infrastructure`, `Model Storage`, `Training and Tuning`
+Chosen: `Model Serving Infrastructure & Policy Enforcement Point`, `Model Storage`, `Training and Tuning`
 
 **Exposed**
 
 > This risk is exposed during model training, inference, or serving when multiple tenants share hardware infrastructure in cloud or multi-tenant environments, creating opportunities for side-channel attacks to extract sensitive information including model weights, training data, private inputs, or cryptographic keys from concurrent workloads.
 
-Chosen: `Model Serving Infrastructure`, `Training and Tuning`, `Model Evaluation`, `The Model`
+Chosen: `Model Serving Infrastructure & Policy Enforcement Point`, `Training and Tuning`, `Model Evaluation`, `The Model`
 
 **Mitigated**
 
 > Mitigation involves implementing hardware-level isolation (dedicated instances, partitioning), deploying microarchitectural defenses (cache partitioning, disabling hyperthreading), applying operating system protections (kernel page-table isolation, retpolines), using secure scheduling algorithms, applying noise injection or randomization techniques, and monitoring for anomalous access patterns indicative of side-channel attacks.
 
-Chosen: `Model Serving Infrastructure`, `Model Storage`, `Training and Tuning`, `Model Evaluation`
+Chosen: `Model Serving Infrastructure & Policy Enforcement Point`, `Model Storage`, `Training and Tuning`, `Model Evaluation`
 
-Components protected by this risk's 3 controls, for comparison: Model Serving Infrastructure, Training and Tuning, Model Evaluation, Model Storage, Model Memory, Agent Reasoning Core
+Components protected by this risk's 3 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Training and Tuning, Model Evaluation, Model Storage, Model Memory, Agent Reasoning Core
 
 #### Economic Denial of Wallet
 
@@ -200,21 +274,21 @@ Components protected by this risk's 3 controls, for comparison: Model Serving In
 
 > Economic Denial of Wallet risks are introduced when AI services lack proper cost controls, rate limiting, or resource monitoring, allowing malicious actors to exploit pricing models and resource consumption patterns to cause financial damage.
 
-Chosen: `Application`, `Model Serving Infrastructure`
+Chosen: `Application`, `Model Serving Infrastructure & Policy Enforcement Point`
 
 **Exposed**
 
 > This risk is exposed during service usage when attackers submit requests designed to maximize costs, trigger expensive operations, or exhaust allocated budgets through automated or manual abuse of pricing mechanisms.
 
-Chosen: `Application`, `Model Input Handling`, `Model Serving Infrastructure`, `The Model`
+Chosen: `Application`, `Application Input Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `The Model`
 
 **Mitigated**
 
 > Mitigation involves implementing robust cost quotas and guardrails, rate limiting and usage monitoring, anomaly detection for unusual consumption patterns, and access controls to prevent unauthorized or excessive resource usage.
 
-Chosen: `Application`, `Model Input Handling`, `Model Serving Infrastructure`
+Chosen: `Application`, `Application Input Handling`, `Model Serving Infrastructure & Policy Enforcement Point`
 
-Components protected by this risk's 2 controls, for comparison: Application, Agent Reasoning Core, Orchestration Input, Orchestration Output
+Components protected by this risk's 2 controls, for comparison: Application, Agent Reasoning Core, Orchestration Input Handling, Orchestration Output Handling
 
 #### Federated/Distributed Training Privacy
 
@@ -238,7 +312,7 @@ Chosen: `Training and Tuning`, `Data Storage Infrastructure`, `The Model`
 
 Chosen: `Data Filtering and Processing`, `Training Data`, `Training and Tuning`, `Model Evaluation`
 
-Components protected by this risk's 4 controls, for comparison: Training and Tuning, Model Evaluation, Model Output Handling, Model Serving Infrastructure, Model Storage
+Components protected by this risk's 4 controls, for comparison: Training and Tuning, Model Evaluation, Application Output Handling, Model Serving Infrastructure & Policy Enforcement Point, Model Storage, Model Registry and Marketplace
 
 #### Adapter/PEFT Injection
 
@@ -248,21 +322,21 @@ Components protected by this risk's 4 controls, for comparison: Training and Tun
 
 > Adapter/PEFT Injection risks are introduced when adapter loading systems lack proper verification mechanisms, integrity checks, or secure distribution channels, allowing malicious actors to inject compromised adapters into model deployments.
 
-Chosen: `Model Frameworks and Code`, `Model Storage`, `Model Serving Infrastructure`
+Chosen: `Model Frameworks and Code`, `Model Storage`, `Model Serving Infrastructure & Policy Enforcement Point`
 
 **Exposed**
 
 > This risk is exposed during adapter loading, merging, or runtime switching when trojaned components are integrated into model systems, potentially activating malicious functionality or compromising model behavior under specific trigger conditions.
 
-Chosen: `Model Storage`, `Model Serving Infrastructure`, `The Model`
+Chosen: `Model Storage`, `Model Serving Infrastructure & Policy Enforcement Point`, `The Model`
 
 **Mitigated**
 
 > Mitigation involves implementing cryptographic verification of adapter integrity, secure adapter repositories with provenance tracking, runtime monitoring for anomalous behavior, sandboxed adapter loading processes, and comprehensive testing of adapter functionality before deployment.
 
-Chosen: `Model Storage`, `Model Serving Infrastructure`, `Model Evaluation`, `The Model`
+Chosen: `Model Storage`, `Model Serving Infrastructure & Policy Enforcement Point`, `Model Evaluation`, `The Model`
 
-Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure, Model Storage, The Model, Model Evaluation, Training and Tuning
+Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Model Storage, The Model, Model Evaluation, Training and Tuning, Model Registry and Marketplace
 
 #### Tool Registry Tampering
 
@@ -272,21 +346,21 @@ Components protected by this risk's 4 controls, for comparison: Model Serving In
 
 > Tool Registry Tampering risk is introduced when vetted tool registries, MCP server manifests, or discovery endpoints lack ongoing integrity monitoring and tamper detection.
 
-Chosen: `External Tools and Services`, `Orchestration Input`
+Chosen: `Orchestration Input Handling`, `Tool Registry and Discovery`
 
 **Exposed**
 
 > This risk is exposed at deployment and runtime when compromised tool metadata redirects agent tool selection, causing invocation of unintended or malicious tools despite prior vetting.
 
-Chosen: `External Tools and Services`, `Orchestration Input`, `Orchestration Output`, `Agent Reasoning Core`
+Chosen: `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Tool Registry and Discovery`
 
 **Mitigated**
 
 > Mitigation involves runtime integrity monitoring of tool metadata against known-good baselines, configuration integrity verification, anomalous tool selection detection, and vulnerability management for registry infrastructure.
 
-Chosen: `External Tools and Services`, `Orchestration Input`, `Orchestration Output`, `Agent Reasoning Core`
+Chosen: `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Tool Registry and Discovery`
 
-Components protected by this risk's 3 controls, for comparison: Model Serving Infrastructure, Application, Orchestration Input, Orchestration Output, Perception, Rendering, Agent Reasoning Core, External Tools and Services
+Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Application, Orchestration Input Handling, Orchestration Output Handling, Perception, Rendering, Agent Reasoning Core, External Tool Capabilities, Tool Registry and Discovery
 
 #### Orchestrator/Route Hijack
 
@@ -296,21 +370,21 @@ Components protected by this risk's 3 controls, for comparison: Model Serving In
 
 > Orchestrator/Route Hijack risks are introduced when AI routing and orchestration systems lack proper access controls, integrity verification, or secure configuration management, allowing attackers to manipulate routing decisions or redirect requests to unauthorized models.
 
-Chosen: `Orchestration Input`, `Model Serving Infrastructure`, `Application`
+Chosen: `Orchestration Input Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `Application`
 
 **Exposed**
 
 > This risk is exposed during request routing and model selection when compromised orchestration logic redirects traffic to malicious models or when configuration tampering alters intended routing behavior, potentially exposing users to unauthorized or compromised AI systems.
 
-Chosen: `Orchestration Input`, `Orchestration Output`, `Model Serving Infrastructure`, `The Model`
+Chosen: `Orchestration Input Handling`, `Orchestration Output Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `The Model`
 
 **Mitigated**
 
 > Mitigation involves implementing secure configuration management with integrity verification, robust access controls for routing systems, cryptographic signing of routing configurations, monitoring for anomalous routing patterns, and validation of model endpoints before request forwarding.
 
-Chosen: `Orchestration Input`, `Orchestration Output`, `Model Serving Infrastructure`, `Agent Reasoning Core`
+Chosen: `Orchestration Input Handling`, `Orchestration Output Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `Agent Reasoning Core`
 
-Components protected by this risk's 6 controls, for comparison: Model Serving Infrastructure, Training and Tuning, Model Memory, Agent Reasoning Core, Model Evaluation, Model Storage, Application, External Tools and Services, Orchestration Input, Orchestration Output
+Components protected by this risk's 6 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Training and Tuning, Model Memory, Agent Reasoning Core, Model Evaluation, Model Storage, Model Registry and Marketplace, Application, External Tool Capabilities, Orchestration Input Handling, Orchestration Output Handling
 
 #### Evaluation/Benchmark Manipulation
 
@@ -326,15 +400,15 @@ Chosen: `Data Sources`, `Training Data`, `Data Storage Infrastructure`, `Model E
 
 > This risk is exposed during model evaluation and benchmarking when compromised datasets or manipulated evaluation processes produce misleading results, potentially leading to deployment of unsafe or unreliable models based on false quality signals.
 
-Chosen: `Model Evaluation`, `Training and Tuning`, `The Model`
+Chosen: `Model Evaluation`, `Training and Tuning`, `The Model`, `Model Registry and Marketplace`
 
 **Mitigated**
 
 > Mitigation involves implementing secure evaluation pipelines with dataset integrity verification, using diverse and protected evaluation sets, employing red teaming and adversarial testing, monitoring for evaluation anomalies, and maintaining strict access controls for evaluation data.
 
-Chosen: `Data Filtering and Processing`, `Data Storage Infrastructure`, `Model Evaluation`, `Training and Tuning`
+Chosen: `Data Filtering and Processing`, `Data Storage Infrastructure`, `Model Evaluation`, `Training and Tuning`, `Model Registry and Marketplace`
 
-Components protected by this risk's 1 controls, for comparison: Model Serving Infrastructure, Model Evaluation, Training and Tuning, Model Storage
+Components protected by this risk's 2 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Model Evaluation, Training and Tuning, Model Storage, Model Registry and Marketplace
 
 #### Covert Channels in Model Outputs
 
@@ -344,21 +418,21 @@ Components protected by this risk's 1 controls, for comparison: Model Serving In
 
 > Covert Channels in Model Outputs are introduced when AI systems lack proper output monitoring, steganography detection, or behavioral analysis capabilities, allowing attackers to exploit model outputs for hidden information transmission.
 
-Chosen: `The Model`, `Model Output Handling`
+Chosen: `The Model`, `Application Output Handling`
 
 **Exposed**
 
 > This risk is exposed during model usage when attackers encode hidden information in model outputs, response patterns, or behavioral characteristics, potentially enabling unauthorized data exfiltration or covert communication that bypasses traditional security controls.
 
-Chosen: `The Model`, `Model Output Handling`, `Application`
+Chosen: `The Model`, `Application Output Handling`, `Application`
 
 **Mitigated**
 
 > Mitigation involves implementing comprehensive output validation and sanitization, deploying steganography detection systems, monitoring for anomalous response patterns, analyzing model behavior for covert channels, and applying randomization techniques to disrupt potential information encoding mechanisms.
 
-Chosen: `Model Output Handling`, `Model Evaluation`, `The Model`, `Application`
+Chosen: `Application Output Handling`, `Model Evaluation`, `The Model`, `Application`
 
-Components protected by this risk's 2 controls, for comparison: Model Output Handling, Rendering, Orchestration Output, Model Serving Infrastructure, Model Evaluation, Training and Tuning, Model Storage
+Components protected by this risk's 2 controls, for comparison: Application Output Handling, Rendering, Orchestration Output Handling, Model Serving Infrastructure & Policy Enforcement Point, Model Evaluation, Training and Tuning, Model Storage, Model Registry and Marketplace
 
 #### Malicious Loader/Deserialization
 
@@ -374,15 +448,15 @@ Chosen: `Model Frameworks and Code`, `Model Storage`
 
 > This risk is exposed during model loading and initialization phases when malicious code embedded in model files, tokenizers, or related artifacts is executed, potentially compromising the entire system or infrastructure.
 
-Chosen: `Model Frameworks and Code`, `Model Storage`, `Model Serving Infrastructure`, `The Model`
+Chosen: `Model Frameworks and Code`, `Model Storage`, `Model Serving Infrastructure & Policy Enforcement Point`, `The Model`
 
 **Mitigated**
 
 > Mitigation involves using secure serialization formats, implementing strict input validation and sanitization, verifying model integrity through cryptographic signatures, sandboxing model loading processes, and using secure-by-default ML tooling that prevents code execution during deserialization.
 
-Chosen: `Model Frameworks and Code`, `Model Storage`, `Model Serving Infrastructure`, `The Model`
+Chosen: `Model Frameworks and Code`, `Model Storage`, `Model Serving Infrastructure & Policy Enforcement Point`, `The Model`, `Isolation Runtime Boundary`
 
-Components protected by this risk's 5 controls, for comparison: Model Input Handling, Perception, Orchestration Input, Model Serving Infrastructure, Model Evaluation, Training and Tuning, Model Storage, The Model
+Components protected by this risk's 5 controls, for comparison: Application Input Handling, Perception, Orchestration Input Handling, Model Serving Infrastructure & Policy Enforcement Point, Model Evaluation, Training and Tuning, Model Storage, The Model, Model Registry and Marketplace
 
 #### Tool Source Provenance
 
@@ -392,21 +466,21 @@ Components protected by this risk's 5 controls, for comparison: Model Input Hand
 
 > Tool Source Provenance risk is introduced when tool registries, MCP server manifests, or discovery endpoints are adopted without provenance verification or publisher identity validation.
 
-Chosen: `External Tools and Services`, `Orchestration Input`
+Chosen: `Orchestration Input Handling`, `Tool Registry and Discovery`
 
 **Exposed**
 
-> This risk is exposed during tool discovery and selection when agents consume unvetted tool metadata and make invocation decisions based on unverified descriptions or schemas.
+> This risk is exposed during tool discovery and selection, when unvetted metadata shapes which endpoints an agent may reach and which tool it selects, on unverified descriptions or schemas.
 
-Chosen: `External Tools and Services`, `Orchestration Input`, `Agent Reasoning Core`
+Chosen: `External Tool Capabilities`, `Orchestration Input Handling`, `Agent Reasoning Core`, `Tool Registry and Discovery`, `Agent Network Policy Enforcement Point`
 
 **Mitigated**
 
 > Mitigation involves cryptographic signing of tool manifests, publisher identity verification, namespace governance to prevent typosquatting, and least-privilege tool access policies.
 
-Chosen: `External Tools and Services`, `Orchestration Input`, `Orchestration Output`, `Agent Reasoning Core`
+Chosen: `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Tool Registry and Discovery`
 
-Components protected by this risk's 3 controls, for comparison: Model Serving Infrastructure, Model Evaluation, Training and Tuning, Model Storage, Agent Reasoning Core, External Tools and Services, Content / RAG, Model Memory
+Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Model Evaluation, Training and Tuning, Model Storage, Model Registry and Marketplace, Agent Reasoning Core, External Tool Capabilities, Content / RAG, Model Memory, Tool Registry and Discovery
 
 #### Prompt/Response Cache Poisoning
 
@@ -416,21 +490,21 @@ Components protected by this risk's 3 controls, for comparison: Model Serving In
 
 > Prompt/Response Cache Poisoning is introduced when caching systems lack proper isolation mechanisms, validation of cached content, or secure cache key generation, allowing malicious actors to manipulate shared cache entries.
 
-Chosen: `Model Serving Infrastructure`, `Model Memory`, `Data Storage Infrastructure`
+Chosen: `Model Serving Infrastructure & Policy Enforcement Point`, `Model Memory`, `Data Storage Infrastructure`
 
 **Exposed**
 
 > This risk is exposed during model serving when poisoned cache entries are retrieved and served to users, potentially delivering malicious content, sensitive information, or manipulated responses from previous interactions.
 
-Chosen: `Model Serving Infrastructure`, `Model Memory`, `The Model`, `Model Output Handling`
+Chosen: `Model Serving Infrastructure & Policy Enforcement Point`, `Model Memory`, `The Model`, `Application Output Handling`
 
 **Mitigated**
 
 > Mitigation involves implementing strong cache isolation per user or tenant, validating cached content integrity, using cryptographically secure cache keys, and applying access controls to prevent unauthorized cache manipulation.
 
-Chosen: `Model Serving Infrastructure`, `Model Memory`, `Data Storage Infrastructure`, `Model Input Handling`, `Model Output Handling`
+Chosen: `Model Serving Infrastructure & Policy Enforcement Point`, `Model Memory`, `Data Storage Infrastructure`, `Application Input Handling`, `Application Output Handling`
 
-Components protected by this risk's 5 controls, for comparison: Model Serving Infrastructure, Model Evaluation, Training and Tuning, Model Storage, Model Input Handling, Perception, Orchestration Input, Model Output Handling, Rendering, Orchestration Output, Data Storage Infrastructure
+Components protected by this risk's 5 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Model Evaluation, Training and Tuning, Model Storage, Model Registry and Marketplace, Application Input Handling, Perception, Orchestration Input Handling, Application Output Handling, Rendering, Orchestration Output Handling, Data Storage Infrastructure
 
 #### Retrieval/Vector Store Poisoning
 
@@ -446,15 +520,15 @@ Chosen: `Data Sources`, `Data Filtering and Processing`, `Content / RAG`
 
 > This risk is exposed during retrieval and generation phases when poisoned content is retrieved and incorporated into model responses, potentially spreading misinformation or executing malicious instructions.
 
-Chosen: `Content / RAG`, `Orchestration Output`, `Agent Reasoning Core`, `The Model`
+Chosen: `Content / RAG`, `Orchestration Output Handling`, `Agent Reasoning Core`, `The Model`
 
 **Mitigated**
 
 > Mitigation involves implementing robust data validation and sanitization during ingestion, maintaining data integrity through cryptographic verification, and filtering both inputs and outputs to detect and prevent malicious content retrieval.
 
-Chosen: `Data Filtering and Processing`, `Content / RAG`, `Orchestration Input`, `Orchestration Output`, `Rendering`
+Chosen: `Data Filtering and Processing`, `Content / RAG`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Rendering`
 
-Components protected by this risk's 5 controls, for comparison: Data Filtering and Processing, Model Serving Infrastructure, Model Evaluation, Training and Tuning, Model Storage, Model Input Handling, Perception, Orchestration Input, Model Output Handling, Rendering, Orchestration Output, Data Sources, Data Storage Infrastructure
+Components protected by this risk's 5 controls, for comparison: Data Filtering and Processing, Model Serving Infrastructure & Policy Enforcement Point, Model Evaluation, Training and Tuning, Model Storage, Model Registry and Marketplace, Application Input Handling, Perception, Orchestration Input Handling, Application Output Handling, Rendering, Orchestration Output Handling, Data Sources, Data Storage Infrastructure
 
 #### Agent Delegation Chain Opacity
 
@@ -464,21 +538,21 @@ Components protected by this risk's 5 controls, for comparison: Data Filtering a
 
 > Introduced during deployment when delegation chain architecture is configured — specifically when orchestration layers, IAM policies, and MCP server configurations do not require structured delegation event emission at each hop.
 
-Chosen: `Orchestration Input`, `Orchestration Output`, `External Tools and Services`
+Chosen: `Orchestration Input Handling`, `Orchestration Output Handling`, `Tool Server`, `Authorization Federation Proxy`
 
 **Exposed**
 
 > Exposed at runtime when multi-hop agent delegation occurs without correlation ID propagation or structured delegation events. The opacity persists until an incident requires forensic reconstruction of the actor chain, at which point the gap becomes visible.
 
-Chosen: `Agent Reasoning Core`, `Orchestration Input`, `Orchestration Output`, `External Tools and Services`, `Rendering`
+Chosen: `Agent Reasoning Core`, `Orchestration Input Handling`, `Orchestration Output Handling`, `External Tool Capabilities`, `Rendering`, `Authorization Federation Proxy`, `Audit Record Repository`
 
 **Mitigated**
 
 > Mitigated by requiring orchestrators to emit signed delegation spans per hop with correlation IDs, actor identifiers, scope deltas, and timestamps, bound to an append-only store. Real-time detection of missing or out-of-order spans shifts the control from post-incident reconstruction to in-flight chain integrity monitoring.
 
-Chosen: `Perception`, `Rendering`, `Orchestration Input`, `Orchestration Output`, `Agent Reasoning Core`, `External Tools and Services`
+Chosen: `Perception`, `Rendering`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `External Tool Capabilities`, `Audit Record Repository`
 
-Components protected by this risk's 3 controls, for comparison: Orchestration Input, Orchestration Output, Perception, Rendering, Agent Reasoning Core, External Tools and Services, Model Serving Infrastructure
+Components protected by this risk's 3 controls, for comparison: Orchestration Input Handling, Orchestration Output Handling, Perception, Rendering, Agent Reasoning Core, External Tool Capabilities, Model Serving Infrastructure & Policy Enforcement Point
 
 #### Stale Agent Identity Binding
 
@@ -488,21 +562,21 @@ Components protected by this risk's 3 controls, for comparison: Orchestration In
 
 > Introduced during deployment when agent identities are provisioned without cryptographic binding to the specific model artifact they authorize, or when model serving infrastructure permits artifact replacement without triggering credential re-issuance.
 
-Chosen: `Model Serving Infrastructure`, `Model Storage`, `Agent Reasoning Core`
+Chosen: `Model Serving Infrastructure & Policy Enforcement Point`, `Model Storage`, `Agent Reasoning Core`, `Identity Provider`
 
 **Exposed**
 
 > Exposed at runtime when the underlying model is replaced — through supply-chain compromise, serving infrastructure manipulation, or routine model updates — and the agent continues operating with the original identity and credentials. The stale binding persists through maintenance cycles if re-binding is not part of the update lifecycle.
 
-Chosen: `Agent Reasoning Core`, `External Tools and Services`, `Model Serving Infrastructure`, `The Model`
+Chosen: `Agent Reasoning Core`, `External Tool Capabilities`, `Model Serving Infrastructure & Policy Enforcement Point`, `The Model`
 
 **Mitigated**
 
 > Mitigated by cryptographic binding of agent identity to specific signed model manifests, runtime attestation of the model artifact before authorizing tool access, and automated credential invalidation on any change to the bound model artifact.
 
-Chosen: `Model Serving Infrastructure`, `Model Storage`, `Agent Reasoning Core`, `External Tools and Services`, `Orchestration Input`
+Chosen: `Model Serving Infrastructure & Policy Enforcement Point`, `Model Storage`, `Agent Reasoning Core`, `External Tool Capabilities`, `Orchestration Input Handling`, `Identity Provider`
 
-Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure, Model Evaluation, Training and Tuning, Model Storage, Agent Reasoning Core, External Tools and Services, Orchestration Input, Orchestration Output, Model Memory, Application
+Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Model Evaluation, Training and Tuning, Model Storage, Model Registry and Marketplace, Agent Reasoning Core, External Tool Capabilities, Orchestration Input Handling, Orchestration Output Handling, Model Memory, Application
 
 #### MCP Transport Hijacking
 
@@ -512,21 +586,21 @@ Components protected by this risk's 4 controls, for comparison: Model Serving In
 
 > Introduced during deployment when MCP connections are configured without mandatory TLS, mutual authentication, or origin validation — particularly when MCP servers run locally or in environments where agents connect to third-party endpoints.
 
-Chosen: `Orchestration Input`, `Orchestration Output`, `External Tools and Services`
+Chosen: `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Tool Transport Channel`
 
 **Exposed**
 
 > Exposed at runtime when an attacker intercepts, modifies, or replays MCP messages on the transport channel. DNS rebinding attacks target locally-running MCP servers from remote websites.
 
-Chosen: `External Tools and Services`, `Orchestration Input`, `Orchestration Output`, `Agent Reasoning Core`
+Chosen: `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Agent Tool Transport Channel`, `Tool Server`
 
 **Mitigated**
 
 > Mitigated by enforcing mutual TLS for all MCP connections, binding session tokens to transport-layer identifiers, validating Origin headers on all incoming connections, restricting local servers to localhost binding, and implementing replay protection with short-lived sessions.
 
-Chosen: `External Tools and Services`, `Orchestration Input`, `Orchestration Output`, `Model Serving Infrastructure`
+Chosen: `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `Agent Tool Transport Channel`, `Agent Network Policy Enforcement Point`, `Tool Network Policy Enforcement Point`
 
-Components protected by this risk's 3 controls, for comparison: Model Serving Infrastructure, Training and Tuning, Model Evaluation, Model Storage, External Tools and Services, Orchestration Input, Orchestration Output, Application
+Components protected by this risk's 3 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Training and Tuning, Model Evaluation, Model Storage, External Tool Capabilities, Orchestration Input Handling, Orchestration Output Handling, Application
 
 #### Shadow and Unknown Agents
 
@@ -536,21 +610,21 @@ Components protected by this risk's 3 controls, for comparison: Model Serving In
 
 > Introduced during deployment when orchestration layers or development teams create agents without central registration, or when provisioning controls do not require identity lifecycle enrollment before credential issuance.
 
-Chosen: `Agent Reasoning Core`, `System Instructions`, `Application`
+Chosen: `Agent Reasoning Core`, `System Instructions`, `Application`, `Identity Provider`
 
 **Exposed**
 
 > Exposed at runtime when unregistered agents interact with tools, MCP servers, or other agents using inherited or shared credentials. The exposure persists through maintenance cycles when decommissioning processes fail to revoke credentials for retired agents.
 
-Chosen: `Agent Reasoning Core`, `External Tools and Services`, `Orchestration Input`, `Orchestration Output`
+Chosen: `Agent Reasoning Core`, `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`
 
 **Mitigated**
 
 > Mitigated by central agent inventory management requiring registration before credential issuance, cryptographic attestation of agent identity, runtime detection of unregistered agents, and automated credential revocation on lifecycle state changes.
 
-Chosen: `Application`, `Agent Reasoning Core`, `External Tools and Services`, `Orchestration Input`, `Orchestration Output`
+Chosen: `Application`, `Agent Reasoning Core`, `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Identity Provider`
 
-Components protected by this risk's 5 controls, for comparison: Model Serving Infrastructure, Training and Tuning, Model Evaluation, Model Storage, Orchestration Input, Orchestration Output, Perception, Rendering, Agent Reasoning Core, External Tools and Services, Model Memory
+Components protected by this risk's 5 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Training and Tuning, Model Evaluation, Model Storage, Orchestration Input Handling, Orchestration Output Handling, Perception, Rendering, Agent Reasoning Core, External Tool Capabilities, Model Memory
 
 #### Runaway Agent Tool Loops
 
@@ -560,21 +634,21 @@ Components protected by this risk's 5 controls, for comparison: Model Serving In
 
 > Introduced during deployment when agent orchestration frameworks are configured without default tool-call limits, context-window budgets, or termination condition validation.
 
-Chosen: `Orchestration Input`, `Agent Reasoning Core`
+Chosen: `Orchestration Input Handling`, `Agent Reasoning Core`
 
 **Exposed**
 
 > Exposed at runtime when an agent enters a recursive tool-calling cycle that consumes context window, compute, and API budget without converging on a result or triggering a termination condition.
 
-Chosen: `Agent Reasoning Core`, `External Tools and Services`, `Orchestration Input`, `Orchestration Output`, `The Model`
+Chosen: `Agent Reasoning Core`, `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `The Model`
 
 **Mitigated**
 
 > Mitigated by enforcing per-agent, per-session, and per-tool-call resource budgets; setting mandatory max_turns defaults in orchestration frameworks; monitoring for context-window saturation and loop patterns; and implementing circuit breakers that halt agent execution when cumulative resource thresholds are exceeded.
 
-Chosen: `Perception`, `Rendering`, `Orchestration Input`, `Orchestration Output`, `Agent Reasoning Core`
+Chosen: `Perception`, `Rendering`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`
 
-Components protected by this risk's 2 controls, for comparison: Orchestration Input, Orchestration Output, Perception, Rendering, Agent Reasoning Core
+Components protected by this risk's 2 controls, for comparison: Orchestration Input Handling, Orchestration Output Handling, Perception, Rendering, Agent Reasoning Core
 
 #### Agentic Delegation Confused Deputy
 
@@ -584,21 +658,21 @@ Components protected by this risk's 2 controls, for comparison: Orchestration In
 
 > Introduced during deployment when agent delegation boundaries are configured without caller authorization validation — specifically when high-privilege agents accept delegation requests without verifying whether the caller's authority matches the requested action's privilege level.
 
-Chosen: `Agent Reasoning Core`, `Orchestration Input`, `External Tools and Services`
+Chosen: `Agent Reasoning Core`, `Orchestration Input Handling`, `External Tool Capabilities`, `Authorization Federation Proxy`
 
 **Exposed**
 
 > Exposed at runtime when a less-privileged caller (another agent, external input, or low-privilege user) submits a request that the high-privilege deputy fulfills using its own permissions. The deputy cannot distinguish the caller's authorization scope from its own.
 
-Chosen: `Perception`, `Agent Reasoning Core`, `External Tools and Services`, `Orchestration Input`, `Orchestration Output`
+Chosen: `Perception`, `Agent Reasoning Core`, `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Authorization Federation Proxy`, `Tool Server`
 
 **Mitigated**
 
 > Mitigated by enforcing caller authorization validation at every delegation boundary, scoping the deputy's effective permissions to the intersection of its own permissions and the caller's authorization, and applying least-privilege narrowing at each delegation hop.
 
-Chosen: `Perception`, `Agent Reasoning Core`, `External Tools and Services`, `Orchestration Input`, `Orchestration Output`
+Chosen: `Perception`, `Agent Reasoning Core`, `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Authorization Federation Proxy`, `Authorization Policy Enforcement Point`
 
-Components protected by this risk's 3 controls, for comparison: Model Serving Infrastructure, Training and Tuning, Model Evaluation, Model Storage, Agent Reasoning Core, External Tools and Services, Content / RAG, Model Memory, Orchestration Input, Orchestration Output, Perception, Rendering
+Components protected by this risk's 3 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Training and Tuning, Model Evaluation, Model Storage, Agent Reasoning Core, External Tool Capabilities, Content / RAG, Model Memory, Orchestration Input Handling, Orchestration Output Handling, Perception, Rendering
 
 #### Cross-Tenant Credential Propagation
 
@@ -608,21 +682,21 @@ Components protected by this risk's 3 controls, for comparison: Model Serving In
 
 > Introduced during deployment when agent identities, credential pools, or MCP server endpoints are configured to serve multiple tenants without strict tenant-scoped isolation at the identity layer.
 
-Chosen: `External Tools and Services`, `Orchestration Input`, `Model Serving Infrastructure`
+Chosen: `Orchestration Input Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `Tool Server`, `Identity Provider`
 
 **Exposed**
 
 > Exposed at runtime when a compromise in one tenant (credential theft, infrastructure exploitation, or insider access) yields credentials that authenticate to other tenants' resources because the credentials are not tenant-scoped.
 
-Chosen: `Agent Reasoning Core`, `External Tools and Services`, `Model Memory`, `Orchestration Output`, `Model Serving Infrastructure`
+Chosen: `Agent Reasoning Core`, `External Tool Capabilities`, `Model Memory`, `Orchestration Output Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `Tool Server`, `Authorization Federation Proxy`
 
 **Mitigated**
 
 > Mitigated by issuing strictly tenant-scoped agent credentials with no cross-tenant validity, enforcing tenant boundary validation at every MCP hop and delegation step, and isolating credential pools, token caches, and MCP endpoints per tenant.
 
-Chosen: `External Tools and Services`, `Model Memory`, `Orchestration Input`, `Orchestration Output`, `Model Serving Infrastructure`
+Chosen: `External Tool Capabilities`, `Model Memory`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Model Serving Infrastructure & Policy Enforcement Point`, `Tool Server`, `Identity Provider`, `Authorization Federation Proxy`
 
-Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure, Training and Tuning, Model Evaluation, Model Storage, Agent Reasoning Core, External Tools and Services, Content / RAG, Model Memory, Orchestration Input, Orchestration Output
+Components protected by this risk's 4 controls, for comparison: Model Serving Infrastructure & Policy Enforcement Point, Training and Tuning, Model Evaluation, Model Storage, Agent Reasoning Core, External Tool Capabilities, Content / RAG, Model Memory, Orchestration Input Handling, Orchestration Output Handling
 
 #### Zombie / Shadow MCP Servers
 
@@ -632,21 +706,21 @@ Components protected by this risk's 4 controls, for comparison: Model Serving In
 
 > Introduced during deployment when MCP servers are provisioned and registered in tool registries, DNS, or agent configurations.
 
-Chosen: `External Tools and Services`, `Orchestration Input`
+Chosen: `Orchestration Input Handling`, `Tool Server`, `Tool Registry and Discovery`
 
 **Exposed**
 
 > Exposed at runtime when decommissioned servers are not fully removed from all discovery mechanisms. Agents continue calling stale endpoints because registry presence implies legitimacy. The exposure persists through maintenance cycles when decommissioning processes are incomplete.
 
-Chosen: `External Tools and Services`, `Orchestration Input`, `Orchestration Output`, `Agent Reasoning Core`
+Chosen: `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Tool Server`, `Tool Registry and Discovery`
 
 **Mitigated**
 
 > Mitigated by requiring cryptographic attestation and runtime liveness verification for all MCP server endpoints, automating removal from all discovery mechanisms on decommission, and monitoring for agent calls to unresponsive or unverified endpoints.
 
-Chosen: `Application`, `External Tools and Services`, `Orchestration Input`, `Orchestration Output`, `Agent Reasoning Core`
+Chosen: `Application`, `External Tool Capabilities`, `Orchestration Input Handling`, `Orchestration Output Handling`, `Agent Reasoning Core`, `Tool Registry and Discovery`, `Agent Network Policy Enforcement Point`
 
-Components protected by this risk's 4 controls, for comparison: Orchestration Input, Orchestration Output, Perception, Rendering, Agent Reasoning Core, External Tools and Services, Model Serving Infrastructure, Application
+Components protected by this risk's 4 controls, for comparison: Orchestration Input Handling, Orchestration Output Handling, Perception, Rendering, Agent Reasoning Core, External Tool Capabilities, Model Serving Infrastructure & Policy Enforcement Point, Application
 
 ### 3b. SAIF-seeded — 15 risks
 
@@ -656,19 +730,19 @@ Highlights below are Google's original mapping, not ours.
 | --- | --- | --- | --- |
 | Data Poisoning | Data Sources, Data Filtering and Processing, Data Storage Infrastructure, Training and Tuning, Model Evaluation, Model Storage | Data Filtering and Processing, Training and Tuning, Model Evaluation, The Model | Data Sources, Data Filtering and Processing, Data Storage Infrastructure, Training and Tuning, Model Evaluation, Model Storage |
 | Unauthorized Training Data | Data Sources, Data Filtering and Processing, Training and Tuning, Model Evaluation | Data Filtering and Processing, Training and Tuning, Model Evaluation, The Model | Data Filtering and Processing, Training and Tuning, Model Evaluation |
-| Model Source Tampering | Model Frameworks and Code | Model Frameworks and Code, The Model | Model Frameworks and Code, Model Serving Infrastructure |
+| Model Source Tampering | Model Frameworks and Code | Model Frameworks and Code, The Model | Model Frameworks and Code, Model Serving Infrastructure & Policy Enforcement Point |
 | Excessive Data Handling | Data Sources, Data Storage Infrastructure, Model Storage | Data Storage Infrastructure, Model Storage, The Model | Data Filtering and Processing, Data Storage Infrastructure, Model Storage |
-| Model Exfiltration | Data Storage Infrastructure, Model Storage, Model Serving Infrastructure | Data Storage Infrastructure, Model Storage, Model Serving Infrastructure | Data Storage Infrastructure, Model Storage, Model Serving Infrastructure |
-| Model Deployment Tampering | Model Serving Infrastructure | Model Serving Infrastructure | Model Serving Infrastructure |
+| Model Exfiltration | Data Storage Infrastructure, Model Storage, Model Serving Infrastructure & Policy Enforcement Point | Data Storage Infrastructure, Model Storage, Model Serving Infrastructure & Policy Enforcement Point | Data Storage Infrastructure, Model Storage, Model Serving Infrastructure & Policy Enforcement Point |
+| Model Deployment Tampering | Model Serving Infrastructure & Policy Enforcement Point | Model Serving Infrastructure & Policy Enforcement Point | Model Serving Infrastructure & Policy Enforcement Point |
 | Denial of ML Service | Application, The Model | Application | Application |
 | Model Reverse Engineering | Application | Application | Application |
-| Insecure Integrated Component | Application, Agent Reasoning Core, External Tools and Services, Model Memory, Content / RAG | Application, Agent Reasoning Core, External Tools and Services, Model Memory, Content / RAG | Application, Agent Reasoning Core, External Tools and Services, Model Memory, Content / RAG |
-| Prompt Injection | The Model | The Model | Model Input Handling, Model Output Handling, Training and Tuning, Model Evaluation |
+| Insecure Integrated Component | Application, Agent Reasoning Core, External Tool Capabilities, Model Memory, Content / RAG | Application, Agent Reasoning Core, External Tool Capabilities, Model Memory, Content / RAG | Application, Agent Reasoning Core, External Tool Capabilities, Model Memory, Content / RAG |
+| Prompt Injection | The Model | The Model | Application Input Handling, Application Output Handling, Training and Tuning, Model Evaluation |
 | Model Evasion | The Model | The Model | The Model, Training and Tuning, Model Evaluation |
-| Sensitive Data Disclosure | Data Sources, Data Filtering and Processing, Training and Tuning, Model Evaluation, The Model, Agent Reasoning Core, External Tools and Services, Model Memory, Content / RAG | The Model, Application, Agent Reasoning Core, External Tools and Services, Model Memory, Content / RAG | Data Sources, Data Filtering and Processing, Training and Tuning, Model Evaluation, Model Output Handling, Application, Agent Reasoning Core, External Tools and Services, Model Memory, Content / RAG |
-| Inferred Sensitive Data | Data Sources, Data Filtering and Processing, Training and Tuning, Model Evaluation, The Model | The Model | Data Sources, Data Filtering and Processing, Training and Tuning, Model Evaluation, Model Output Handling |
-| Insecure Model Output | The Model | The Model | Model Output Handling |
-| Rogue Actions | Agent Reasoning Core, External Tools and Services, Content / RAG, Model Memory, The Model | Application | Application, User Query, System Instructions, Perception, Rendering, Agent Reasoning Core, Orchestration Input, Orchestration Output, External Tools and Services, Content / RAG, Model Memory, Model Input Handling, Model Output Handling, The Model |
+| Sensitive Data Disclosure | Data Sources, Data Filtering and Processing, Training and Tuning, Model Evaluation, The Model, Agent Reasoning Core, External Tool Capabilities, Model Memory, Content / RAG | The Model, Application, Agent Reasoning Core, External Tool Capabilities, Model Memory, Content / RAG | Data Sources, Data Filtering and Processing, Training and Tuning, Model Evaluation, Application Output Handling, Application, Agent Reasoning Core, External Tool Capabilities, Model Memory, Content / RAG |
+| Inferred Sensitive Data | Data Sources, Data Filtering and Processing, Training and Tuning, Model Evaluation, The Model | The Model | Data Sources, Data Filtering and Processing, Training and Tuning, Model Evaluation, Application Output Handling |
+| Insecure Model Output | The Model | The Model | Application Output Handling |
+| Rogue Actions | Agent Reasoning Core, External Tool Capabilities, Content / RAG, Model Memory, The Model | Application | Application, User Query, System Instructions, Perception, Rendering, Agent Reasoning Core, Orchestration Input Handling, Orchestration Output Handling, External Tool Capabilities, Content / RAG, Model Memory, Application Input Handling, Application Output Handling, The Model |
 
 ## 4. Architecture coverage
 
@@ -711,16 +785,32 @@ Highlights below are Google's original mapping, not ours.
 - Dynamic Analysis (`D3-DA`)
 - Software Update (`D3-SU`)
 
-### 4c. CoSAI components no architecture anchors — 8 of 23
+### 4c. CoSAI components no architecture anchors — 24 of 42
 
 - Model Frameworks and Code (`componentModelFrameworksAndCode`)
 - The Model (`componentTheModel`)
-- Model Output Handling (`componentApplicationOutputHandling`)
-- Model Input Handling (`componentApplicationInputHandling`)
-- Orchestration Output (`componentOrchestrationOutputHandling`)
-- Orchestration Input (`componentOrchestrationInputHandling`)
+- Application Output Handling (`componentApplicationOutputHandling`)
+- Application Input Handling (`componentApplicationInputHandling`)
+- Orchestration Output Handling (`componentOrchestrationOutputHandling`)
+- Orchestration Input Handling (`componentOrchestrationInputHandling`)
+- Tool Registry and Discovery (`componentToolRegistry`)
 - Perception (`componentAgentInputHandling`)
 - Rendering (`componentAgentOutputHandling`)
+- Authorization Policy Decision Point (`componentAuthorizationPolicyDecisionPoint`)
+- Agent Consent Elicitation Surface (`componentAgentConsentSurface`)
+- Isolation Runtime Boundary (`componentIsolationRuntime`)
+- Agent Tool Transport Channel (`componentAgentToolTransport`)
+- Authorization Federation Proxy (`componentFederationProxy`)
+- Agent Network Policy Enforcement Point (`componentAgentNetworkPolicyEnforcementPoint`)
+- Authorization Policy Enforcement Point (`componentAuthorizationPolicyEnforcementPoint`)
+- Tool Network Policy Enforcement Point (`componentToolNetworkPolicyEnforcementPoint`)
+- Application Consent Surface (`componentApplicationConsentSurface`)
+- Application Network Policy Enforcement Point (`componentApplicationNetworkPolicyEnforcementPoint`)
+- Tool Hosting (`componentToolHosting`)
+- Runtime Hosting (`componentRuntimeHosting`)
+- Tool Input Handling (`componentToolInputHandling`)
+- Tool Output Handling (`componentToolOutputHandling`)
+- Audit Record Repository (`componentAuditRecordRepository`)
 
 ### 4d. Block anchors — what each drawing claims in CoSAI terms
 
@@ -742,14 +832,14 @@ Highlights below are Google's original mapping, not ours.
 | Single agent workflow | Supply-chain assurance | governance | (none) |
 | Single agent workflow | Observability & response | governance | (none) |
 | Single agent workflow | Private pkg registry | external | `componentDataSources` |
-| Agent-to-agent federation across platforms | Identity provider | service | (none) |
+| Agent-to-agent federation across platforms | Identity provider | service | `componentIdentityProvider` |
 | Agent-to-agent federation across platforms | Application front end | service | `componentApplication` |
-| Agent-to-agent federation across platforms | Authorization server | service | (none) |
+| Agent-to-agent federation across platforms | Authorization server | service | `componentIdentityProvider` |
 | Agent-to-agent federation across platforms | Agent harness | service | `componentReasoningCore` |
 | Agent-to-agent federation across platforms | Native tools | service | `componentTools` |
 | Agent-to-agent federation across platforms | Memory & state | service | `componentDataStorage` |
 | Agent-to-agent federation across platforms | AI gateway | service | (none) |
-| Agent-to-agent federation across platforms | Tool services | service | `componentTools` |
+| Agent-to-agent federation across platforms | Tool services | service | `componentToolServer` |
 | Agent-to-agent federation across platforms | Enterprise data | external | `componentDataSources` |
 | Agent-to-agent federation across platforms | Peer agent | provider | (none) |
 | Agent-to-agent federation across platforms | Model provider | provider | (none) |
@@ -801,7 +891,7 @@ Highlights below are Google's original mapping, not ours.
 | Chat agent with tools | Memory & state | service | `componentDataStorage` |
 | Chat agent with tools | AI gateway | service | (none) |
 | Chat agent with tools | Model provider | provider | `componentModelServing` |
-| Chat agent with tools | Tool services | service | `componentTools` |
+| Chat agent with tools | Tool services | service | `componentToolServer` |
 | Chat agent with tools | Enterprise data | external | `componentDataSources` |
 | Chat agent with tools | Open web | external | `componentDataSources` |
 | Chat agent with tools | Public package sources | external | (none) |
@@ -815,11 +905,11 @@ Highlights below are Google's original mapping, not ours.
 | Managed agent service in your cloud | Memory & state | service | `componentDataStorage` |
 | Managed agent service in your cloud | Application front end | service | `componentApplication` |
 | Managed agent service in your cloud | AI gateway | service | (none) |
-| Managed agent service in your cloud | Tool services | service | `componentTools` |
+| Managed agent service in your cloud | Tool services | service | `componentToolServer` |
 | Managed agent service in your cloud | Enterprise data | external | `componentDataSources` |
 | Managed agent service in your cloud | Managed runtime | provider | `componentReasoningCore` |
 | Managed agent service in your cloud | Native tools | provider | `componentTools` |
-| Managed agent service in your cloud | Tool services | service | `componentTools` |
+| Managed agent service in your cloud | Tool services | service | `componentToolServer` |
 | Managed agent service in your cloud | Open web | external | `componentDataSources` |
 | Managed agent service in your cloud | Identity services | governance | (none) |
 | Managed agent service in your cloud | Secrets & key management | governance | (none) |
@@ -827,10 +917,10 @@ Highlights below are Google's original mapping, not ours.
 | Managed agent service in your cloud | Supply-chain assurance | governance | (none) |
 | Managed agent service in your cloud | Observability & response | governance | (none) |
 | Remote MCP server you publish | MCP clients | origin | (none) |
-| Remote MCP server you publish | Identity provider | service | (none) |
+| Remote MCP server you publish | Identity provider | service | `componentIdentityProvider` |
 | Remote MCP server you publish | AI gateway | service | (none) |
-| Remote MCP server you publish | Authorization server | service | (none) |
-| Remote MCP server you publish | MCP service | service | `componentApplication` |
+| Remote MCP server you publish | Authorization server | service | `componentIdentityProvider` |
+| Remote MCP server you publish | MCP service | service | `componentToolServer` |
 | Remote MCP server you publish | Tool definitions | service | `componentTools` |
 | Remote MCP server you publish | Enterprise data | external | `componentDataSources` |
 | Remote MCP server you publish | Identity services | governance | (none) |
@@ -849,7 +939,7 @@ Highlights below are Google's original mapping, not ours.
 | Self-hosted model inference | Policy & authorization | governance | (none) |
 | Self-hosted model inference | Secrets & key management | governance | (none) |
 | Self-hosted model inference | Observability & response | governance | (none) |
-| Self-hosted model inference | Model registry | service | `componentModelStorage` |
+| Self-hosted model inference | Model registry | service | `componentModelRegistry` |
 | Agentic software factory | Intake & spec | service | `componentAgentUserQuery` |
 | Agentic software factory | Preview environments | service | (none) |
 | Agentic software factory | Deploy gate | service | (none) |
@@ -878,7 +968,7 @@ Highlights below are Google's original mapping, not ours.
 | Model training & release pipeline | Training job | service | `componentModelTrainingTuning` |
 | Model training & release pipeline | Storage | external | `componentModelStorage` |
 | Model training & release pipeline | Evaluation & red teaming | service | `componentModelEvaluation` |
-| Model training & release pipeline | Model registry | service | `componentModelStorage` |
+| Model training & release pipeline | Model registry | service | `componentModelRegistry` |
 | Model training & release pipeline | Supply-chain assurance | governance | (none) |
 | Model training & release pipeline | Policy & authorization | governance | (none) |
 | Model training & release pipeline | Secrets & key management | governance | (none) |
@@ -903,7 +993,7 @@ Highlights below are Google's original mapping, not ours.
 | First-party coding & desktop agents | Memory & state | service | `componentDataStorage` |
 | First-party coding & desktop agents | Native tools | service | `componentTools` |
 | First-party coding & desktop agents | AI gateway | service | (none) |
-| First-party coding & desktop agents | Tool services | service | `componentTools` |
+| First-party coding & desktop agents | Tool services | service | `componentToolServer` |
 | First-party coding & desktop agents | Enterprise data | external | `componentDataSources` |
 | First-party coding & desktop agents | Source control | service | `componentDataSources` |
 | First-party coding & desktop agents | Private pkg registry | external | `componentDataSources` |
@@ -921,7 +1011,7 @@ Highlights below are Google's original mapping, not ours.
 | Third-party coding & desktop agents | Memory & state | service | `componentDataStorage` |
 | Third-party coding & desktop agents | Native tools | service | `componentTools` |
 | Third-party coding & desktop agents | AI gateway | service | (none) |
-| Third-party coding & desktop agents | Tool services | service | `componentTools` |
+| Third-party coding & desktop agents | Tool services | service | `componentToolServer` |
 | Third-party coding & desktop agents | Enterprise data | external | `componentDataSources` |
 | Third-party coding & desktop agents | Vendor service | provider | (none) |
 | Third-party coding & desktop agents | Source control | service | `componentDataSources` |
@@ -958,7 +1048,7 @@ Highlights below are Google's original mapping, not ours.
 | Personal autonomous agent | Policy & authorization | governance | (none) |
 | Personal autonomous agent | Supply-chain assurance | governance | (none) |
 | Personal autonomous agent | Observability & response | governance | (none) |
-| Personal autonomous agent | Tool services | service | `componentTools` |
+| Personal autonomous agent | Tool services | service | `componentToolServer` |
 | Personal autonomous agent | Enterprise data | external | `componentDataSources` |
 | Personal autonomous agent | Messaging platform | external | `componentDataSources` |
 | Personal autonomous agent | Model provider | provider | `componentModelServing` |
@@ -967,7 +1057,7 @@ Highlights below are Google's original mapping, not ours.
 | Enterprise AI chat with connectors | Vendor chat service | provider | `componentApplication` |
 | Enterprise AI chat with connectors | Tool services | service | `componentTools` |
 | Enterprise AI chat with connectors | AI gateway | service | (none) |
-| Enterprise AI chat with connectors | Tool services | service | `componentTools` |
+| Enterprise AI chat with connectors | Tool services | service | `componentToolServer` |
 | Enterprise AI chat with connectors | Enterprise data | external | `componentDataSources` |
 | Enterprise AI chat with connectors | Consumer product | external | `componentApplication` |
 | Enterprise AI chat with connectors | Open web | external | `componentDataSources` |
@@ -983,7 +1073,7 @@ Highlights below are Google's original mapping, not ours.
 | Coding & desktop session managed agent runtime | Native tools | provider | `componentTools` |
 | Coding & desktop session managed agent runtime | Vendor service | provider | `componentApplication` |
 | Coding & desktop session managed agent runtime | AI gateway | service | (none) |
-| Coding & desktop session managed agent runtime | Tool services | service | `componentTools` |
+| Coding & desktop session managed agent runtime | Tool services | service | `componentToolServer` |
 | Coding & desktop session managed agent runtime | Enterprise data | external | `componentDataSources` |
 | Coding & desktop session managed agent runtime | Public package sources | external | (none) |
 | Coding & desktop session managed agent runtime | Open web | external | `componentDataSources` |
@@ -1003,7 +1093,7 @@ Highlights below are Google's original mapping, not ours.
 | Hosted AI app builder | App data | external | `componentDataStorage` |
 | Hosted AI app builder | Tool services | service | `componentTools` |
 | Hosted AI app builder | Source control | service | `componentDataSources` |
-| Hosted AI app builder | Identity provider | service | (none) |
+| Hosted AI app builder | Identity provider | service | `componentIdentityProvider` |
 | Hosted AI app builder | Enterprise data | external | `componentDataSources` |
 | Hosted AI app builder | Model provider | provider | `componentModelServing` |
 | Hosted AI app builder | Public package sources | external | (none) |
@@ -1016,7 +1106,7 @@ Highlights below are Google's original mapping, not ours.
 | UI/low-code managed agent runtime | Agent builder platform | provider | `componentApplication` |
 | UI/low-code managed agent runtime | Tool services | service | `componentTools` |
 | UI/low-code managed agent runtime | AI gateway | service | (none) |
-| UI/low-code managed agent runtime | Tool services | service | `componentTools` |
+| UI/low-code managed agent runtime | Tool services | service | `componentToolServer` |
 | UI/low-code managed agent runtime | Enterprise data | external | `componentDataSources` |
 | UI/low-code managed agent runtime | Model provider | provider | `componentModelServing` |
 | UI/low-code managed agent runtime | Open web | external | `componentDataSources` |
@@ -1031,9 +1121,9 @@ Highlights below are Google's original mapping, not ours.
 | API/SDK managed agent runtime | Agent definition & code | service | `componentAgentSystemInstruction` |
 | API/SDK managed agent runtime | Source control | service | `componentDataSources` |
 | API/SDK managed agent runtime | AI gateway | service | (none) |
-| API/SDK managed agent runtime | Tool services | service | `componentTools` |
+| API/SDK managed agent runtime | Tool services | service | `componentToolServer` |
 | API/SDK managed agent runtime | Enterprise data | external | `componentDataSources` |
-| API/SDK managed agent runtime | Tool services | service | `componentTools` |
+| API/SDK managed agent runtime | Tool services | service | `componentToolServer` |
 | API/SDK managed agent runtime | Source control | service | `componentDataSources` |
 | API/SDK managed agent runtime | Public package sources | external | (none) |
 | API/SDK managed agent runtime | Open web | external | `componentDataSources` |
@@ -1049,7 +1139,7 @@ Highlights below are Google's original mapping, not ours.
 | Persistent managed agents | Tool services | service | `componentTools` |
 | Persistent managed agents | Source control | service | `componentDataSources` |
 | Persistent managed agents | AI gateway | service | (none) |
-| Persistent managed agents | Tool services | service | `componentTools` |
+| Persistent managed agents | Tool services | service | `componentToolServer` |
 | Persistent managed agents | Enterprise data | external | `componentDataSources` |
 | Persistent managed agents | Open web | external | `componentDataSources` |
 | Persistent managed agents | Source control | service | `componentDataSources` |
@@ -1109,7 +1199,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Claude Code on the web (cloud sessions) | anthropic | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 25 | 2026-12-05 |  |
 | Claude Cowork | anthropic | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 29 | 2026-12-05 |  |
 | Claude Cowork in the cloud | anthropic | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 21 | 2026-12-05 |  |
-| Claude (claude.ai) | anthropic | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 29 | 2026-12-05 |  |
+| Claude (claude.ai) | anthropic | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 30 | 2026-12-05 |  |
 | Claude Desktop (local MCP servers, desktop extensions and device policy) | anthropic | Third-party coding & desktop agents | 2026-10 | 19/19 | _none_ | 27 | 2026-12-05 |  |
 | Claude Duet | anthropic | Persistent managed agents | 2026-10 | 16/16 | _none_ | 8 | 2026-12-05 |  |
 | Claude for Microsoft 365 (Excel, PowerPoint, Word, Outlook add-ins) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 19 | 2026-12-05 |  |
@@ -1192,7 +1282,7 @@ Each first-party cloud architecture as built on each cloud (data/clouds/): the s
 
 - MITRE D3FEND 1.6.0: 42 canonical entries.
 - MITRE ATLAS 2026.10: 35 canonical entries.
-- 31/35 CoSAI controls have supporting mappings; this is not fulfillment.
+- 33/37 CoSAI controls have supporting mappings; this is not fulfillment.
 - 0 tool-mitigation rows require reassessment after migration.
 
 | CoSAI control | Mapping | Remaining requirement |
@@ -1215,6 +1305,6 @@ See [the profile and migration assessment](MITRE-CAPABILITY-GAPS.md) for scope a
 
 ## 7. NIST CSF 2.0 crosswalk
 
-34 of 35 CoSAI controls map onto a NIST CSF 2.0 category. CoSAI controls and their NIST AI RMF mappings remain unchanged.
+36 of 37 CoSAI controls map onto a NIST CSF 2.0 category. CoSAI controls and their NIST AI RMF mappings remain unchanged.
 
 CoSAI controls without a NIST CSF category mapping: User Transparency and Controls.

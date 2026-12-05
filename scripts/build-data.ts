@@ -66,7 +66,7 @@ import { BAND_DEVIATIONS, bandFor, cosaiBandFor, type BandId } from "../src/lib/
 import { ICON_NAMES } from "../src/lib/icon-names";
 import {
   ACTOR_IDS,
-  BANDS,
+  bandAt,
   BOXES,
   CONTAINMENT_EDGES,
   EDGE_DEVIATIONS,
@@ -79,7 +79,7 @@ const COSAI_DIR = join(ROOT, "data", "cosai");
 const OUT_DIR = join(ROOT, "src", "data", "generated");
 /** Served as /data/feed/: what /feed/ and site search load in the browser. Generated, never committed. */
 const PUBLIC_FEED_DIR = join(ROOT, "public", "data", "feed");
-const COSAI_REF = "afa43cd605674bcbaa5b1420f7b018ee23b4e8d6";
+const COSAI_REF = "622605a13fafaa2784acbdbe3f8d23ee22da4be7";
 
 const errors: string[] = [];
 const fail = (msg: string) => errors.push(msg);
@@ -1930,11 +1930,17 @@ function checkMapFidelity(components: Component[]) {
 
   // Band placement must match bandFor(), so any divergence from CoSAI's own classification
   // has to be declared in BAND_DEVIATIONS with a reason.
+  // A box belongs to the band its whole rectangle sits in; a box straddling two bands fails.
   const bandOfBox = new Map<string, BandId>();
-  for (const band of BANDS) {
-    for (const box of BOXES) {
-      if (box.y >= band.y && box.y < band.y + band.height) bandOfBox.set(box.id, band.id);
-    }
+  for (const box of BOXES) {
+    const corners = [
+      bandAt(box.x, box.y),
+      bandAt(box.x + box.w - 1, box.y),
+      bandAt(box.x, box.y + box.h - 1),
+      bandAt(box.x + box.w - 1, box.y + box.h - 1),
+    ];
+    if (corners[0] && corners.every((c) => c === corners[0])) bandOfBox.set(box.id, corners[0]);
+    else fail(`map bands: ${box.id} is not wholly inside one band`);
   }
   let deviations = 0;
   for (const component of components) {
@@ -1977,6 +1983,12 @@ function checkMapFidelity(components: Component[]) {
   const reverse = (edge: string) => edge.split(" -> ").reverse().join(" -> ");
 
   if (drawnEdges.size !== EDGES.length) fail("map edges: the same edge is drawn twice");
+  // A double-headed line stands for a pair CoSAI declares both ways: both halves are listed,
+  // on the same path, and both must be real.
+  for (const e of EDGES.filter((x) => x.both)) {
+    const twin = EDGES.find((x) => x.from === e.to && x.to === e.from);
+    if (!twin?.both || twin.d !== e.d) fail(`map edges: "${e.from} -> ${e.to}" is drawn both ways but its reverse is not listed on the same path`);
+  }
   for (const edge of drawnEdges) {
     if (cosaiEdges.has(edge)) continue;
     // A drawn edge CoSAI does not declare is only allowed if it is a declared direction
@@ -2034,7 +2046,14 @@ const FULL_LIST = new Set(FULL_LIST_FRAMEWORKS);
  * it — but the UI stops offering it, so nobody reads an obsolete edition by accident.
  */
 function markSuperseded(frameworks: Framework[]): Framework[] {
-  const replaced = new Set(frameworks.map((f) => f.supersedes).filter(Boolean) as string[]);
+  // CoSAI also uses `supersedes` for an edition of the same framework ("mitre-atlas@5.0.1"
+  // on mitre-atlas). That records the framework's own history, not a second framework to
+  // hide, so it is left out here.
+  const ownEdition = (f: Framework) =>
+    !!f.supersedes && (f.supersedes.startsWith(`${f.id}@`) || !!f.priorVersions?.includes(f.supersedes));
+  const replaced = new Set(
+    frameworks.filter((f) => !ownEdition(f)).map((f) => f.supersedes).filter(Boolean) as string[],
+  );
   const ids = new Set(frameworks.map((f) => f.id));
   if (ids.size !== frameworks.length) fail("framework ids must be unique");
   for (const id of replaced) {

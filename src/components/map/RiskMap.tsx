@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ACTORS,
   BAND_TOKENS,
+  BAND_LEFT,
   BAND_RIGHT,
   BANDS,
   BOXES,
@@ -15,10 +16,11 @@ import {
   RAILS,
   TOP_MARGIN,
   WIDTH,
+  bandAt,
   type Actor,
   type Box,
 } from "@/lib/map-layout";
-import { componentTitle } from "@/lib/data";
+import { componentById, componentTitle, components } from "@/lib/data";
 import type { Phase } from "@/lib/types";
 
 const PHASE_STYLE: Record<Phase, { stroke: string; fill: string; badge: string }> = {
@@ -38,9 +40,53 @@ const PHASE_STYLE: Record<Phase, { stroke: string; fill: string; badge: string }
 /** Browsing the map, not touring a risk: highlight without claiming a phase. */
 const SELECTION_STYLE = { stroke: "var(--ink)", fill: "var(--mist)", badge: "var(--ink)" };
 
-/** Which band a y coordinate falls in, for tinting group outlines. */
-const bandOf = (y: number) =>
-  BANDS.find((b) => y >= b.y && y < b.y + b.height)?.id ?? "application";
+/** Which band a point falls in, for tinting boxes and group outlines. */
+const bandOf = (x: number, y: number) => bandAt(x, y) ?? "application";
+
+/** How many components write to a lifted sink: its in-degree in CoSAI's edge list. */
+const writersOf = (id: string) =>
+  new Set([
+    ...(componentById.get(id)?.edges?.from ?? []),
+    ...components.filter((c) => c.edges?.to?.includes(id)).map((c) => c.id),
+  ]).size;
+
+/**
+ * Wrap a label into the fewest lines that fit the box, splitting where the longest line is
+ * shortest. Widths are estimated from the font size; the display face averages ~0.55em.
+ */
+function wrapLabel(label: string, width: number, size: number): string[] {
+  const perLine = Math.max(6, Math.floor((width - 14) / (size * 0.55)));
+  const words = label.split(" ");
+  if (label.length <= perLine || words.length === 1) return [label];
+  let best: string[] = [label];
+  let bestMax = Infinity;
+  // Two or three lines: try every split and keep the most balanced one that fits.
+  for (let i = 1; i < words.length; i++) {
+    const two = [words.slice(0, i).join(" "), words.slice(i).join(" ")];
+    const max = Math.max(...two.map((l) => l.length));
+    if (max <= perLine && max < bestMax) [best, bestMax] = [two, max];
+  }
+  if (bestMax !== Infinity) return best;
+  for (let i = 1; i < words.length - 1; i++) {
+    for (let j = i + 1; j < words.length; j++) {
+      const three = [words.slice(0, i), words.slice(i, j), words.slice(j)].map((w) => w.join(" "));
+      const max = Math.max(...three.map((l) => l.length));
+      if (max < bestMax) [best, bestMax] = [three, max];
+    }
+  }
+  if (bestMax <= perLine || words.length < 4) return best;
+  // A long title in a narrow, tall box: four lines.
+  for (let i = 1; i < words.length - 2; i++) {
+    for (let j = i + 1; j < words.length - 1; j++) {
+      for (let k = j + 1; k < words.length; k++) {
+        const four = [words.slice(0, i), words.slice(i, j), words.slice(j, k), words.slice(k)].map((w) => w.join(" "));
+        const max = Math.max(...four.map((l) => l.length));
+        if (max < bestMax) [best, bestMax] = [four, max];
+      }
+    }
+  }
+  return best;
+}
 
 interface RiskMapProps {
   phase: Phase;
@@ -284,7 +330,10 @@ export function RiskMap({
       <Groups onSelect={select} selected={active} />
 
       <g>
-        {EDGES.map((edge) => (
+        {EDGES.filter(
+          // A pair CoSAI declares both ways is listed twice on one path; draw it once.
+          (edge, i) => !edge.both || EDGES.findIndex((e) => e.both && e.d === edge.d) === i,
+        ).map((edge) => (
           <path
             key={`${edge.from}->${edge.to}`}
             d={edge.d}
@@ -293,6 +342,7 @@ export function RiskMap({
             strokeWidth={edge.soft ? 1.25 : 1.6}
             strokeDasharray={edge.soft ? "4 4" : undefined}
             markerEnd="url(#arrow)"
+            markerStart={edge.both ? "url(#arrow)" : undefined}
             opacity={edge.soft ? 0.6 : 0.95}
           />
         ))}
@@ -406,8 +456,8 @@ function ZoomControls({
     <g>
       {zoom !== 1 && (
         <text
-          x={938}
-          y={953}
+          x={WIDTH - 122}
+          y={HEIGHT - 19}
           textAnchor="end"
           fill="var(--ink-3)"
           style={{ font: "500 11px var(--font-mono-id), monospace" }}
@@ -418,7 +468,7 @@ function ZoomControls({
       {buttons.map((b, i) => (
         <g
           key={b.label}
-          transform={`translate(${979 + i * 32} 948)`}
+          transform={`translate(${WIDTH - 81 + i * 32} ${HEIGHT - 24})`}
           role="button"
           tabIndex={0}
           aria-label={b.label}
@@ -462,10 +512,30 @@ function Bands() {
         const label = band.label.toUpperCase();
         const fits = label.length * 9.8 < band.height - 8;
         const lines = fits ? [label] : label.split(" ");
+        const x0 = band.x ?? BAND_LEFT;
+        const w = band.width ?? BAND_RIGHT - BAND_LEFT;
+        if (band.x !== undefined) {
+          // A column band: the rail runs across its top and the label reads across it.
+          return (
+            <g key={band.id}>
+              <rect x={x0} y={band.y} width={w} height={band.height} rx={10} fill={t.fill} />
+              <rect x={x0} y={band.y} width={w} height={4} rx={2} fill={t.rail} />
+              <text
+                x={x0 + w / 2}
+                y={band.y + 26}
+                textAnchor="middle"
+                fill={t.rail}
+                style={{ font: "700 13.5px var(--font-mono-id), monospace", letterSpacing: "0.11em" }}
+              >
+                {label}
+              </text>
+            </g>
+          );
+        }
         return (
           <g key={band.id}>
-            <rect x={92} y={band.y} width={BAND_RIGHT - 92} height={band.height} rx={10} fill={t.fill} />
-            <rect x={92} y={band.y} width={4} height={band.height} rx={2} fill={t.rail} />
+            <rect x={x0} y={band.y} width={w} height={band.height} rx={10} fill={t.fill} />
+            <rect x={x0} y={band.y} width={4} height={band.height} rx={2} fill={t.rail} />
             {lines.map((line, i) => {
               const x = lines.length > 1 ? (i === 0 ? 60 : 76) : 74;
               return (
@@ -536,7 +606,7 @@ function Groups({
   return (
     <g>
       {GROUPS.map((group) => {
-        const t = BAND_TOKENS[bandOf(group.y)];
+        const t = BAND_TOKENS[bandOf(group.x, group.y)];
         const interactive = Boolean(onSelect);
         const active = selectedSet.has(group.id);
         return (
@@ -603,19 +673,22 @@ interface MapBoxProps {
 }
 
 function MapBox({ box, active, phase, style, showBadge, stepMark, onSelect }: MapBoxProps) {
-  const t = BAND_TOKENS[bandOf(box.y)];
+  const t = BAND_TOKENS[bandOf(box.x, box.y)];
   const interactive = Boolean(onSelect);
   const label = componentTitle(box.id);
-  const labelSize = box.emphasis ? 18 : box.compact ? 12 : 14;
+  const labelSize = box.emphasis ? 18 : box.compact ? 12 : box.group ? 15.5 : 14;
+  // A lifted sink states, under its title, how many components write to it.
+  const sublabel = box.liftedSink ? `${writersOf(box.id)} components write here` : box.sublabel;
 
-  // Group boxes carry their title at the top, leaving room for the children inside.
-  const titleY = box.group ? box.y + 22 : box.y + box.h / 2;
+  // Long labels wrap onto as few lines as fit the box.
+  const lines = wrapLabel(label, box.w, labelSize);
+  const lineHeight = Math.round(labelSize * 1.15);
 
-  // Long labels in narrow boxes wrap onto two lines.
-  const words = label.split(" ");
-  const wrap = !box.emphasis && !box.compact && !box.group && label.length > 18 && box.w < 220;
-  const mid = Math.ceil(words.length / 2);
-  const lines = wrap ? [words.slice(0, mid).join(" "), words.slice(mid).join(" ")] : [label];
+  // Group boxes carry their title at the top, leaving room for the children inside; a box
+  // with a note under its title shifts the title up to make room.
+  const titleY = box.group
+    ? box.y + 22
+    : box.y + box.h / 2 - (sublabel ? 8 : 0) - ((lines.length - 1) * lineHeight) / 2;
 
   return (
     <g
@@ -660,25 +733,23 @@ function MapBox({ box, active, phase, style, showBadge, stepMark, onSelect }: Ma
         dominantBaseline="central"
         fill={active ? "var(--ink)" : box.group ? "var(--ink-2)" : "var(--ink)"}
         style={{
-          font: `${box.emphasis || box.group ? 700 : 600} ${
-            box.group ? 15.5 : labelSize
-          }px var(--font-display), sans-serif`,
+          font: `${box.emphasis || box.group ? 700 : 600} ${labelSize}px var(--font-display), sans-serif`,
           letterSpacing: box.emphasis ? "-0.01em" : "0",
           pointerEvents: "none",
           transition: "fill 200ms",
         }}
       >
         {lines.map((line, i) => (
-          <tspan key={i} x={box.x + box.w / 2} dy={i === 0 ? (lines.length > 1 ? -8 : 0) : 16}>
+          <tspan key={i} x={box.x + box.w / 2} dy={i === 0 ? 0 : lineHeight}>
             {line}
           </tspan>
         ))}
       </text>
 
-      {box.sublabel && (
+      {sublabel && (
         <text
           x={box.x + box.w / 2}
-          y={box.y + 39}
+          y={box.group ? box.y + 39 : titleY + (lines.length - 1) * lineHeight + 18}
           textAnchor="middle"
           dominantBaseline="central"
           fill="var(--ink-3)"
@@ -688,7 +759,7 @@ function MapBox({ box, active, phase, style, showBadge, stepMark, onSelect }: Ma
             pointerEvents: "none",
           }}
         >
-          {box.sublabel}
+          {sublabel}
         </text>
       )}
 

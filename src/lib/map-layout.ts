@@ -1,10 +1,11 @@
 /**
  * Hand-authored SVG geometry for the CoSAI Risk Map.
  *
- * ONE diagram, all 23 CoSAI components, laid out in the stacked style of the original SAIF
- * map — four bands, model creation flowing bottom-up into the model, model usage above it,
- * and the agent expanded into the perception / orchestration / rendering frame SAIF used
- * for its agent view.
+ * ONE diagram, all 42 CoSAI components (the October 2026 agentic component model), laid out
+ * in the stacked style of the original SAIF map — model creation flowing bottom-up into the
+ * model, model usage above it, and the agent expanded into the perception / reasoning /
+ * rendering frame SAIF used for its agent view. CoSAI's External tools category sits in a
+ * column on the right, where SAIF drew the external sources an agent reaches out to.
  *
  * What the build enforces (see checkMapFidelity in scripts/build-data.ts):
  *
@@ -15,17 +16,17 @@
  *                     drawn or listed in UNDRAWN_EDGES with a reason. Nothing invented,
  *                     nothing silently dropped.
  *
- * On (3): SAIF's diagram is readable because it draws the primary flow and leaves secondary
- * paths implied. Drawing all 32 CoSAI edges turns the picture into a wiring diagram, so a few
- * that duplicate a route already on the map are deliberately omitted. Every one of them stays
+ * On (3): CoSAI's October release declares 96 edges. Drawing all of them turns the picture
+ * into a wiring diagram, and CoSAI's own generated diagram does not draw them all either
+ * (its ADR-036 lifts the audit sink and routes the identity fan-out through ports). The
+ * same three families are left undrawn here, each with its reason: writes into the audit
+ * record repository, the identity and authorization consults CoSAI's ADR-030 D9 types as
+ * "consult" rather than data flow, and the runtime-hosting substrate. Every one of them stays
  * visible on the Components tab, which lists each component's full "receives from / sends to".
  *
- * ROUTING CONVENTION. The application's round trip through the model handlers is drawn as two
- * short arrows meeting the Agent group's edge, following SAIF — the group stands in for
- * whatever inside it is the real endpoint. Routing them to their exact component means
- * dragging a line around the whole agent, which is what made an earlier version unreadable.
- * The declared endpoints in the data are unchanged and still checked; only the drawn geometry
- * is abbreviated.
+ * Arrows drawn dashed (`soft`) are the consult and containment edges ADR-030 D9 says are not
+ * data flow; `both` draws a mirrored pair CoSAI declares in each direction as one double-headed
+ * line, as CoSAI's own emitter collapses them.
  */
 import type { BandId } from "./bands";
 
@@ -38,6 +39,9 @@ export interface Band {
   sublabel: string;
   y: number;
   height: number;
+  /** A column band beside the others rather than a full-width row; labelled across its top. */
+  x?: number;
+  width?: number;
 }
 
 export interface Box {
@@ -55,12 +59,14 @@ export interface Box {
   emphasis?: boolean;
   /** Smaller type for the thin orchestration bars. */
   compact?: boolean;
+  /** A sink whose incoming edges are lifted: the box states how many components write to it. */
+  liftedSink?: boolean;
 }
 
 /**
- * A grouping box. Not a CoSAI component — CoSAI has no single "Agent" element, only the
- * ten components that make one up — but it is the shape practitioners point at, so it is
- * drawn as a parent box and can be selected for an explanation of what it contains.
+ * A grouping box. Not a CoSAI component — CoSAI's Agent is a subcategory, not one element —
+ * but it is the shape practitioners point at, so it is drawn as a parent box and can be
+ * selected for an explanation of what it contains.
  */
 export interface Group {
   id: string;
@@ -79,8 +85,10 @@ export interface Edge {
   from: string;
   to: string;
   d: string;
-  /** Dashed: context flow rather than the primary pipeline. */
+  /** Dashed: a consult or containment relation (CoSAI ADR-030 D9), not a data flow. */
   soft?: boolean;
+  /** CoSAI declares this edge in both directions; drawn once with a head at each end. */
+  both?: boolean;
 }
 
 export interface Caption {
@@ -91,10 +99,14 @@ export interface Caption {
   small?: boolean;
 }
 
-export const WIDTH = 1060;
+export const WIDTH = 1226;
+/** Left edge of the coloured bands; the rails and band labels sit to its left. */
+export const BAND_LEFT = 92;
+/** Right edge of the Application and Model bands; the External tools column sits beyond. */
+export const MAIN_RIGHT = 920;
 /** Right edge of the coloured bands. Boundary actors sit outside this, to read as external. */
-export const BAND_RIGHT = 980;
-export const HEIGHT = 972;
+export const BAND_RIGHT = 1170;
+export const HEIGHT = 1054;
 /** Headroom above the diagram for the User actor, which sits outside the system. */
 export const TOP_MARGIN = 48;
 
@@ -104,51 +116,80 @@ export const BANDS: Band[] = [
     label: "Application",
     sublabel: "Application core · Agent",
     y: 26,
-    height: 444,
+    height: 418,
+    width: MAIN_RIGHT - BAND_LEFT,
   },
-  { id: "model", label: "Model", sublabel: "Model core", y: 482, height: 78 },
+  {
+    id: "externalTools",
+    label: "External Tools",
+    sublabel: "Tool network controls · Tool invocation path",
+    x: 932,
+    width: BAND_RIGHT - 932,
+    y: 152,
+    height: 404,
+  },
+  {
+    id: "model",
+    label: "Model",
+    sublabel: "Model core",
+    y: 456,
+    height: 100,
+    width: MAIN_RIGHT - BAND_LEFT,
+  },
   {
     id: "modelInfrastructure",
-    label: "Model Infrastructure",
-    sublabel: "Deployment · Training",
-    y: 572,
-    height: 150,
+    label: "Infrastructure",
+    sublabel: "Deployment · Registries · Identity · Training",
+    y: 568,
+    height: 236,
   },
   {
     id: "dataInfrastructure",
     label: "Data Infrastructure",
     sublabel: "Data components",
-    y: 734,
+    y: 816,
     height: 208,
   },
 ];
 
+/** The band a point falls in. Column bands are checked first, since they sit beside rows. */
+export function bandAt(x: number, y: number): BandId | undefined {
+  const inside = (b: Band) =>
+    y >= b.y &&
+    y < b.y + b.height &&
+    x >= (b.x ?? BAND_LEFT) &&
+    x < (b.x ?? BAND_LEFT) + (b.width ?? BAND_RIGHT - BAND_LEFT);
+  return BANDS.find((b) => b.x !== undefined && inside(b))?.id ?? BANDS.find(inside)?.id;
+}
+
 export const RAILS = [
-  { label: "Model usage", y: 26, height: 534 },
-  { label: "Model creation", y: 572, height: 370 },
+  { label: "Model usage", y: 26, height: 530 },
+  { label: "Model creation", y: 568, height: 456 },
 ];
 
 export const GROUPS: Group[] = [
   {
     id: "agent",
     label: "Agent",
-    x: 216,
-    y: 112,
-    w: 730,
-    h: 274,
+    x: 122,
+    y: 150,
+    w: 790,
+    h: 282,
     band: "application",
-    hint: "CoSAI has no single Agent component. An agent is this set of components working together — perception, a reasoning core, orchestration over tools and memory, and rendering.",
+    hint: "CoSAI's Agent components — perception, a reasoning core, rendering, a consent surface, the agent's network enforcement point and its tool transport — with the orchestration over memory and retrieval that SAIF drew inside the agent.",
     members: [
       "componentAgentInputHandling",
       "componentAgentSystemInstruction",
       "componentAgentUserQuery",
       "componentReasoningCore",
-      "componentOrchestrationInputHandling",
-      "componentTools",
-      "componentRAGContent",
-      "componentMemory",
-      "componentOrchestrationOutputHandling",
+      "componentAgentConsentSurface",
       "componentAgentOutputHandling",
+      "componentAgentNetworkPolicyEnforcementPoint",
+      "componentAgentToolTransport",
+      "componentOrchestrationInputHandling",
+      "componentMemory",
+      "componentRAGContent",
+      "componentOrchestrationOutputHandling",
     ],
   },
 ];
@@ -156,95 +197,158 @@ export const GROUPS: Group[] = [
 export const GROUP_IDS = GROUPS.map((g) => g.id);
 
 export const BOXES: Box[] = [
-  // --- Application core ---------------------------------------------------------------
-  { id: "componentApplication", x: 240, y: 40, w: 640, h: 42, emphasis: true },
+  // --- Application core -----------------------------------------------------------------
+  // CoSAI's application loop: in through the network enforcement point and input handling,
+  // out through output handling and back to the enforcement point, with the consent surface
+  // between output and input.
+  { id: "componentApplicationNetworkPolicyEnforcementPoint", x: 116, y: 36, w: 172, h: 102 },
+  { id: "componentApplicationInputHandling", x: 312, y: 36, w: 210, h: 26, compact: true },
+  { id: "componentApplicationConsentSurface", x: 312, y: 74, w: 210, h: 26, compact: true },
+  { id: "componentApplicationOutputHandling", x: 312, y: 112, w: 210, h: 26, compact: true },
+  { id: "componentApplication", x: 548, y: 36, w: 200, h: 102, emphasis: true },
 
-  // --- Agent · perception --------------------------------------------------------------
-  // Perception is a parent box: CoSAI routes System Instructions, User Query, the
-  // Application and the Model all into it, and SAIF drew it containing the first two.
-  { id: "componentAgentInputHandling", sublabel: "Input Transformation", group: true, x: 246, y: 144, w: 180, h: 156 },
-  { id: "componentAgentSystemInstruction", x: 258, y: 198, w: 156, h: 40 },
-  { id: "componentAgentUserQuery", x: 258, y: 246, w: 156, h: 40 },
+  // --- Agent · perception, reasoning, rendering ------------------------------------------
+  // Perception is a parent box: CoSAI routes System Instructions and User Query into it, and
+  // SAIF drew it containing them.
+  { id: "componentAgentInputHandling", sublabel: "Input Transformation", group: true, x: 134, y: 198, w: 160, h: 136 },
+  { id: "componentAgentSystemInstruction", x: 144, y: 248, w: 140, h: 38 },
+  { id: "componentAgentUserQuery", x: 144, y: 290, w: 140, h: 38 },
+  { id: "componentReasoningCore", x: 312, y: 212, w: 160, h: 54, emphasis: true },
+  { id: "componentAgentConsentSurface", x: 312, y: 280, w: 160, h: 54 },
+  { id: "componentAgentOutputHandling", sublabel: "Output Transformation", group: true, x: 490, y: 198, w: 160, h: 136 },
 
-  // --- Agent · orchestration -----------------------------------------------------------
-  { id: "componentOrchestrationInputHandling", x: 470, y: 144, w: 220, h: 24, compact: true },
-  { id: "componentTools", x: 470, y: 176, w: 220, h: 32 },
-  { id: "componentRAGContent", x: 470, y: 214, w: 220, h: 32 },
-  { id: "componentMemory", x: 470, y: 252, w: 220, h: 32 },
-  { id: "componentOrchestrationOutputHandling", x: 470, y: 292, w: 220, h: 24, compact: true },
+  // --- Agent · the agent's gate and its wire to the tools ---------------------------------
+  { id: "componentAgentNetworkPolicyEnforcementPoint", x: 672, y: 198, w: 130, h: 136 },
+  { id: "componentAgentToolTransport", x: 818, y: 198, w: 86, h: 136 },
 
-  // --- Agent · rendering and core ------------------------------------------------------
-  { id: "componentAgentOutputHandling", sublabel: "Output Transformation", group: true, x: 750, y: 144, w: 180, h: 156 },
-  { id: "componentReasoningCore", x: 420, y: 330, w: 320, h: 46, emphasis: true },
+  // --- Agent · orchestration ---------------------------------------------------------------
+  { id: "componentOrchestrationInputHandling", x: 134, y: 362, w: 130, h: 60 },
+  { id: "componentMemory", x: 282, y: 362, w: 226, h: 20, compact: true },
+  { id: "componentRAGContent", x: 282, y: 392, w: 226, h: 30, compact: true },
+  { id: "componentOrchestrationOutputHandling", x: 526, y: 362, w: 130, h: 60 },
 
-  // --- Application core, model-facing --------------------------------------------------
-  // CoSAI files these under the application, and their only edges are to and from the model:
-  // they are application-owned guards on the model boundary, which is what the labels say.
-  { id: "componentApplicationInputHandling", x: 240, y: 430, w: 260, h: 34 },
-  { id: "componentApplicationOutputHandling", x: 620, y: 430, w: 260, h: 34 },
+  // --- External tools ------------------------------------------------------------------------
+  { id: "componentToolNetworkPolicyEnforcementPoint", x: 944, y: 240, w: 214, h: 52 },
+  { id: "componentToolInputHandling", x: 944, y: 316, w: 102, h: 44 },
+  { id: "componentToolOutputHandling", x: 1056, y: 316, w: 102, h: 44 },
+  { id: "componentAuthorizationPolicyEnforcementPoint", x: 944, y: 378, w: 150, h: 62 },
+  { id: "componentToolServer", x: 944, y: 462, w: 214, h: 30 },
+  { id: "componentTools", x: 944, y: 508, w: 214, h: 36 },
 
-  // --- Model core -----------------------------------------------------------------------
-  { id: "componentTheModel", x: 240, y: 494, w: 640, h: 54, emphasis: true },
+  // --- Model core ------------------------------------------------------------------------------
+  // Serving is the model's only runtime door: everything reaching the model arrives through it.
+  { id: "componentModelServing", x: 134, y: 470, w: 486, h: 58 },
+  { id: "componentTheModel", x: 650, y: 470, w: 258, h: 58, emphasis: true },
 
-  // --- Model infrastructure --------------------------------------------------------------
-  { id: "componentModelStorage", x: 200, y: 586, w: 280, h: 40 },
-  { id: "componentModelServing", x: 640, y: 586, w: 280, h: 40 },
-  { id: "componentModelEvaluation", x: 176, y: 650, w: 200, h: 46 },
-  { id: "componentModelTrainingTuning", x: 440, y: 650, w: 220, h: 46 },
-  { id: "componentModelFrameworksAndCode", x: 720, y: 650, w: 220, h: 46 },
+  // --- Infrastructure · registries and storage, beneath serving -----------------------------
+  { id: "componentModelRegistry", x: 300, y: 584, w: 150, h: 44 },
+  { id: "componentModelStorage", x: 466, y: 584, w: 140, h: 36 },
 
-  // --- Data infrastructure ----------------------------------------------------------------
-  { id: "componentDataStorage", x: 300, y: 752, w: 520, h: 38 },
-  { id: "componentTrainingData", x: 300, y: 798, w: 520, h: 38 },
-  { id: "componentDataFilteringAndProcessing", x: 270, y: 844, w: 580, h: 38 },
-  { id: "componentDataSources", x: 200, y: 890, w: 720, h: 38, emphasis: true },
+  // --- Infrastructure · identity ---------------------------------------------------------------
+  { id: "componentIdentityProvider", x: 134, y: 584, w: 150, h: 36 },
+  { id: "componentAuthorizationPolicyDecisionPoint", x: 134, y: 632, w: 150, h: 58 },
+  { id: "componentFederationProxy", x: 134, y: 706, w: 150, h: 46 },
+
+  // --- Infrastructure · the audit sink --------------------------------------------------------
+  { id: "componentAuditRecordRepository", x: 300, y: 662, w: 320, h: 60, liftedSink: true },
+
+  // --- Infrastructure · training, beneath the model ------------------------------------------
+  { id: "componentModelTrainingTuning", x: 700, y: 662, w: 160, h: 44 },
+  { id: "componentModelFrameworksAndCode", x: 630, y: 740, w: 142, h: 44 },
+  { id: "componentModelEvaluation", x: 790, y: 740, w: 118, h: 44 },
+
+  // --- Infrastructure · tool registry and hosting, beneath the tools ---------------------------
+  { id: "componentToolRegistry", x: 944, y: 584, w: 214, h: 34 },
+  { id: "componentToolHosting", x: 944, y: 650, w: 102, h: 40 },
+  { id: "componentRuntimeHosting", x: 1056, y: 650, w: 102, h: 40 },
+  { id: "componentIsolationRuntime", x: 944, y: 716, w: 214, h: 40 },
+
+  // --- Data infrastructure ----------------------------------------------------------------------
+  { id: "componentDataStorage", x: 300, y: 834, w: 520, h: 38 },
+  { id: "componentTrainingData", x: 300, y: 880, w: 520, h: 38 },
+  { id: "componentDataFilteringAndProcessing", x: 270, y: 926, w: 580, h: 38 },
+  { id: "componentDataSources", x: 200, y: 972, w: 720, h: 38, emphasis: true },
 ];
 
 /**
- * 26 of CoSAI's 32 edges. Routed short and local, in SAIF's idiom. The other six are the
- * two shown by nesting and the four listed as deliberately undrawn, below.
+ * CoSAI's edges that are drawn. Routed short and local, in SAIF's idiom. The rest are shown
+ * by nesting (CONTAINMENT_EDGES) or listed with a reason (UNDRAWN_EDGES).
  */
 export const EDGES: Edge[] = [
   // --- Model creation, bottom up -------------------------------------------------------
-  { from: "componentDataSources", to: "componentDataFilteringAndProcessing", d: "M 560 890 L 560 884" },
-  { from: "componentDataFilteringAndProcessing", to: "componentTrainingData", d: "M 560 844 L 560 838" },
-  { from: "componentTrainingData", to: "componentDataStorage", d: "M 560 798 L 560 792" },
-  { from: "componentDataStorage", to: "componentModelTrainingTuning", d: "M 560 752 L 560 698" },
-  { from: "componentModelEvaluation", to: "componentModelTrainingTuning", d: "M 376 673 L 438 673" },
-  { from: "componentModelFrameworksAndCode", to: "componentModelTrainingTuning", d: "M 720 673 L 662 673" },
-  { from: "componentModelTrainingTuning", to: "componentTheModel", d: "M 560 650 L 560 550" },
-  { from: "componentTheModel", to: "componentModelEvaluation", d: "M 280 548 L 280 562 L 150 562 L 150 673 L 174 673" },
-  { from: "componentModelStorage", to: "componentTheModel", d: "M 340 586 L 340 550" },
-  { from: "componentModelServing", to: "componentTheModel", d: "M 780 586 L 780 550" },
+  { from: "componentDataSources", to: "componentDataFilteringAndProcessing", d: "M 560 972 L 560 966" },
+  { from: "componentDataFilteringAndProcessing", to: "componentTrainingData", d: "M 560 926 L 560 920" },
+  { from: "componentTrainingData", to: "componentDataStorage", d: "M 560 880 L 560 874" },
+  { from: "componentDataStorage", to: "componentModelTrainingTuning", d: "M 780 834 L 780 708" },
+  { from: "componentModelFrameworksAndCode", to: "componentModelTrainingTuning", d: "M 709 740 L 709 708" },
+  { from: "componentModelEvaluation", to: "componentModelTrainingTuning", d: "M 849 740 L 849 708" },
+  { from: "componentModelTrainingTuning", to: "componentTheModel", d: "M 780 662 L 780 530" },
+  { from: "componentTheModel", to: "componentModelEvaluation", d: "M 890 528 L 890 738" },
+  { from: "componentModelTrainingTuning", to: "componentModelStorage", d: "M 700 684 L 636 684 L 636 642 L 536 642 L 536 622" },
+  { from: "componentModelTrainingTuning", to: "componentModelRegistry", d: "M 700 684 L 636 684 L 636 642 L 375 642 L 375 630" },
+  { from: "componentModelRegistry", to: "componentModelStorage", d: "M 450 602 L 464 602" },
+  { from: "componentModelRegistry", to: "componentModelServing", d: "M 375 584 L 375 530" },
+  { from: "componentModelStorage", to: "componentModelServing", d: "M 536 584 L 536 530" },
 
-  // --- Application core round trip through the model ------------------------------------
-  // Drawn in SAIF's direction; CoSAI declares these four the other way round. See
-  // EDGE_DEVIATIONS for the reasoning.
-  { from: "componentApplication", to: "componentApplicationInputHandling", d: "M 370 388 L 370 428" },
-  { from: "componentApplicationInputHandling", to: "componentTheModel", d: "M 370 464 L 370 492" },
-  { from: "componentTheModel", to: "componentApplicationOutputHandling", d: "M 750 494 L 750 466" },
-  { from: "componentApplicationOutputHandling", to: "componentApplication", d: "M 750 428 L 750 388" },
+  // --- The model's only runtime door ------------------------------------------------------
+  { from: "componentModelServing", to: "componentTheModel", both: true, d: "M 622 499 L 648 499" },
+  { from: "componentTheModel", to: "componentModelServing", both: true, d: "M 622 499 L 648 499" },
 
-  // --- The application drives the agent, and the agent answers back ----------------------
-  // Straight into Perception and straight out of Rendering, as SAIF drew it.
-  { from: "componentApplication", to: "componentAgentInputHandling", d: "M 336 84 L 336 142" },
-  { from: "componentAgentOutputHandling", to: "componentApplication", d: "M 840 142 L 840 84" },
+  // --- Application core -------------------------------------------------------------------
+  { from: "componentApplicationNetworkPolicyEnforcementPoint", to: "componentApplicationInputHandling", d: "M 288 49 L 310 49" },
+  { from: "componentApplicationInputHandling", to: "componentApplication", d: "M 522 49 L 546 49" },
+  { from: "componentApplication", to: "componentApplicationOutputHandling", d: "M 548 125 L 524 125" },
+  { from: "componentApplicationOutputHandling", to: "componentApplicationNetworkPolicyEnforcementPoint", d: "M 312 125 L 290 125" },
+  { from: "componentApplicationOutputHandling", to: "componentApplicationConsentSurface", d: "M 417 112 L 417 102" },
+  { from: "componentApplicationConsentSurface", to: "componentApplicationInputHandling", d: "M 417 74 L 417 64" },
 
-  // --- Inside the agent -------------------------------------------------------------------
-  { from: "componentAgentInputHandling", to: "componentReasoningCore", d: "M 336 302 L 336 353 L 418 353" },
-  { from: "componentReasoningCore", to: "componentAgentOutputHandling", d: "M 742 353 L 840 353 L 840 302" },
+  // --- The application's gate: to the agent's gate and to serving --------------------------
+  { from: "componentApplicationNetworkPolicyEnforcementPoint", to: "componentAgentNetworkPolicyEnforcementPoint", both: true, d: "M 202 140 L 202 144 L 737 144 L 737 196" },
+  { from: "componentAgentNetworkPolicyEnforcementPoint", to: "componentApplicationNetworkPolicyEnforcementPoint", both: true, d: "M 202 140 L 202 144 L 737 144 L 737 196" },
+  { from: "componentApplicationNetworkPolicyEnforcementPoint", to: "componentModelServing", both: true, d: "M 114 87 L 104 87 L 104 499 L 132 499" },
+  { from: "componentModelServing", to: "componentApplicationNetworkPolicyEnforcementPoint", both: true, d: "M 114 87 L 104 87 L 104 499 L 132 499" },
 
-  // --- The reasoning core drives orchestration and reads the result -----------------------
-  { from: "componentReasoningCore", to: "componentOrchestrationInputHandling", d: "M 700 334 L 720 334 L 720 156 L 692 156" },
-  { from: "componentOrchestrationOutputHandling", to: "componentReasoningCore", d: "M 470 304 L 444 304 L 444 344 L 418 344" },
+  // --- Inside the agent ----------------------------------------------------------------------
+  { from: "componentAgentNetworkPolicyEnforcementPoint", to: "componentAgentInputHandling", d: "M 690 198 L 690 186 L 214 186 L 214 196" },
+  { from: "componentAgentInputHandling", to: "componentReasoningCore", d: "M 294 239 L 310 239" },
+  { from: "componentReasoningCore", to: "componentAgentOutputHandling", d: "M 472 239 L 488 239" },
+  { from: "componentAgentOutputHandling", to: "componentAgentNetworkPolicyEnforcementPoint", d: "M 650 250 L 670 250" },
+  { from: "componentAgentOutputHandling", to: "componentAgentConsentSurface", d: "M 490 307 L 474 307" },
+  { from: "componentAgentConsentSurface", to: "componentAgentInputHandling", d: "M 312 307 L 296 307" },
 
-  // --- Orchestration bus: in to each resource, each resource back out ----------------------
-  { from: "componentOrchestrationInputHandling", to: "componentTools", d: "M 470 158 L 452 158 L 452 192 L 468 192" },
-  { from: "componentOrchestrationInputHandling", to: "componentRAGContent", d: "M 470 158 L 452 158 L 452 230 L 468 230" },
-  { from: "componentOrchestrationInputHandling", to: "componentMemory", d: "M 470 158 L 452 158 L 452 268 L 468 268" },
-  { from: "componentTools", to: "componentOrchestrationOutputHandling", d: "M 690 192 L 708 192 L 708 304 L 692 304" },
-  { from: "componentRAGContent", to: "componentOrchestrationOutputHandling", d: "M 690 230 L 708 230 L 708 304 L 692 304" },
-  { from: "componentMemory", to: "componentOrchestrationOutputHandling", d: "M 690 268 L 708 268 L 708 304 L 692 304" },
+  // --- The agent's gate: to serving and out along the tool wire ------------------------------
+  { from: "componentAgentNetworkPolicyEnforcementPoint", to: "componentModelServing", both: true, d: "M 737 336 L 737 446 L 604 446 L 604 468" },
+  { from: "componentModelServing", to: "componentAgentNetworkPolicyEnforcementPoint", both: true, d: "M 737 336 L 737 446 L 604 446 L 604 468" },
+  { from: "componentAgentNetworkPolicyEnforcementPoint", to: "componentAgentToolTransport", both: true, d: "M 804 266 L 816 266" },
+  { from: "componentAgentToolTransport", to: "componentAgentNetworkPolicyEnforcementPoint", both: true, d: "M 804 266 L 816 266" },
+  { from: "componentAgentToolTransport", to: "componentToolNetworkPolicyEnforcementPoint", both: true, d: "M 906 266 L 942 266" },
+  { from: "componentToolNetworkPolicyEnforcementPoint", to: "componentAgentToolTransport", both: true, d: "M 906 266 L 942 266" },
+
+  // --- Orchestration, reached through serving --------------------------------------------------
+  { from: "componentModelServing", to: "componentOrchestrationInputHandling", d: "M 199 470 L 199 424" },
+  { from: "componentOrchestrationInputHandling", to: "componentMemory", d: "M 264 372 L 280 372" },
+  { from: "componentOrchestrationInputHandling", to: "componentRAGContent", d: "M 264 407 L 280 407" },
+  { from: "componentOrchestrationInputHandling", to: "componentOrchestrationOutputHandling", d: "M 264 387 L 524 387" },
+  { from: "componentMemory", to: "componentOrchestrationOutputHandling", d: "M 508 372 L 524 372" },
+  { from: "componentRAGContent", to: "componentOrchestrationOutputHandling", d: "M 508 407 L 524 407" },
+  { from: "componentOrchestrationOutputHandling", to: "componentModelServing", d: "M 580 422 L 580 468" },
+
+  // --- External tools: in through the tool gate, authorized, served, and back out --------------
+  { from: "componentToolNetworkPolicyEnforcementPoint", to: "componentToolInputHandling", d: "M 995 292 L 995 314" },
+  { from: "componentToolInputHandling", to: "componentAuthorizationPolicyEnforcementPoint", d: "M 995 360 L 995 376" },
+  { from: "componentAuthorizationPolicyEnforcementPoint", to: "componentToolServer", d: "M 995 440 L 995 460" },
+  { from: "componentToolServer", to: "componentToolOutputHandling", d: "M 1126 462 L 1126 362" },
+  { from: "componentToolOutputHandling", to: "componentToolNetworkPolicyEnforcementPoint", d: "M 1107 316 L 1107 294" },
+  { from: "componentToolServer", to: "componentTools", both: true, d: "M 1051 494 L 1051 506" },
+  { from: "componentTools", to: "componentToolServer", both: true, d: "M 1051 494 L 1051 506" },
+  { from: "componentTools", to: "componentToolRegistry", d: "M 1051 544 L 1051 582" },
+  { from: "componentToolHosting", to: "componentToolServer", d: "M 944 670 L 938 670 L 938 477 L 942 477" },
+
+  // --- Consult and containment edges drawn where they stay local (CoSAI ADR-030 D9) ------------
+  { from: "componentIdentityProvider", to: "componentAuthorizationPolicyDecisionPoint", soft: true, d: "M 209 620 L 209 630" },
+  { from: "componentIdentityProvider", to: "componentFederationProxy", soft: true, d: "M 134 602 L 124 602 L 124 729 L 132 729" },
+  { from: "componentIsolationRuntime", to: "componentToolHosting", soft: true, d: "M 995 716 L 995 692" },
+  { from: "componentIsolationRuntime", to: "componentRuntimeHosting", soft: true, d: "M 1107 716 L 1107 692" },
 ];
 
 /**
@@ -264,73 +368,93 @@ export const CONTAINMENT_EDGES: { from: string; to: string; reason: string }[] =
   },
 ];
 
+/** The components that write their records into the audit record repository. */
+const AUDIT_WRITERS = [
+  "componentAgentInputHandling",
+  "componentAgentNetworkPolicyEnforcementPoint",
+  "componentAgentOutputHandling",
+  "componentApplication",
+  "componentApplicationInputHandling",
+  "componentApplicationNetworkPolicyEnforcementPoint",
+  "componentApplicationOutputHandling",
+  "componentAuthorizationPolicyDecisionPoint",
+  "componentAuthorizationPolicyEnforcementPoint",
+  "componentFederationProxy",
+  "componentIdentityProvider",
+  "componentModelRegistry",
+  "componentModelServing",
+  "componentOrchestrationInputHandling",
+  "componentOrchestrationOutputHandling",
+  "componentReasoningCore",
+  "componentToolInputHandling",
+  "componentToolNetworkPolicyEnforcementPoint",
+  "componentToolOutputHandling",
+  "componentToolRegistry",
+  "componentToolServer",
+  "componentTools",
+];
+
+const AUDIT_REASON =
+  "Every component that makes or enforces a decision writes its record to the Audit Record " +
+  "Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing " +
+  "them (its ADR-036), because a line from each writer buries the flows the map exists to " +
+  "show; the box states how many components write to it.";
+
+const CONSULT_REASON =
+  "Identity and authorization are consulted by the enforcement points for a verdict; they do " +
+  "not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data " +
+  "flow, and its own diagram collapses the fan-out into one \"identity & authz\" broadcast. " +
+  "Drawing each one would run a line from the infrastructure band to every gate on the map.";
+
+const HOSTING_REASON =
+  "Runtime Hosting is the substrate the application, the agent's reasoning core and model " +
+  "serving run on, not a flow between them. CoSAI's own diagram routes it through a single " +
+  "\"runtime hosting\" port rather than lines; here the box sits with the rest of Deployment.";
+
 /**
  * CoSAI edges deliberately not drawn. Each still appears on the Components tab under the
  * component's "receives from / sends to". The build requires every undrawn edge to be here.
  */
 export const UNDRAWN_EDGES: { from: string; to: string; reason: string }[] = [
+  ...AUDIT_WRITERS.map((from) => ({ from, to: "componentAuditRecordRepository", reason: AUDIT_REASON })),
+  ...[
+    "componentAgentNetworkPolicyEnforcementPoint",
+    "componentApplicationNetworkPolicyEnforcementPoint",
+    "componentToolNetworkPolicyEnforcementPoint",
+    "componentModelServing",
+  ].map((to) => ({ from: "componentIdentityProvider", to, reason: CONSULT_REASON })),
+  ...[
+    "componentAgentNetworkPolicyEnforcementPoint",
+    "componentApplicationNetworkPolicyEnforcementPoint",
+    "componentToolNetworkPolicyEnforcementPoint",
+    "componentAuthorizationPolicyEnforcementPoint",
+    "componentModelServing",
+  ].map((to) => ({ from: "componentAuthorizationPolicyDecisionPoint", to, reason: CONSULT_REASON })),
+  ...[
+    "componentAgentNetworkPolicyEnforcementPoint",
+    "componentToolNetworkPolicyEnforcementPoint",
+  ].map((to) => ({ from: "componentFederationProxy", to, reason: CONSULT_REASON })),
   {
-    from: "componentTheModel",
-    to: "componentAgentInputHandling",
+    from: "componentToolRegistry",
+    to: "componentAgentNetworkPolicyEnforcementPoint",
     reason:
-      "The agent's traffic to and from the model is already drawn, through the model handlers. " +
-      "A second line bypassing them says nothing new and crowds the boundary.",
+      "The agent's enforcement point checks the tool registry before it admits a connection to " +
+      "a tool endpoint. CoSAI's ADR-030 (D9, D14) types this as a consult, not a data flow, and " +
+      "the line would run from the infrastructure band up through the whole agent.",
   },
-  {
-    from: "componentAgentOutputHandling",
-    to: "componentTheModel",
-    reason:
-      "Return leg of the same duplicate path; the drawn route out through Model Output Handling " +
-      "already carries it.",
-  },
-  {
-    from: "componentTheModel",
-    to: "componentOrchestrationInputHandling",
-    reason:
-      "The model reaching orchestration directly duplicates the Reasoning Core path already " +
-      "drawn, and needs a long route across three bands to show it.",
-  },
-  {
-    from: "componentOrchestrationOutputHandling",
-    to: "componentTheModel",
-    reason:
-      "Return leg of the same duplicate path; the drawn Orchestration → Reasoning Core → " +
-      "Model route already carries it.",
-  },
+  ...["componentApplication", "componentReasoningCore", "componentModelServing"].map((to) => ({
+    from: "componentRuntimeHosting",
+    to,
+    reason: HOSTING_REASON,
+  })),
 ];
 
 /**
- * Edges drawn in the opposite direction to CoSAI's declaration. CoSAI's edge list and its
- * own prose disagree here, so one of them has to be picked; the build requires the choice
- * to be declared, and the Components tab surfaces it to readers.
+ * Edges drawn in the opposite direction to CoSAI's declaration. Empty since CoSAI's October
+ * release: its new application loop runs through the network enforcement point, and the map
+ * draws it as declared. The build still checks any entry added here.
  */
-export const EDGE_DEVIATIONS: { from: string; to: string; reason: string }[] = [
-  {
-    from: "componentApplication",
-    to: "componentApplicationInputHandling",
-    reason:
-      "CoSAI's edges route the application out through Output Handling and back in through " +
-      "Input Handling — an application-centric reading. Its own prose is model-centric: " +
-      "output handling \"protects against dangerous outputs from a model\". We draw the " +
-      "prose reading, which is also SAIF's: input handling guards what reaches the model, " +
-      "output handling guards what comes back.",
-  },
-  {
-    from: "componentApplicationInputHandling",
-    to: "componentTheModel",
-    reason: "Same swap — input handling sits on the path into the model.",
-  },
-  {
-    from: "componentTheModel",
-    to: "componentApplicationOutputHandling",
-    reason: "Same swap — output handling sits on the path out of the model.",
-  },
-  {
-    from: "componentApplicationOutputHandling",
-    to: "componentApplication",
-    reason: "Same swap — the handled model output returns to the application.",
-  },
-];
+export const EDGE_DEVIATIONS: { from: string; to: string; reason: string }[] = [];
 
 /**
  * Boundary actors: the User and the external world. Neither is a CoSAI component — CoSAI
@@ -363,34 +487,34 @@ export const ACTORS: Actor[] = [
   {
     id: "actorUser",
     label: "User",
-    x: 516,
+    x: 604,
     y: -40,
     w: 88,
     h: 24,
-    d: "M 560 -16 L 560 38",
+    d: "M 648 -16 L 648 34",
     hint: "The person the system acts for — and the untrusted side of the application boundary.",
     borders: ["componentApplication"],
   },
   {
     id: "actorExternalSources",
     label: "External Sources",
-    x: 1006,
-    y: 186,
+    x: 1186,
+    y: 454,
     w: 26,
     h: 144,
     rotated: true,
-    d: "M 948 258 L 1004 258",
-    hint: "Third-party services, tool registries, package proxies and content the agent reaches out to at runtime.",
-    borders: ["agent"],
+    d: "M 1160 526 L 1184 526",
+    hint: "Third-party services, package proxies and content the agent's tools reach out to at runtime.",
+    borders: ["componentTools"],
   },
   {
     id: "actorExternalData",
     label: "External Data",
     x: 484,
-    y: 948,
+    y: 1030,
     w: 152,
     h: 24,
-    d: "M 560 948 L 560 930",
+    d: "M 560 1030 L 560 1012",
     directed: true,
     hint: "Data gathered from outside the organisation before it ever reaches the pipeline.",
     borders: ["componentDataSources"],
@@ -401,7 +525,7 @@ export const ACTOR_IDS = ACTORS.map((a) => a.id);
 export const actorById = new Map(ACTORS.map((a) => [a.id, a]));
 
 export const CAPTIONS: Caption[] = [
-  { text: "Orchestration", x: 580, y: 132, small: true },
+  { text: "Orchestration", x: 395, y: 354, small: true },
 ];
 
 export const BAND_TOKENS: Record<BandId, { fill: string; edge: string; rail: string }> = {
@@ -409,6 +533,11 @@ export const BAND_TOKENS: Record<BandId, { fill: string; edge: string; rail: str
     fill: "var(--band-app-fill)",
     edge: "var(--band-app-edge)",
     rail: "var(--band-app-rail)",
+  },
+  externalTools: {
+    fill: "var(--band-tools-fill)",
+    edge: "var(--band-tools-edge)",
+    rail: "var(--band-tools-rail)",
   },
   model: {
     fill: "var(--band-model-fill)",

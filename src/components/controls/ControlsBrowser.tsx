@@ -22,7 +22,7 @@ const SOURCES = [
   { id: "specialisation", label: "Specialisations" },
 ];
 
-const BAND_IDS: BandId[] = ["application", "model", "modelInfrastructure", "dataInfrastructure"];
+const BAND_IDS: BandId[] = ["application", "externalTools", "model", "modelInfrastructure", "dataInfrastructure"];
 
 /**
  * The matrix shows the most granular control only: a MITRE parent with specialisations is
