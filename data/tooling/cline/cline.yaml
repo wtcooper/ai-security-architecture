@@ -14,6 +14,18 @@
 # has left the docs (the CLI reference says there is no command allow/deny list); the remote-configuration
 # overview now carries a per-product support table (CLI: rules and workflows only; YOLO and Kanban: none);
 # --retries defaults to 3.
+# 2026-12-05: implementation data verified against the released source, which wins over docs.cline.bot where they
+# differ: extension v4.1.28 (Open VSX latest, 2026-11-26) and CLI cli-v3.0.76. The YOLO Mode toggle was removed in
+# 4.1.8 (CHANGELOG: nothing in the approval path read it; setups that had it or auto-approve-all on were migrated to
+# auto-approve every action, apps/vscode/src/hosts/vscode/vscode-to-file-migration.ts), so the yoloMode row is gone
+# and yoloModeAllowed is read by no released product. The Auto-approve bar now has five toggles
+# (auto-approve-menu/constants.ts): Read files, Edit files, Execute commands, Fetch web content, Use MCP servers, with
+# defaults on, on, off, on, on (shared/AutoApprovalSettings.ts) and no workspace or safe/all split
+# (sdk/sdk-tool-policies.ts), so the Edit all files and Execute all commands rows are gone and autoApproveWebFetch is
+# new; the docs' auto-approve page still shows the old toggles. Hooks (Features › Advanced) and Checkpoints
+# (Features › Editor) are both on by default (shared/storage/state-keys.ts). CLI updates are checked at startup and
+# installed on exit when no other CLI is attached to the hub, unless CLINE_NO_AUTO_UPDATE=1 or autoUpdateEnabled is
+# false in ~/.cline/data/settings/global-settings.json (cli-v3.0.76 apps/cli/src/commands/update.ts).
 vendor: cline
 family: Cline
 tools:
@@ -148,10 +160,10 @@ tools:
           and reached its publish tokens.
       - risk: riskRogueActions
         note: >-
-          The CLI starts with --auto-approve true, "Execute safe commands" trusts the model's own
-          requires_approval flag (CVE-2026-52024 bypassed it, and CVE-2026-52025 ran an OS command from a URL
-          tile without the dialog), and an Enterprise administrator can withdraw only YOLO, not the per-category
-          auto-approve toggles.
+          The CLI starts with --auto-approve true; the extension (4.1.28) auto-approves reads, edits, web fetches
+          and MCP calls by default and asks only for commands, and an Enterprise administrator can lock none of the
+          auto-approve toggles. In earlier releases the safe-command split trusted the model's own requires_approval flag
+          (CVE-2026-52024 bypassed it, and CVE-2026-52025 ran an OS command from a URL tile without the dialog).
       - risk: riskToolSourceProvenance
         note: >-
           The harness itself arrives from npm, the VS Code Marketplace, Open VSX and the JetBrains Marketplace: a
@@ -177,21 +189,15 @@ tools:
       - mitigation: cap-agent-action-policy-enforcement
         coverage: partial
         mechanism: >-
-          The per-category Auto Approve toggles, PreToolUse hook scripts that cancel a call (the CLI reference's
-          stated replacement for a command allow / deny list), and the Enterprise remote-config yoloModeAllowed
-          false; remote steering admitted by cline connect --allowed-user-id or --hook-command
+          The Auto-approve bar's five toggles (Read files, Edit files, Execute commands, Fetch web content, Use MCP
+          servers) and PreToolUse hook scripts that cancel a call (the CLI reference's stated replacement for a
+          command allow / deny list); remote steering admitted by cline connect --allowed-user-id or --hook-command
         steps:
-          - title: Forbid YOLO mode organisation-wide
-            body:
-              - >-
-                In the app.cline.bot remote configuration set yoloModeAllowed to false (Cline Enterprise); the YOLO
-                toggle is disabled for every signed-in member and cannot be re-enabled in local settings.
-            url: https://docs.cline.bot/enterprise-solutions/configuration/infrastructure-configuration/control-other-cline-features/yolo-mode
           - title: Add a blocking PreToolUse hook
             body:
               - >-
                 Install an executable PreToolUse script in ~/Documents/Cline/Hooks (extension) or ~/.cline/hooks
-                (CLI) and check Enable Hooks; returning {"cancel": true, "errorMessage": "..."} stops the tool call
+                (CLI) and keep Hooks on (Features › Advanced); returning {"cancel": true, "errorMessage": "..."} stops the tool call
                 before it runs.
             url: https://docs.cline.bot/customization/clineignore
           - title: Gate remote steering messages
@@ -205,15 +211,16 @@ tools:
           deterministic can be delivered where the developer cannot change it. CLINE_COMMAND_PERMISSIONS, the
           shell-command glob policy cited here before, is no longer documented: the CLI reference now says the
           CLI has no allow or deny list for shell commands and names a PreToolUse hook as the way to block them
-          (re-checked 2026-10-30). Auto Approve is per-category user settings; hooks are user or workspace files
-          behind a user toggle, and a repository can ship its own in .clinerules/hooks. The Enterprise remote
+          (re-checked 2026-10-30). The Auto-approve bar is user settings; hooks are user or workspace files
+          behind a user toggle that is on by default, and a repository can ship its own in .clinerules/hooks or
+          .cline/hooks. The Enterprise remote
           configuration, applied to members signed in to the organisation in the VS Code and JetBrains extensions,
-          carries yoloModeAllowed and MCP server policy but no per-tool or per-argument rules, and its support table
-          currently lists Allow YOLO mode as supported in no product. File edits, MCP tools and fetches have no rule
+          carries MCP server policy and yoloModeAllowed, which nothing reads since the YOLO toggle was removed in
+          4.1.8, but no per-tool or per-argument rules. File edits, MCP tools and fetches have no rule
           language beyond approve or auto-approve. Remote instructions: connectors admit
           what --allowed-user-id or --hook-command allows and everything by default; the Kanban port admits any
           local client; ACP takes instructions over stdio from the editor that launched it.
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - mitigation: cap-sensitive-data-redaction
         coverage: partial
         mechanism: >-
@@ -274,17 +281,18 @@ tools:
       - mitigation: AML.M0028
         coverage: partial
         mechanism: >-
-          Auto Approve toggles split by scope (Read / Edit project files versus all files, Execute safe versus all
-          commands, Use the browser, Use MCP servers), Plan mode (no edits or commands), per-server MCP autoApprove
-          and disabled, and the Enterprise MCP policy (mcpMarketplaceEnabled, allowedMCPServers,
+          The Auto-approve bar's toggles (Read files, Edit files, Execute commands, Fetch web content, Use MCP
+          servers; no workspace split in 4.1.28), Plan mode (no edits or commands), per-server MCP disabled, and the
+          Enterprise MCP policy (mcpMarketplaceEnabled, allowedMCPServers,
           blockPersonalRemoteMCPServers)
         steps:
-          - title: Keep auto-approval inside the working tree
+          - title: Turn auto-approval off
             body:
               - >-
-                In Cline Settings → Auto Approve leave Read all files, Edit all files, Execute all commands, Use the
-                browser and Use MCP servers off, so anything outside the workspace or beyond reads needs a click.
-            url: https://docs.cline.bot/features/auto-approve
+                In the Cline panel's Auto-approve bar turn off Read files, Edit files, Fetch web content and Use MCP
+                servers (all on by default) and leave Execute commands off, so every call needs a click; 4.1.28 no
+                longer separates the workspace from the rest of the disk.
+            url: https://github.com/cline/cline/blob/v4.1.28/apps/vscode/src/shared/AutoApprovalSettings.ts
           - title: Limit the MCP tool set organisation-wide
             body:
               - >-
@@ -292,20 +300,20 @@ tools:
                 blockPersonalRemoteMCPServers to true (Cline Enterprise).
             url: https://docs.cline.bot/enterprise-solutions/configuration/infrastructure-configuration/control-other-cline-features/mcp-server-controls
         note: >-
-          Partial on the tier rule: the workspace boundary is real but governs auto-approval, not access (a call
-          outside the working tree still runs once the developer approves it), and every toggle is a user setting
-          the organisation cannot lock (remote configuration reaches only YOLO and MCP servers). The extension has
+          Partial on the tier rule: auto-approval has no workspace boundary in 4.1.28 and governs approval, not
+          access (a call still runs once the developer approves it), and every toggle is a user setting the
+          organisation cannot lock (remote configuration reaches only MCP servers). The extension has
           no per-tool deny that removes a built-in tool; toolPolicies enabled false exists only in the SDK. The
           decision is made by the harness outside the model, but every grant is the developer's own OS authority,
           and the CLI starts with --auto-approve true.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
       - mitigation: D3-EI
         coverage: external
         mechanism: >-
           None in product: commands run in the editor's terminal or the CLI's shell as the user; CLINE_SANDBOX and
           --data-dir isolate only Cline's state directory; Kanban's git worktrees separate working copies, not
           processes. Credential paths: nothing keeps credentials out of reach; reads outside the workspace need an
-          approval unless Read all files is on, and a PreToolUse guard hook can refuse file and shell tool calls whose
+          approval only when Read files is off (it is on by default), and a PreToolUse guard hook can refuse file and shell tool calls whose
           arguments match listed paths; a dev container or secretless credential broker is the boundary
         evidence:
           - title: CLI reference (CLINE_SANDBOX, CLINE_SANDBOX_DATA_DIR)
@@ -318,8 +326,8 @@ tools:
             url: https://docs.cline.bot/customization/clineignore
           - title: Deprecations (.clineignore is not an access-control boundary)
             url: https://docs.cline.bot/resources/deprecations
-          - title: Auto Approve (Read all files)
-            url: https://docs.cline.bot/features/auto-approve
+          - title: Auto-approve defaults (AutoApprovalSettings.ts, v4.1.28)
+            url: https://github.com/cline/cline/blob/v4.1.28/apps/vscode/src/shared/AutoApprovalSettings.ts
         note: >-
           External: Cline has no OS or container sandbox the organisation could require. CLINE_SANDBOX ("Enable
           sandbox mode" in the CLI reference) points Cline's data directory at $CLINE_SANDBOX_DATA_DIR or
@@ -328,26 +336,26 @@ tools:
           Code Dev Container or remote workspace, or the CLI inside a container. Shell commands, stdio MCP servers,
           hooks and plugins otherwise run with the developer's full authority. Credential paths: Cline has no sandbox
           and no environment scrub, so an approved command reads ~/.ssh, ~/.aws, the git credential helper, cloud CLI
-          configuration and browser profiles as the developer. Credited contributions: the approval gate for reads
-          outside the workspace, and the vendor's PreToolUse_ClineignoreGuard.sh, which cancels read_files, editor,
+          configuration and browser profiles as the developer. Credited contributions: the approval gate for reads once
+          Read files is turned off, and the vendor's PreToolUse_ClineignoreGuard.sh, which cancels read_files, editor,
           apply_patch and shell calls whose path arguments match .clineignore patterns; a pattern match on arguments
           that a command reaching the file indirectly passes, living in user or workspace files behind a user toggle.
           MCP servers receive tokens from their env and headers entries; organisation headers in remoteMCPServers go
           only to that server's URL. Keep credentials outside the agent's filesystem with a dev container or a
           credential broker.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
       - mitigation: AML.M0031
         coverage: partial
         mechanism: >-
           Per-rule and per-skill toggles, Enterprise remote-config globalRules / globalSkills with alwaysEnabled
           (source schema), Checkpoints (a shadow-Git snapshot after every tool use), edit approval for writes to rule
-          and memory-bank files, and the Enable Hooks switch that keeps workspace hooks from running
+          and memory-bank files, and the Hooks switch (on by default) that keeps workspace hooks from running when off
         steps:
           - title: Keep workspace hooks from running
             body:
               - >-
-                Leave Enable Hooks unchecked in Cline's feature settings unless the organisation supplies the hooks;
-                when checked, scripts in the repository's .clinerules/hooks run as code.
+                Turn Hooks off in Cline settings › Features › Advanced (it is on by default) unless the organisation
+                supplies the hooks; when on, scripts in the repository's .clinerules/hooks or .cline/hooks run as code.
             url: https://docs.cline.bot/customization/clineignore
           - title: Review repository rules before they load
             body:
@@ -358,8 +366,8 @@ tools:
           - title: Keep writes gated and revertible
             body:
               - >-
-                Leave Enable Checkpoints on (the default) and Edit project files off in Auto Approve, so every write
-                to a rule or memory-bank file is approved and can be restored.
+                Leave Checkpoints on (the default) and turn Edit files off in the Auto-approve bar (it is on by
+                default), so every write to a rule or memory-bank file is approved and can be restored.
             url: https://docs.cline.bot/core-workflows/checkpoints
           - title: Push always-on organisation rules
             body:
@@ -373,9 +381,9 @@ tools:
           locked out. Cline auto-loads repository rules and global ones, workspace rules win over global rules on
           conflict, and each is only a user toggle; the docs describe no trust prompt for a newly opened repository.
           Memory Bank is a convention written into a rules file, not a product memory store, so there is nothing to
-          switch off beyond that rule. Workspace hooks execute once the developer enables hooks. Checkpoints are
+          switch off beyond that rule. Workspace hooks execute unless the developer turns hooks off (they are on by default). Checkpoints are
           local snapshots, not integrity protection, and auto-approved edits skip the gate.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
       - mitigation: cap-input-guardrails
         coverage: partial
         mechanism: >-
@@ -469,21 +477,17 @@ tools:
       - mitigation: AML.M0029
         coverage: partial
         mechanism: >-
-          Approval prompts on every file edit and command in the IDE extension by default, the Auto Approve toggles,
-          and the Enterprise remote-config yoloModeAllowed false; the CLI starts with --auto-approve true, ACP with
-          approval on
+          Approval prompts in the IDE extension for every action whose Auto-approve toggle is off (by default only
+          Execute commands; Read files, Edit files, Fetch web content and Use MCP servers start on); the CLI starts
+          with --auto-approve true, ACP with approval on
         steps:
-          - title: Forbid YOLO mode
+          - title: Keep edits, fetches, MCP calls and commands on approval
             body:
               - >-
-                Set yoloModeAllowed to false in the app.cline.bot remote configuration (Cline Enterprise).
-            url: https://docs.cline.bot/enterprise-solutions/configuration/infrastructure-configuration/control-other-cline-features/yolo-mode
-          - title: Keep writes and commands on approval
-            body:
-              - >-
-                Leave Edit project files, Execute safe commands and Execute all commands off in Cline Settings →
-                Auto Approve, so each edit and command shows its diff or command line for approval.
-            url: https://docs.cline.bot/features/auto-approve
+                In the Cline panel's Auto-approve bar turn off Edit files, Fetch web content and Use MCP servers and
+                leave Execute commands off, so each edit, fetch, MCP call and command shows its diff, URL, arguments
+                or command line for approval.
+            url: https://github.com/cline/cline/blob/v4.1.28/apps/vscode/src/shared/AutoApprovalSettings.ts
           - title: Turn CLI auto-approval off
             body:
               - >-
@@ -491,14 +495,14 @@ tools:
                 leave the Auto-approve tools toggle off in ACP clients.
             url: https://docs.cline.bot/cli/cli-reference
         note: >-
-          Partial on the tier rule: a present developer approves each edit and command with its current arguments in
-          the extension, but the organisation can remove only YOLO. The per-category toggles (Edit all files and
-          Execute all commands together approximate YOLO) stay user settings, and Execute safe commands lets the
-          model's own requires_approval flag decide (CVE-2026-52024 bypassed it). The CLI auto-approves by default
+          Partial on the tier rule: a present developer approves each call whose toggle is off, with its current
+          arguments, but the organisation can lock no toggle: the YOLO switch it could withdraw was removed in 4.1.8
+          (setups that had it on were migrated to auto-approve every action), edits, web fetches and MCP calls are
+          auto-approved by default, and Execute commands, once on, covers every command. The CLI auto-approves by default
           and, per the remote-configuration support table, honours no remote setting but rules and workflows; scheduled runs, connectors (the /yolo command)
           and Kanban tasks run with whatever approval the launcher set. Approval is per call with no expiry or
           identity binding; checkpoints revert, they do not approve.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
       - mitigation: cap-agent-tool-registry
         coverage: partial
         mechanism: >-
@@ -601,8 +605,8 @@ tools:
         coverage: partial
         mechanism: >-
           Remove from Organization in app.cline.bot Members (or deprovisioning in the IdP) and remote-config changes
-          that apply to connected clients (mcpMarketplaceEnabled false, blockPersonalRemoteMCPServers,
-          yoloModeAllowed false); on the device, cline hub stop, cline connect --stop and the connector /abort
+          that apply to connected clients (mcpMarketplaceEnabled false, blockPersonalRemoteMCPServers); on the
+          device, cline hub stop, cline connect --stop and the connector /abort
         steps:
           - title: Remove the member
             body:
@@ -624,7 +628,7 @@ tools:
           outlives the editor: hub sessions keep executing when a client disconnects and scheduled agents run with no
           client attached, so the stop is cline hub stop or cline connect --stop on the device, an EDR process kill,
           and revocation of the brokered credential at the gateway.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
       - mitigation: cap-agent-egress-control
         coverage: external
         mechanism: >-
@@ -736,84 +740,68 @@ tools:
         where: app.cline.bot remote configuration → yoloModeAllowed
         setVia: [adminConsole]
         area: tools
-        default: Unset (members may turn YOLO Mode on)
+        default: "Unset"
         recommended: "false"
-        why: Withdraws the one switch that auto-approves every edit, command and MCP call; the remote-configuration support table currently marks Allow YOLO mode unsupported in every product, so keep YOLO Mode off locally as well.
+        why: "No released Cline product reads it: the extension's YOLO toggle was removed in 4.1.8 and the remote-configuration support table marks Allow YOLO mode unsupported everywhere, so the auto-approve rows below are what limit unattended runs."
         mitigations: [AML.M0029, cap-agent-action-policy-enforcement]
         requires: Enterprise
         url: https://docs.cline.bot/enterprise-solutions/configuration/infrastructure-configuration/control-other-cline-features/yolo-mode
-        verified: "2026-10-30"
-      - id: yoloMode
-        name: YOLO Mode
-        where: Cline Settings › Features › YOLO Mode
-        setVia: [configFile]
-        area: tools
-        default: "Off"
-        recommended: "Off"
-        why: YOLO approves file changes anywhere on the system, every terminal command, browser and MCP actions and Plan-to-Act switches with no prompt.
-        mitigations: [AML.M0029]
-        url: https://docs.cline.bot/features/auto-approve
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: autoApproveEditProjectFiles
-        name: Edit project files
-        where: Cline Settings › Auto Approve › Edit project files
+        name: "Edit files"
+        where: "Cline panel › Auto-approve bar › Edit files"
         setVia: [configFile]
         area: tools
         recommended: "Off"
-        why: Each edit shows its diff for approval before it lands; a team that turns it on relies on checkpoints to revert.
-        mitigations: [AML.M0029]
-        url: https://docs.cline.bot/features/auto-approve
-        verified: "2026-10-30"
+        why: "Each edit, inside or outside the workspace, shows its diff for approval before it lands; 4.1.28 turns it on by default and has no separate setting for files outside the workspace."
+        mitigations: ["AML.M0029", "AML.M0028"]
+        default: "On"
+        url: "https://github.com/cline/cline/blob/v4.1.28/apps/vscode/src/shared/AutoApprovalSettings.ts"
+        verified: "2026-12-05"
       - id: autoApproveSafeCommands
-        name: Execute safe commands
-        where: Cline Settings › Auto Approve › Execute safe commands
+        name: "Execute commands"
+        where: "Cline panel › Auto-approve bar › Execute commands"
         setVia: [configFile]
         area: tools
         recommended: "Off"
-        why: What counts as safe is the model's own requires_approval flag, not an allowlist, and CVE-2026-52024 bypassed it.
-        mitigations: [AML.M0029]
-        url: https://docs.cline.bot/features/auto-approve
-        verified: "2026-10-30"
-      - id: autoApproveAllCommands
-        name: Execute all commands
-        where: Cline Settings › Auto Approve › Execute all commands
-        setVia: [configFile]
-        area: tools
-        recommended: "Off"
-        why: Runs commands the model itself flagged as needing approval, such as installs and deletions, without a prompt.
-        mitigations: [AML.M0029, AML.M0028]
-        url: https://docs.cline.bot/features/auto-approve
-        verified: "2026-10-30"
+        why: "Each terminal command shows its command line for approval; turned on, this one toggle covers every command, with no separate setting for commands the model flags as needing approval."
+        mitigations: ["AML.M0029", "AML.M0028"]
+        default: "Off"
+        url: "https://github.com/cline/cline/blob/v4.1.28/apps/vscode/src/shared/AutoApprovalSettings.ts"
+        verified: "2026-12-05"
       - id: autoApproveReadAllFiles
-        name: Read all files
-        where: Cline Settings › Auto Approve › Read all files
+        name: "Read files"
+        where: "Cline panel › Auto-approve bar › Read files"
         setVia: [configFile]
         area: tools
         recommended: "Off"
-        why: Reads outside the workspace (~/.ssh, ~/.aws, other clients' repositories) keep needing a click.
+        why: "Reads anywhere on the machine (~/.ssh, ~/.aws, other clients' repositories) need a click; 4.1.28 turns it on by default and no longer separates the workspace from the rest of the disk."
         mitigations: [AML.M0028]
-        url: https://docs.cline.bot/features/auto-approve
-        verified: "2026-10-30"
-      - id: autoApproveEditAllFiles
-        name: Edit all files
-        where: Cline Settings › Auto Approve › Edit all files
-        setVia: [configFile]
-        area: tools
-        recommended: "Off"
-        why: Writes outside the workspace, shell profiles and other repositories included, keep needing a click.
-        mitigations: [AML.M0028]
-        url: https://docs.cline.bot/features/auto-approve
-        verified: "2026-10-30"
+        default: "On"
+        url: "https://github.com/cline/cline/blob/v4.1.28/apps/vscode/src/shared/AutoApprovalSettings.ts"
+        verified: "2026-12-05"
       - id: autoApproveMcp
         name: Use MCP servers
-        where: Cline Settings › Auto Approve › Use MCP servers
+        where: "Cline panel › Auto-approve bar › Use MCP servers"
         setVia: [configFile]
         area: tools
         recommended: "Off"
-        why: Each MCP tool call, including writes to the systems behind the server, shows its arguments for approval.
+        why: "Each MCP tool call, including writes to the systems behind the server, shows its arguments for approval; since 4.1.15 this one toggle covers every MCP tool."
         mitigations: [AML.M0029]
-        url: https://docs.cline.bot/features/auto-approve
-        verified: "2026-10-30"
+        default: "On"
+        url: "https://github.com/cline/cline/blob/v4.1.28/apps/vscode/src/shared/AutoApprovalSettings.ts"
+        verified: "2026-12-05"
+      - id: autoApproveWebFetch
+        name: Fetch web content
+        where: Cline panel › Auto-approve bar › Fetch web content
+        setVia: [configFile]
+        area: tools
+        default: "On"
+        recommended: "Off"
+        why: "Each web fetch and web search shows its URL or query for approval, so an injected instruction cannot send workspace data out in a URL unnoticed."
+        mitigations: [AML.M0029]
+        url: https://github.com/cline/cline/blob/v4.1.28/apps/vscode/src/shared/AutoApprovalSettings.ts
+        verified: "2026-12-05"
       - id: mcpMarketplaceEnabled
         name: mcpMarketplaceEnabled
         where: app.cline.bot remote configuration → mcpMarketplaceEnabled (Enable MCP Marketplace)
@@ -911,18 +899,19 @@ tools:
         url: https://docs.cline.bot/enterprise-solutions/monitoring/prompt-storage
         verified: "2026-10-30"
       - id: enableHooks
-        name: Enable Hooks
-        where: Cline settings › Features › Enable Hooks
+        name: "Hooks"
+        where: "Cline settings › Features › Advanced › Hooks"
         setVia: [configFile]
         area: tools
         recommended: "Off"
-        why: Once on, scripts in a cloned repository's .clinerules/hooks run as code; turn it on only with the organisation's own global PreToolUse guard, accepting that workspace hooks then run too.
+        why: "On by default, so scripts in a cloned repository's .clinerules/hooks or .cline/hooks run as code; leave it on only with the organisation's own global PreToolUse guard, accepting that workspace hooks run too."
         mitigations: [AML.M0031]
+        default: "On"
         url: https://docs.cline.bot/customization/clineignore
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: enableCheckpoints
-        name: Enable Checkpoints
-        where: Cline settings › Feature Settings › Enable Checkpoints
+        name: "Checkpoints"
+        where: "Cline settings › Features › Editor › Checkpoints"
         setVia: [configFile]
         area: tools
         default: "On"
@@ -930,7 +919,7 @@ tools:
         why: Every agent write, to rules and memory-bank files included, can be rolled back from the shadow-Git snapshot.
         mitigations: [AML.M0031]
         url: https://docs.cline.bot/core-workflows/checkpoints
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: cliAutoApprove
         name: --auto-approve
         where: cline CLI flag --auto-approve <boolean>
@@ -977,16 +966,16 @@ tools:
         verified: "2026-10-30"
       - id: cliNoAutoUpdate
         name: CLINE_NO_AUTO_UPDATE
-        where: environment variable CLINE_NO_AUTO_UPDATE (source only)
+        where: "CLINE_NO_AUTO_UPDATE=1, or autoUpdateEnabled false in ~/.cline/data/settings/global-settings.json"
         setVia: [mdm]
         area: tools
-        default: Unset (the CLI installs a new release at startup)
+        default: "On: the CLI checks npm at startup and installs the update on exit when no other CLI is attached to the hub"
         recommended: 1, with the CLI installed at a fixed version from the organisation's mirror
         value: "1, fixed version from your mirror"
         why: A compromised npm release, as cline@2.3.0 was, does not reach every developer at their next launch.
         mitigations: [cap-mcp-tool-integrity]
-        url: https://raw.githubusercontent.com/cline/cline/main/apps/cli/src/commands/update.ts
-        verified: "2026-10-30"
+        url: "https://github.com/cline/cline/blob/cli-v3.0.76/apps/cli/src/commands/update.ts"
+        verified: "2026-12-05"
     advisories:
       - title: >-
           GHSA-9ppg-jx86-fqw7: unauthorised npm publish of cline@2.3.0 with a postinstall that installed openclaw

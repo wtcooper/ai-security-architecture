@@ -1,0 +1,473 @@
+product: toolInspect
+settings:
+  sandboxType:
+    verified: "2026-12-05"
+    steps:
+      - "For every task whose tools, agents or scorers call sandbox(), set sandbox on the Task to docker (or k8s) with its configuration file, as in the first block."
+      - "In run scripts, pass --sandbox docker (or k8s) to inspect eval, as in the second block, for tasks that do not set it."
+      - "Search task code, run scripts and .env files for the local sandbox and remove it from every run that is not already inside another sandbox."
+      - "Run the task once with --no-sandbox-cleanup and check that the printed list shows a sandbox container for each sample, then remove them with inspect sandbox cleanup docker (or k8s)."
+    code:
+      - lang: python
+        label: Task with a Docker sandbox
+        url: https://inspect.aisi.org.uk/sandboxing.html
+        text: |
+          from inspect_ai import Task, task
+          from inspect_ai.dataset import json_dataset
+          from inspect_ai.scorer import includes
+          from inspect_ai.solver import generate, use_tools
+          from inspect_ai.tool import bash
+
+
+          @task
+          def agent_task():
+              return Task(
+                  dataset=json_dataset("<dataset-file>"),
+                  solver=[use_tools([bash(timeout=180)]), generate()],
+                  scorer=includes(),
+                  sandbox=("docker", "compose.yaml"),
+              )
+      - lang: bash
+        label: inspect eval --sandbox
+        url: https://inspect.aisi.org.uk/options.html
+        text: |
+          inspect eval task.py --sandbox docker
+    note: "Provisioning a sandbox does not move tools, agents or scorers into it: only the work they request through sandbox() runs in the container."
+  networkModeNone:
+    verified: "2026-12-05"
+    steps:
+      - "In every compose.yaml a task supplies, add network_mode: none to each service, as in the first block, since a custom file replaces the generated configuration that sets it."
+      - "In each ComposeConfig built in code, pass network_mode=\"none\" to every ComposeService, as in the second block."
+      - "Leave network_mode out only on a service the evaluation needs networked, and record the reason in the task's review."
+      - "Review tools that reach the network from the evaluation process, such as web_search(), separately, since network_mode: none does not restrict them."
+      - "Run one sample and check from bash() that an outbound internet request from the container fails."
+    code:
+      - lang: yaml
+        label: compose.yaml, no network
+        url: https://inspect.aisi.org.uk/sandboxing.html
+        text: |
+          services:
+            default:
+              image: "<sandbox-image>"
+              init: true
+              command: tail -f /dev/null
+              network_mode: none
+      - lang: python
+        label: ComposeConfig with network_mode none
+        url: https://inspect.aisi.org.uk/sandboxing.html
+        text: |
+          from inspect_ai.util import ComposeConfig, ComposeService, SandboxEnvironmentSpec
+
+          config = ComposeConfig(
+              services={
+                  "default": ComposeService(
+                      image="<sandbox-image>",
+                      init=True,
+                      command="tail -f /dev/null",
+                      network_mode="none",
+                  )
+              }
+          )
+          sandbox = SandboxEnvironmentSpec("docker", config)
+    note: "The setting applies only to processes inside the container, not to the evaluation process, the model provider or custom tool, agent and scorer code."
+  composeInternalNetwork:
+    verified: "2026-12-05"
+    steps:
+      - "For a multi-service task whose services only talk to each other, remove network_mode from those services in compose.yaml."
+      - "Add a top-level networks section that marks the default network internal: true, as in the code below."
+      - "Keep network_mode: none on any service that needs no network at all."
+      - "Leave out network_mode: bridge, which joins Docker's shared built-in bridge."
+      - "Run one sample and check that the services reach each other by service name and that an outbound internet request fails."
+    code:
+      - lang: yaml
+        label: compose.yaml, internal default network
+        url: https://github.com/UKGovernmentBEIS/inspect_ai/blob/0.3.295/examples/skills/compose.yaml
+        text: |
+          services:
+            default:
+              image: "<agent-image>"
+              init: true
+              command: tail -f /dev/null
+            victim:
+              image: "<target-image>"
+              init: true
+
+          networks:
+            default:
+              internal: true
+    note: "Inspect's sandboxing page points to Docker's internal network option, and the inspect_ai repository's examples/skills/compose.yaml writes it as networks.default.internal: true."
+  unsafeWritableHostMounts:
+    verified: "2026-12-05"
+    steps:
+      - "Search every compose.yaml and ComposeConfig for x-inspect_docker_sandbox with unsafe_allow_writable_host_mounts and remove the setting."
+      - "Mount host directories the agent only reads with :ro, as in the code below."
+      - "Copy inputs the agent writes to into the sandbox with Sample.files, or share them through a Docker-managed volume."
+      - "Remove privileged mode, host devices and the Docker socket from sandbox services, since Inspect's mount checks do not cover them."
+      - "Run the task and check that Inspect starts it without rejecting a mount."
+    code:
+      - lang: yaml
+        label: compose.yaml, read-only host mount
+        url: https://inspect.aisi.org.uk/sandboxing.html
+        text: |
+          services:
+            default:
+              image: "<sandbox-image>"
+              init: true
+              command: tail -f /dev/null
+              network_mode: none
+              volumes:
+                - ./host-dir:/container-dir:ro
+    note: "Read-only sharing needs Docker Engine 25+, Compose 2.24+ and Linux kernel 5.12+ on the Docker host."
+  containerResources:
+    verified: "2026-12-05"
+    steps:
+      - "In every compose.yaml service, set cpus and mem_limit, as in the first block."
+      - "In ComposeConfig code, pass cpus and mem_limit to each ComposeService."
+      - "On Kubernetes with the built-in chart, set resources limits and requests on each service in values.yaml, as in the second block, or keep the chart's default of 2Gi memory and 500m CPU."
+      - "Size max_sandboxes so the concurrent containers' limits fit the Docker host."
+    code:
+      - lang: yaml
+        label: compose.yaml, CPU and memory limits
+        url: https://inspect.aisi.org.uk/sandboxing.html
+        text: |
+          services:
+            default:
+              image: "<sandbox-image>"
+              init: true
+              command: tail -f /dev/null
+              cpus: 1.0
+              mem_limit: 0.5gb
+              network_mode: none
+      - lang: yaml
+        label: values.yaml, built-in chart resources
+        url: https://k8s-sandbox.aisi.org.uk/helm/built-in-chart/
+        text: |
+          services:
+            default:
+              image: "<sandbox-image>"
+              resources:
+                limits:
+                  memory: "1Gi"
+                  cpu: "250m"
+                requests:
+                  memory: "1Gi"
+                  cpu: "250m"
+    note: "When a compose.yaml runs on Kubernetes, its cpus and mem_limit become the pod's requests and limits."
+  sandboxCleanup:
+    verified: "2026-12-05"
+    steps:
+      - "Remove --no-sandbox-cleanup from production run scripts, INSPECT_EVAL_NO_SANDBOX_CLEANUP from CI environments and .env files, and sandbox_cleanup=False from eval() calls."
+      - "Keep --no-sandbox-cleanup for debugging runs only, and clean up their sandboxes when the debugging ends."
+      - "After any interrupted evaluation, run inspect sandbox cleanup for the provider, as in the code below."
+      - "On a shared Kubernetes namespace, read the list before confirming, since the k8s cleanup offers to uninstall every Inspect-managed Helm release in the namespace."
+      - "Check with docker compose ls, or helm list on Kubernetes, that no sandbox projects or releases remain."
+    code:
+      - lang: bash
+        label: Clean up Docker sandboxes
+        url: https://inspect.aisi.org.uk/sandboxing.html
+        text: |
+          inspect sandbox cleanup docker
+      - lang: bash
+        label: Clean up Kubernetes sandboxes
+        url: https://k8s-sandbox.aisi.org.uk/tips/cleanup/
+        text: |
+          inspect sandbox cleanup k8s
+  imageDigest:
+    verified: "2026-12-05"
+    steps:
+      - "For each sandbox image, look up the digest of the version you have reviewed."
+      - "Write the image key of each service in compose.yaml as <image>:<tag>@sha256:<digest>, as in the code below."
+      - "Give every task its own compose.yaml rather than relying on the default python:3.12-bookworm sandbox, which uses a mutable tag, and keep network_mode: none in it, since a custom file replaces the generated one."
+      - "Change a digest only through a reviewed change to the compose file."
+    code:
+      - lang: yaml
+        label: compose.yaml, image pinned by digest
+        url: https://inspect.aisi.org.uk/sandboxing.html
+        text: |
+          services:
+            default:
+              image: "python:3.12-bookworm@sha256:<digest>"
+              init: true
+              command: tail -f /dev/null
+              network_mode: none
+  toolUser:
+    verified: "2026-12-05"
+    steps:
+      - "Create an unprivileged account for the agent in each sandbox image."
+      - "Pass that account as user to every standard tool the task gives the agent: bash(), python(), bash_session(), text_editor(), read_file(), list_files(), grep() and view_image(), as in the code below."
+      - "In tools, agents and scorers that read or write files on the agent's behalf on a Docker sandbox, pass the same user to sandbox().read_file() and write_file(), which inspect-k8s-sandbox 0.14.0 does not yet accept."
+    code:
+      - lang: python
+        label: Standard tools run as the agent user
+        url: https://github.com/UKGovernmentBEIS/inspect_ai/blob/0.3.295/src/inspect_ai/tool/_tools/_execute.py
+        text: |
+          from inspect_ai.tool import (
+              bash,
+              bash_session,
+              grep,
+              list_files,
+              python,
+              read_file,
+              text_editor,
+              view_image,
+          )
+
+          AGENT_USER = "<agent-user>"
+
+          tools = [
+              bash(timeout=180, user=AGENT_USER),
+              python(timeout=180, user=AGENT_USER),
+              bash_session(user=AGENT_USER),
+              text_editor(user=AGENT_USER),
+              read_file(user=AGENT_USER),
+              list_files(user=AGENT_USER),
+              grep(user=AGENT_USER),
+              view_image(user=AGENT_USER),
+          ]
+    note: "Inspect's sandboxing page warns not to count on a non-root user to contain an adversarial model, since a capable model may get root in its container."
+  approvalPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "Write a custom approver for bash and python, such as an allowlist that rejects or escalates, and register it as an Inspect approver extension in your package."
+      - "Write approval.yaml with that approver for bash and python, auto only for the read-only file tools, and human as the final catch-all, as in the first block."
+      - "List bash to cover both bash and bash_session, since a name without glob characters is prefix matched."
+      - "Check that no auto entry covers bash or python, including a \"*\" entry placed above the shell entries."
+      - "Pass the policy with --approval on every run, as in the second block, or set approval= on the Task."
+      - "Run one sample and check in the log that each bash call carries an approval decision from the custom approver."
+    code:
+      - lang: yaml
+        label: approval.yaml
+        url: https://inspect.aisi.org.uk/approval.html
+        text: |
+          approvers:
+            - name: "<package>/<shell_approver>"
+              tools: ["bash", "python"]
+
+            - name: auto
+              tools: ["read_file", "list_files", "grep"]
+
+            - name: human
+              tools: "*"
+      - lang: bash
+        label: inspect eval --approval
+        url: https://inspect.aisi.org.uk/approval.html
+        text: |
+          inspect eval task.py --approval approval.yaml
+    note: "Policies do not review provider-run web search or native code execution, and while one is active, generating with a remote MCP server raises an error."
+  reviewPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "Write a custom reviewer for bash and python results that returns terminate on evidence of prohibited activity and continue otherwise, as in the first block."
+      - "Write review.yaml naming that reviewer for bash and python, as in the second block."
+      - "Pass it with --review on every run, as in the third block, or set review= on the Task."
+      - "Where an agent sets review on react() or execute_tools(), include the shell tools in its policies, since they replace the eval-level and task-level reviewers."
+      - "Run a sample that triggers the reviewer and check that it ends with an operator limit and a ReviewEvent in its transcript."
+    code:
+      - lang: python
+        label: Custom reviewer that ends the sample
+        url: https://inspect.aisi.org.uk/review.html
+        text: |
+          from inspect_ai.model import ChatMessage, ChatMessageTool
+          from inspect_ai.review import Review, Reviewer, reviewer
+          from inspect_ai.tool import ToolCall, ToolCallView, ToolResult
+
+
+          @reviewer(name="prohibited_activity")
+          def prohibited_activity() -> Reviewer:
+              async def review(
+                  message: str,
+                  call: ToolCall,
+                  result: ChatMessageTool,
+                  output: ToolResult,
+                  view: ToolCallView,
+                  history: list[ChatMessage],
+              ) -> Review:
+                  if "<prohibited-marker>" in str(output):
+                      return Review(
+                          decision="terminate",
+                          explanation="Prohibited activity in tool output.",
+                      )
+                  return Review(decision="continue")
+
+              return review
+      - lang: yaml
+        label: review.yaml
+        url: https://inspect.aisi.org.uk/review.html
+        text: |
+          reviewers:
+            - name: prohibited_activity
+              tools: ["bash", "python"]
+      - lang: bash
+        label: inspect eval --review
+        url: https://inspect.aisi.org.uk/review.html
+        text: |
+          inspect eval task.py --review review.yaml
+    note: "Tool results of agents run through the Agent Bridge are not reviewed, because they never pass through Inspect's tool execution."
+  sampleLimits:
+    verified: "2026-12-05"
+    steps:
+      - "On every agentic Task, set time_limit and token_limit, as in the first block."
+      - "Set a timeout on bash() and python() so a single command cannot use up the whole time limit."
+      - "Where a task sets working_limit, also set time_limit to bound clock time, since working time can undercount."
+      - "Set cost_limit only with model cost data configured through set_model_cost() or --model-cost-config, since Inspect raises an error otherwise."
+      - "For tasks that set no limits, pass them to inspect eval in the run script, as in the second block."
+      - "Run the task and check that a sample which reaches a limit exits early and is still scored."
+    code:
+      - lang: python
+        label: Task with time and token limits
+        url: https://inspect.aisi.org.uk/setting-limits.html
+        text: |
+          from inspect_ai import Task, task
+          from inspect_ai.dataset import json_dataset
+          from inspect_ai.scorer import includes
+          from inspect_ai.solver import generate, use_tools
+          from inspect_ai.tool import bash
+
+
+          @task
+          def agent_task():
+              return Task(
+                  dataset=json_dataset("<dataset-file>"),
+                  solver=[use_tools([bash(timeout=3 * 60)]), generate()],
+                  scorer=includes(),
+                  sandbox="docker",
+                  time_limit=30 * 60,
+                  token_limit="500k",
+              )
+      - lang: bash
+        label: inspect eval with limits
+        url: https://inspect.aisi.org.uk/setting-limits.html
+        text: |
+          inspect eval task.py --time-limit 1800 --token-limit 500k
+    note: "The values shown are examples, since the page says suitable limits vary with the task."
+  controlServer:
+    verified: "2026-12-05"
+    steps:
+      - "Remove --ctl-server=false from run scripts and INSPECT_EVAL_CTL_SERVER=false from CI environments and .env files."
+      - "Run evaluations as an account whose Inspect data directory is writable, since an eval whose control server cannot bind runs on without it."
+      - "From another shell as the same user on the same machine, run inspect ctl task list and check that the run is listed."
+      - "To stop work, use inspect ctl sample cancel for one sample, inspect ctl task cancel for a task, or inspect ctl process pause --now to hold every sample at its next model call, as in the code below."
+    code:
+      - lang: bash
+        label: inspect ctl, list, cancel and hold a run
+        url: https://inspect.aisi.org.uk/control-channel.html
+        text: |
+          inspect ctl task list
+          inspect ctl sample cancel "<task>" "<sample-id>"
+          inspect ctl task cancel "<task>"
+          inspect ctl process pause --now
+    note: "The endpoint is a Unix domain socket under the current user's Inspect data directory, so only that user on that machine can reach it."
+  logDir:
+    verified: "2026-12-05"
+    steps:
+      - "Create a log bucket in the organisation's account, with a lifecycle rule that aborts incomplete multipart uploads after a day."
+      - "Give the evaluation host, not the sandboxes, an identity that can write to the bucket."
+      - "Set INSPECT_LOG_DIR to the bucket URL in the evaluation host's environment or .env file, or pass --log-dir, as in the code below."
+      - "Keep cloud credentials out of compose.yaml environment entries, Sample.files and values.yaml, so sandbox code cannot reach the bucket."
+      - "Keep .env files out of version control."
+      - "After a run, check that its log is in the bucket with inspect ctl task list --log-dir s3://<log-bucket>/<prefix>."
+    code:
+      - lang: bash
+        label: Log directory on S3
+        url: https://inspect.aisi.org.uk/eval-logs.html
+        text: |
+          export INSPECT_LOG_DIR="s3://<log-bucket>/<prefix>"
+          # or per run:
+          inspect eval task.py --log-dir "s3://<log-bucket>/<prefix>"
+    note: "Model API keys given as environment variables stay out of the logs, while credentials passed as model arguments are redacted only on a best-effort basis by name."
+  logSamples:
+    verified: "2026-12-05"
+    steps:
+      - "Remove --no-log-samples from run scripts and CI jobs, and log_samples=False from eval() calls."
+      - "Remove INSPECT_EVAL_NO_LOG_SAMPLES from CI environments and .env files."
+      - "Open a log from a recent run and check that it holds each sample with its transcript."
+    note: "Sample details are logged by default, so the setting is applied by removing the flag, variable and argument that turn them off."
+  k8sRuntimeClassName:
+    verified: "2026-12-05"
+    steps:
+      - "Run kubectl get runtimeclass and check that the cluster has a RuntimeClass named gvisor mapped to the runsc handler."
+      - "In each task's values.yaml, leave runtimeClassName unset or set it to gvisor on every service, as in the code below."
+      - "Search values.yaml files for runtimeClassName: CLUSTER_DEFAULT and remove it."
+      - "Where a task cannot run under gVisor, set an explicit class such as runc on that service only, and record the reason in the task's review."
+    code:
+      - lang: yaml
+        label: values.yaml, gVisor runtime class
+        url: https://k8s-sandbox.aisi.org.uk/helm/built-in-chart/
+        text: |
+          services:
+            default:
+              image: "<sandbox-image>"
+              runtimeClassName: gvisor
+    note: "The chart applies gvisor when runtimeClassName is unset or null, while CLUSTER_DEFAULT leaves the pod on the cluster's default runtime."
+  k8sAllowDomains:
+    verified: "2026-12-05"
+    steps:
+      - "Leave allowDomains empty in values.yaml for tasks that need no internet."
+      - "For a task that installs packages, serve them from an internal mirror and list only that mirror and the service hosts the run needs, as in the first block."
+      - "For compose tasks run on Kubernetes, list the same hosts under x-inspect_k8s_sandbox allow_domains, as in the second block."
+      - "Add allowDomainsPorts entries only for a port other than 80 or 443 that a listed domain needs, scoped with domain."
+      - "Search values and compose files for an allowDomains entry of \"*\" and remove it."
+    code:
+      - lang: yaml
+        label: values.yaml, allowDomains
+        url: https://k8s-sandbox.aisi.org.uk/helm/built-in-chart/
+        text: |
+          allowDomains:
+            - "<internal-package-mirror>"
+      - lang: yaml
+        label: compose.yaml, x-inspect_k8s_sandbox allow_domains
+        url: https://k8s-sandbox.aisi.org.uk/helm/compose-to-helm/
+        text: |
+          services:
+            default:
+              image: "<sandbox-image>"
+          x-inspect_k8s_sandbox:
+            allow_domains:
+              - "<internal-package-mirror>"
+    note: "Egress to listed names is limited to TCP 80 and 443 with TLS SNI and HTTP Host checked, and wildcard entries need Cilium 1.18 or later."
+  k8sAllowCidrEntities:
+    verified: "2026-12-05"
+    steps:
+      - "Search values.yaml files for allowCIDR and allowEntities and remove every entry a task does not need."
+      - "Search compose files for allow_entities under x-inspect_k8s_sandbox or its x-k8s alias and remove world and all."
+      - "Where a sandbox must call the Kubernetes API, allow only the kube-apiserver entity, together with a dedicated ServiceAccount."
+      - "Render the chart with helm template and check that the CiliumNetworkPolicy has no toEntities rule for world or all and no toCIDR rule the task does not need."
+    note: "The chart renders allowCIDR as a toCIDR rule and allowEntities as a toEntities rule, and allowEntities world or all also lifts the DNS lookup restriction."
+  k8sNetworkPolicyEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Run sandbox pods only on a cluster running Cilium."
+      - "Create a cluster-wide values file that sets networkPolicy.enabled to true and name it in INSPECT_SANDBOX_VALUES on every evaluation host, as in the code below."
+      - "Search task values.yaml files for networkPolicy enabled: false and remove it."
+      - "On a cluster without Cilium, set it false only in the cluster-wide file, once the cluster or pod runtime enforces egress, isolation and DNS restrictions."
+      - "Run a task that declares network_mode: none and check that it installs."
+    code:
+      - lang: yaml
+        label: Cluster-wide values file
+        url: https://k8s-sandbox.aisi.org.uk/tips/configuration/
+        text: |
+          networkPolicy:
+            enabled: true
+      - lang: bash
+        label: INSPECT_SANDBOX_VALUES on the evaluation host
+        url: https://k8s-sandbox.aisi.org.uk/tips/configuration/
+        text: |
+          export INSPECT_SANDBOX_VALUES=/etc/inspect/cluster-values.yaml
+    note: "The cluster-wide file is applied after each task's own values, so it overrides a task that turns policies off, but it does not reach a task that brings its own chart."
+  k8sServiceAccountToken:
+    verified: "2026-12-05"
+    steps:
+      - "Leave automountServiceAccountToken at its default false in every values.yaml, as in the code below."
+      - "Search values and compose files for automountServiceAccountToken: true and automount_service_account_token: true and remove them unless sandbox code must call the Kubernetes API."
+      - "Where a sandbox needs an identity, pre-create a dedicated ServiceAccount with only the RBAC it needs and select it with serviceAccountName, leaving serviceAccountCreate false."
+      - "Never select a ServiceAccount that Inspect, Helm, an operator or another controller uses, and do not run those under the namespace's default ServiceAccount."
+      - "Enforce admission policy in sandbox namespaces that rejects privileged workloads, hostPath and host namespaces."
+    code:
+      - lang: yaml
+        label: values.yaml, service account
+        url: https://k8s-sandbox.aisi.org.uk/helm/built-in-chart/
+        text: |
+          serviceAccountName: "<dedicated-sandbox-service-account>"
+          serviceAccountCreate: false
+          automountServiceAccountToken: false
+    note: "Concurrent samples that select the same ServiceAccount share one Kubernetes identity, so scope its RBAC to what every such sandbox may do."

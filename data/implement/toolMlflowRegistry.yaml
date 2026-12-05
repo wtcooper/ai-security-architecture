@@ -1,0 +1,627 @@
+product: toolMlflowRegistry
+settings:
+  basicAuthApp:
+    verified: "2026-12-05"
+    steps:
+      - "Install the auth dependencies in the server image with pip install 'mlflow[auth]'."
+      - "Inject MLFLOW_FLASK_SERVER_SECRET_KEY and MLFLOW_AUTH_ADMIN_PASSWORD (at least 12 characters) into the server's environment from your secret store."
+      - "Start the server with --app-name basic-auth, as in the first block, or on Kubernetes set server.value_options.app_name in the Helm values, as in the second."
+      - "Open the MLflow UI in a browser and check that it prompts for a login."
+      - "Call a REST endpoint such as api/2.0/mlflow/experiments/search without credentials and check that it is refused."
+      - "Add --app-name basic-auth to every start script, since restarting without it turns authentication off."
+    code:
+      - lang: bash
+        label: mlflow server with the basic-auth app
+        url: https://mlflow.org/docs/latest/self-hosting/security/basic-http-auth/
+        text: |
+          mlflow server --app-name basic-auth
+      - lang: yaml
+        label: Helm values, basic-auth app
+        url: https://mlflow.org/docs/latest/self-hosting/kubernetes-helm/
+        text: |
+          server:
+            value_options:
+              app_name: "basic-auth"
+          env:
+            - name: MLFLOW_FLASK_SERVER_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-auth-secret
+                  key: secret-key
+            - name: MLFLOW_AUTH_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-auth-secret
+                  key: admin-password
+    note: "Users and permissions persist in the auth database while the app is off, and HTTP authentication works only against a remote tracking server."
+  authorizationFunction:
+    verified: "2026-12-05"
+    steps:
+      - "Write a Python module on the server's import path with a function that validates the corporate IdP's token (or the authenticating proxy's identity) and returns a werkzeug.datastructures.Authorization, or a 401 Response when the request is not authenticated."
+      - "In your own basic_auth.ini, set authorization_function to <module_name>:<function_name>, keeping default_permission, database_uri and admin_username in the file, as in the code below."
+      - "Set MLFLOW_AUTH_CONFIG_PATH to that file in the server's environment."
+      - "Restart the server with --app-name basic-auth."
+      - "Call the API with a valid IdP token and check that it succeeds, then with no token and with an expired one and check that both get 401."
+    code:
+      - lang: ini
+        label: basic_auth.ini (file named by MLFLOW_AUTH_CONFIG_PATH)
+        url: https://mlflow.org/docs/latest/self-hosting/security/basic-http-auth/
+        text: |
+          [mlflow]
+          default_permission = NO_PERMISSIONS
+          database_uri = postgresql://<db-user>:<db-password>@<db-host>:5432/<auth-database>
+          admin_username = <admin-username>
+          authorization_function = <module_name>:<function_name>
+    note: "MLflow's sample (examples/jwt_auth/jwt_auth.py in the repository; the docs still name an old tests/ path) is marked not for production; the docs' other SSO route is the community mlflow-oidc-auth plugin."
+  defaultPermission:
+    verified: "2026-12-05"
+    steps:
+      - "Create your own basic_auth.ini from the one MLflow ships, keeping its [mlflow] section, default_permission, database_uri and admin_username, which the server requires unless MLFLOW_AUTH_ADMIN_USERNAME is set."
+      - "Set default_permission = NO_PERMISSIONS, as in the code below."
+      - "Set MLFLOW_AUTH_CONFIG_PATH to that file in the server's environment and restart with --app-name basic-auth."
+      - "Grant each user what they need through roles before the change reaches production."
+      - "Sign in as a user with no role and check that reading an experiment or registered model returns 403 Forbidden."
+    code:
+      - lang: ini
+        label: basic_auth.ini (file named by MLFLOW_AUTH_CONFIG_PATH)
+        url: https://mlflow.org/docs/latest/self-hosting/security/basic-http-auth/
+        text: |
+          [mlflow]
+          default_permission = NO_PERMISSIONS
+          database_uri = postgresql://<db-user>:<db-password>@<db-host>:5432/<auth-database>
+          admin_username = <admin-username>
+    note: "Admin users keep full access even with NO_PERMISSIONS, and a creator still gets MANAGE on the experiments and models they create."
+  authDatabaseUri:
+    verified: "2026-12-05"
+    steps:
+      - "Create an empty database for auth data on the central, backed-up PostgreSQL or MySQL server, since it must exist before MLflow starts."
+      - "Set database_uri in your basic_auth.ini to that database, as in the first block, and keep the file readable only by the server account."
+      - "Before each MLflow upgrade, back up the database and run the auth migration, as in the second block."
+      - "Start every replica with MLFLOW_AUTH_CONFIG_PATH pointing at the same file and with --app-name basic-auth."
+      - "Create a test user through one replica and check that it can sign in through another."
+    code:
+      - lang: ini
+        label: basic_auth.ini (file named by MLFLOW_AUTH_CONFIG_PATH)
+        url: https://mlflow.org/docs/latest/self-hosting/security/basic-http-auth/
+        text: |
+          [mlflow]
+          default_permission = NO_PERMISSIONS
+          database_uri = postgresql://<db-user>:<db-password>@<db-host>:5432/<auth-database>
+          admin_username = <admin-username>
+      - lang: bash
+        label: Auth database migration
+        url: https://mlflow.org/docs/latest/self-hosting/security/basic-http-auth/
+        text: |
+          python -m mlflow.server.auth db upgrade --url "<auth-database-url>"
+    note: "Without it users and permissions sit in basic_auth.db in the server's launch directory; auth migrations use their own alembic_version_auth table, so it can share the tracking database."
+  adminPassword:
+    verified: "2026-12-05"
+    steps:
+      - "Generate an admin password of at least 12 characters in your secret store."
+      - "For the first start against an empty user store, inject it as MLFLOW_AUTH_ADMIN_PASSWORD, and a username as MLFLOW_AUTH_ADMIN_USERNAME, into the server's environment, as in the first block."
+      - "Start the server with --app-name basic-auth so it creates the admin user."
+      - "Remove MLFLOW_AUTH_ADMIN_PASSWORD from the server's environment after that first successful start, keeping the admin username set, since every start checks it."
+      - "Promote only the named few to admin with update_user_admin, as in the second block, and rotate passwords through the 2.0/mlflow/users/update-password endpoint."
+      - "On an upgraded deployment whose admin still has password1234, set MLFLOW_AUTH_ADMIN_PASSWORD to a new password, restart once and remove it again."
+    code:
+      - lang: bash
+        label: First start, admin from the secret store
+        url: https://mlflow.org/docs/latest/self-hosting/security/basic-http-auth/
+        text: |
+          export MLFLOW_AUTH_ADMIN_USERNAME="<admin-username>"
+          export MLFLOW_AUTH_ADMIN_PASSWORD="<password-from-secret-store>"
+          mlflow server --app-name basic-auth
+      - lang: python
+        label: AuthServiceClient, promote a named admin
+        url: https://mlflow.org/docs/latest/self-hosting/security/basic-http-auth/
+        text: |
+          from mlflow.server import get_app_client
+
+          auth_client = get_app_client("basic-auth", tracking_uri="https://<mlflow-host>/")
+          auth_client.update_user_admin(username="<named-admin>", is_admin=True)
+    note: "Every start needs an admin username, and the password is needed only while that user does not exist; after that it is ignored, except to replace a legacy password1234."
+  flaskSecretKey:
+    verified: "2026-12-05"
+    steps:
+      - "Generate a random key, such as 32 random bytes in hex as in the first block, and store it in your secret store or as a Kubernetes Secret."
+      - "Inject the same value as MLFLOW_FLASK_SERVER_SECRET_KEY into every replica's environment, as in the Helm values of the second block."
+      - "Restart the replicas."
+      - "Sign in through the load balancer and submit a form in the UI several times, checking that no request fails with a validation error when it reaches a different replica."
+    code:
+      - lang: bash
+        label: Kubernetes Secret for the CSRF key
+        url: https://mlflow.org/docs/latest/self-hosting/kubernetes-helm/
+        text: |
+          kubectl create secret generic mlflow-auth-secret \
+            --namespace mlflow \
+            --from-literal=secret-key="$(openssl rand -hex 32)"
+      - lang: yaml
+        label: Helm values, secret key from the Secret
+        url: https://mlflow.org/docs/latest/self-hosting/kubernetes-helm/
+        text: |
+          env:
+            - name: MLFLOW_FLASK_SERVER_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mlflow-auth-secret
+                  key: secret-key
+    note: "The basic-auth app uses this key for CSRF protection, and the docs warn of validation errors when it differs between servers."
+  roleGrants:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the MLflow UI as a Platform Admin and navigate to /admin → Roles."
+      - "Click Create role and name it for one training job."
+      - "In Permissions, add the job's experiment with EDIT and the registered model dev.<team>.<model> with EDIT."
+      - "In Assigned users, add the training job's MLflow user and click Create."
+      - "Create a second role for the promoter with the registered model prod.<team>.<model> and EDIT, assigned to the promoter's MLflow user only."
+      - "Script the same roles with the role API, as in the code below, and keep the script in version control."
+      - "Run get_user_permission for the training job's user on prod.<team>.<model> and check that it is below EDIT."
+    code:
+      - lang: python
+        label: AuthServiceClient role API
+        url: https://mlflow.org/docs/latest/self-hosting/security/role-based-access-control/
+        text: |
+          from mlflow.server import get_app_client
+
+          auth_client = get_app_client("basic-auth", tracking_uri="https://<mlflow-host>/")
+
+          job_role = auth_client.create_role(name="<team>-<model>-training", workspace="default")
+          auth_client.add_role_permission(
+              role_id=job_role.id,
+              resource_type="experiment",
+              resource_pattern="<experiment-id>",
+              permission="EDIT",
+          )
+          auth_client.add_role_permission(
+              role_id=job_role.id,
+              resource_type="registered_model",
+              resource_pattern="dev.<team>.<model>",
+              permission="EDIT",
+          )
+          auth_client.assign_role(username="<training-job-user>", role_id=job_role.id)
+
+          promoter_role = auth_client.create_role(name="<team>-<model>-promoter", workspace="default")
+          auth_client.add_role_permission(
+              role_id=promoter_role.id,
+              resource_type="registered_model",
+              resource_pattern="prod.<team>.<model>",
+              permission="EDIT",
+          )
+          auth_client.assign_role(username="<promoter-user>", role_id=promoter_role.id)
+    note: "Roles need MLflow 3.13.0 or later, registered-model grants are keyed by name, and with --enable-workspaces the workspace argument names the team's workspace instead of default."
+  seedDefaultRoles:
+    verified: "2026-12-05"
+    steps:
+      - "Set MLFLOW_RBAC_SEED_DEFAULT_ROLES=false in the server's environment, as in the code below."
+      - "Restart the server with --enable-workspaces and --app-name basic-auth."
+      - "For workspaces created earlier, open /admin → Users, click each user, select Edit access and remove the workspace's seeded user role in the Role assignments section unless that user should have it."
+      - "Create a test workspace and check in /admin → Roles that no admin or user role was seeded into it."
+      - "Give each team access through roles you define with per-resource or resource-type grants."
+    code:
+      - lang: bash
+        label: Server environment, no seeded roles
+        url: https://mlflow.org/docs/latest/self-hosting/security/role-based-access-control/
+        text: |
+          export MLFLOW_RBAC_SEED_DEFAULT_ROLES=false
+    note: "Seeding happens only when a workspace is created, so roles already seeded stay until an admin removes them."
+  jobCredentials:
+    verified: "2026-12-05"
+    steps:
+      - "As an admin, create one MLflow user per training job with create_user, as in the first block, or on the <tracking_uri>/signup page."
+      - "Store each job user's password in your secret store."
+      - "Inject MLFLOW_TRACKING_USERNAME and MLFLOW_TRACKING_PASSWORD into the job's environment from the secret store, as in the second block."
+      - "Grant each job user only its own role, as in roleGrants."
+      - "Search job definitions for the admin username and people's usernames and replace them with the job's own user."
+    code:
+      - lang: python
+        label: AuthServiceClient, create a job user
+        url: https://mlflow.org/docs/latest/self-hosting/security/basic-http-auth/
+        text: |
+          from mlflow.server import get_app_client
+
+          auth_client = get_app_client("basic-auth", tracking_uri="https://<mlflow-host>/")
+          auth_client.create_user(username="<training-job-user>", password="<password-from-secret-store>")
+      - lang: bash
+        label: Training job environment
+        url: https://mlflow.org/docs/latest/self-hosting/security/basic-http-auth/
+        text: |
+          export MLFLOW_TRACKING_USERNAME="<training-job-user>"
+          export MLFLOW_TRACKING_PASSWORD="<password-from-secret-store>"
+    note: "Both variables must be set for basic authentication, and they override any ~/.mlflow/credentials file, which stores the password unencrypted."
+  kubernetesAuth:
+    verified: "2026-12-05"
+    steps:
+      - "Put the tracking server behind kube-rbac-proxy or a custom auth plugin that accepts Kubernetes service account tokens."
+      - "Install mlflow[kubernetes] in the training image."
+      - "Set MLFLOW_TRACKING_AUTH=kubernetes in the job's environment, as in the code below, or kubernetes-namespaced to also send the namespace as X-MLFLOW-WORKSPACE."
+      - "Run a test job in the cluster and check that its runs are accepted by the server."
+    code:
+      - lang: bash
+        label: Training job environment
+        url: https://mlflow.org/docs/latest/self-hosting/security/kubernetes/
+        text: |
+          pip install 'mlflow[kubernetes]'
+          export MLFLOW_TRACKING_AUTH=kubernetes
+    note: "In a pod the provider reads the mounted service account token from /var/run/secrets/kubernetes.io/serviceaccount/token, and falls back to kubeconfig outside the cluster."
+  serverHost:
+    verified: "2026-12-05"
+    steps:
+      - "Put a TLS-terminating reverse proxy (such as NGINX or Apache httpd) in front of the tracking server."
+      - "Start the server with --host 0.0.0.0 together with --allowed-hosts and --cors-allowed-origins, as in the code below."
+      - "Keep the default uvicorn server, starting it without --gunicorn-opts or --waitress-opts."
+      - "Allow only the proxy to reach the server's port at the network layer."
+      - "Send a request with a Host header that is not listed and check that it is rejected with 403."
+    code:
+      - lang: bash
+        label: mlflow server on all interfaces, with host limits
+        url: https://mlflow.org/docs/latest/self-hosting/architecture/tracking-server/
+        text: |
+          mlflow server --app-name basic-auth --host 0.0.0.0 \
+            --allowed-hosts "<mlflow-hostname>" \
+            --cors-allowed-origins "https://<notebook-origin>"
+    note: "MLflow itself serves plain HTTP; the docs place TLS and any proxy authentication in the reverse proxy."
+  allowedHosts:
+    verified: "2026-12-05"
+    steps:
+      - "List the hostnames clients and the proxy use to reach the server."
+      - "Pass them to --allowed-hosts, as in the first block, or set MLFLOW_SERVER_ALLOWED_HOSTS to the same list, with no * entry."
+      - "On Kubernetes, set server.value_options.allowed_hosts in the Helm values, as in the second block."
+      - "Restart the server and send a request with an unlisted Host header, checking that it gets 403."
+    code:
+      - lang: bash
+        label: mlflow server --allowed-hosts
+        url: https://mlflow.org/docs/latest/self-hosting/security/network/
+        text: |
+          mlflow server --app-name basic-auth --host 0.0.0.0 --allowed-hosts "<mlflow-hostname>"
+      - lang: yaml
+        label: Helm values, allowed_hosts
+        url: https://mlflow.org/docs/latest/self-hosting/kubernetes-helm/
+        text: |
+          server:
+            value_options:
+              allowed_hosts: "<mlflow-hostname>"
+    note: "The check comes from the security middleware, which runs only on the default uvicorn server."
+  corsAllowedOrigins:
+    verified: "2026-12-05"
+    steps:
+      - "List the exact https origins of the notebook and tooling front ends that call MLflow from a browser."
+      - "Pass them to --cors-allowed-origins, as in the code below, or set MLFLOW_SERVER_CORS_ALLOWED_ORIGINS to the same list, with no * entry."
+      - "Restart the server."
+      - "From a page on an unlisted origin, call the MLflow API from the browser and check that the request is blocked."
+    code:
+      - lang: bash
+        label: mlflow server --cors-allowed-origins
+        url: https://mlflow.org/docs/latest/self-hosting/security/network/
+        text: |
+          mlflow server --app-name basic-auth --host 0.0.0.0 \
+            --cors-allowed-origins "https://<notebook-origin>,https://<tooling-origin>"
+  disableSecurityMiddleware:
+    verified: "2026-12-05"
+    steps:
+      - "Remove --disable-security-middleware from the server's start command and Helm flag_options."
+      - "Remove MLFLOW_SERVER_DISABLE_SECURITY_MIDDLEWARE from the server's environment, or set it to false, as in the code below."
+      - "Remove --gunicorn-opts and --waitress-opts, so the server runs on the default uvicorn server that the middleware needs."
+      - "Restart the server and send a request with an unlisted Host header, checking that it gets 403."
+    code:
+      - lang: bash
+        label: Server environment
+        url: https://mlflow.org/docs/latest/self-hosting/security/network/
+        text: |
+          export MLFLOW_SERVER_DISABLE_SECURITY_MIDDLEWARE=false
+          mlflow server --app-name basic-auth --host 0.0.0.0 --allowed-hosts "<mlflow-hostname>"
+    note: "The middleware supplies host validation, CORS control and X-Frame-Options from MLflow 3.5.0, and none of it applies under gunicorn or waitress."
+  proxiedArtifacts:
+    verified: "2026-12-05"
+    steps:
+      - "Create the organisation's artifact bucket and give its credential only to the tracking server, as a role or a Kubernetes Secret."
+      - "Start the server with --artifacts-destination set to the bucket, without --default-artifact-root and without --no-serve-artifacts, as in the first block."
+      - "On Kubernetes, set mlflow.artifactsDestination in the Helm values, as in the second block."
+      - "Create new experiments for clients, since experiments created in non-proxied mode keep their direct storage location."
+      - "Log a test artifact and check that the run's artifact URI starts with mlflow-artifacts:/."
+      - "Remove storage credentials from training jobs and notebooks."
+    code:
+      - lang: bash
+        label: mlflow server, proxied artifact access
+        url: https://mlflow.org/docs/latest/self-hosting/architecture/tracking-server/
+        text: |
+          mlflow server --app-name basic-auth --host 0.0.0.0 \
+            --allowed-hosts "<mlflow-hostname>" \
+            --artifacts-destination "s3://<bucket>/<prefix>"
+      - lang: yaml
+        label: Helm values, artifacts destination
+        url: https://mlflow.org/docs/latest/self-hosting/kubernetes-helm/
+        text: |
+          mlflow:
+            artifactsDestination: "s3://<bucket>/<prefix>"
+    note: "Every user the server authorises reaches artifacts through the server's own storage access, so artifact permissions follow MLflow's experiment and model grants."
+  sourceValidationRegex:
+    verified: "2026-12-05"
+    steps:
+      - "Set MLFLOW_CREATE_MODEL_VERSION_SOURCE_VALIDATION_REGEX in the tracking server's environment, as in the code below, or to the scanner's cleared prefix."
+      - "Restart the tracking server."
+      - "Register a model version from a run's mlflow-artifacts:/ location and check that it succeeds."
+      - "Try to create a model version whose source is an s3:// path outside the pattern and check that it is rejected."
+    code:
+      - lang: bash
+        label: Tracking server environment
+        url: https://mlflow.org/docs/latest/self-hosting/architecture/tracking-server/
+        text: |
+          export MLFLOW_CREATE_MODEL_VERSION_SOURCE_VALIDATION_REGEX="^mlflow-artifacts:/.*$"
+  backendStoreUri:
+    verified: "2026-12-05"
+    steps:
+      - "Create a database for MLflow on the managed PostgreSQL or MySQL service, with backups and access logging on."
+      - "Store the database URI in your secret store, or a Kubernetes Secret, rather than in a command line or values file."
+      - "Back up the database and run mlflow db upgrade <database-url> before starting a new MLflow version."
+      - "Inject the URI from the secret store as MLFLOW_BACKEND_STORE_URI, the default for --backend-store-uri, and start the server, as in the first block, or reference the Secret with mlflow.backendStoreUriFrom in the Helm values, as in the second."
+      - "Check the server's startup log and confirm it no longer says Backend store URI not provided."
+    code:
+      - lang: bash
+        label: MLFLOW_BACKEND_STORE_URI, then mlflow server
+        url: https://mlflow.org/docs/latest/api_reference/cli.html
+        text: |
+          export MLFLOW_BACKEND_STORE_URI="postgresql://<db-user>:<db-password>@<db-host>:5432/<database>"
+          mlflow server --app-name basic-auth
+      - lang: yaml
+        label: Helm values, backend store URI from a Secret
+        url: https://mlflow.org/docs/latest/self-hosting/kubernetes-helm/
+        text: |
+          mlflow:
+            backendStoreUriFrom:
+              secretKeyRef:
+                name: mlflow-db-secret
+                key: uri
+    note: "mlflow server fails against a database with an out-of-date schema, so the migration is part of every upgrade."
+  s3UploadExtraArgs:
+    verified: "2026-12-05"
+    steps:
+      - "Turn on default encryption with the organisation's KMS key on the artifact bucket in AWS."
+      - "Set MLFLOW_S3_UPLOAD_EXTRA_ARGS in the tracking server's environment, as in the code below."
+      - "Set the same variable for any client that uploads to the bucket directly."
+      - "Restart the server, log a test artifact and check in S3 that the object is encrypted with the organisation's key."
+    code:
+      - lang: bash
+        label: Server environment, SSE-KMS uploads
+        url: https://mlflow.org/docs/latest/self-hosting/architecture/artifact-store/
+        text: |
+          export MLFLOW_S3_UPLOAD_EXTRA_ARGS='{"ServerSideEncryption": "aws:kms", "SSEKMSKeyId": "<kms-key-id>"}'
+    note: "The keys are passed to boto3 as upload ExtraArgs."
+  s3ExpectedBucketOwner:
+    verified: "2026-12-05"
+    steps:
+      - "Look up the AWS account id that owns the artifact bucket."
+      - "Set MLFLOW_S3_EXPECTED_BUCKET_OWNER to it in the tracking server's environment, as in the code below."
+      - "Restart the server and log a test artifact to check that uploads still succeed."
+    code:
+      - lang: bash
+        label: Server environment
+        url: https://mlflow.org/docs/latest/self-hosting/architecture/artifact-store/
+        text: |
+          export MLFLOW_S3_EXPECTED_BUCKET_OWNER="<aws-account-id>"
+    note: "MLflow then sends ExpectedBucketOwner on every S3 call, so a bucket recreated under another account is refused."
+  allowPickleDeserialization:
+    verified: "2026-12-05"
+    steps:
+      - "List every process that loads registered models: serving containers, batch jobs and evaluation jobs."
+      - "Set MLFLOW_ALLOW_PICKLE_DESERIALIZATION=false in each one's environment, as in the code below."
+      - "Re-log the models those processes load with each flavor's pickle-free option."
+      - "Load a pickle-based test model in one of those processes and check that MLflow raises an error instead of loading it."
+    code:
+      - lang: bash
+        label: Model-loading process environment
+        url: https://mlflow.org/docs/latest/ml/tracking/pickle-free-models/
+        text: |
+          export MLFLOW_ALLOW_PICKLE_DESERIALIZATION=false
+    note: "MLflow 3.18.0 deprecates this variable but it still refuses pickle and cloudpickle models; its replacement MLFLOW_ALLOW_MODEL_CODE_EXECUTION=false also refuses every PyFunc load, code_paths and models from code, so it breaks PyFunc serving."
+  skopsFormat:
+    verified: "2026-12-05"
+    steps:
+      - "In each scikit-learn training job, pass serialization_format=\"skops\" to mlflow.sklearn.log_model, as in the code below."
+      - "List in skops_trusted_types only custom types a reviewer has approved."
+      - "For PyTorch, pass serialization_format=\"pt2\" with an input_example, and for LangChain and custom Python models log them as Models From Code."
+      - "Search training code for serialization_format=\"pickle\" or \"cloudpickle\" and remove it."
+      - "Open a newly logged model's artifacts and check that it holds model.skops and no model.pkl."
+    code:
+      - lang: python
+        label: mlflow.sklearn.log_model with skops
+        url: https://mlflow.org/docs/latest/ml/tracking/pickle-free-models/
+        text: |
+          import mlflow
+
+          with mlflow.start_run():
+              mlflow.sklearn.log_model(
+                  model,
+                  name="model",
+                  serialization_format="skops",
+              )
+    note: "Current MLflow source already defaults scikit-learn models to skops outside Databricks, so setting it explicitly pins the behaviour; the feature is marked experimental."
+  logInput:
+    verified: "2026-12-05"
+    steps:
+      - "In each training job, build an MLflow dataset for every input with mlflow.data.from_pandas (or the matching from_ function), setting source to the immutable versioned location."
+      - "Call mlflow.log_input on the run for each dataset with context set to training, validation or evaluation, as in the code below."
+      - "Open the run in the MLflow UI and check that each dataset shows its name, digest, source and context."
+    code:
+      - lang: python
+        label: mlflow.log_input with versioned sources
+        url: https://mlflow.org/docs/latest/ml/dataset/
+        text: |
+          import mlflow
+
+          train_dataset = mlflow.data.from_pandas(
+              train_df, source="s3://<bucket>/<dataset>/<version>/train.parquet", name="<dataset>-train"
+          )
+          val_dataset = mlflow.data.from_pandas(
+              val_df, source="s3://<bucket>/<dataset>/<version>/validation.parquet", name="<dataset>-validation"
+          )
+
+          with mlflow.start_run():
+              mlflow.log_input(train_dataset, context="training")
+              mlflow.log_input(val_dataset, context="validation")
+    note: "MLflow records the source string and a computed digest, so the source is only as immutable as the location it names."
+  modelSignature:
+    verified: "2026-12-05"
+    steps:
+      - "In each training job, infer the signature from held-out inputs and the model's predictions with infer_signature."
+      - "Pass signature and an input_example to the flavor's log_model call, as in the code below."
+      - "For models defined with Python type hints, pass an input_example and no explicit signature, since MLflow infers it from the hints."
+      - "Open the logged model in the MLflow UI and check that its signature lists the expected inputs and outputs."
+    code:
+      - lang: python
+        label: infer_signature and log_model
+        url: https://mlflow.org/docs/latest/ml/model/signatures/
+        text: |
+          import mlflow
+          from mlflow.models import infer_signature
+
+          predictions = model.predict(X_test)
+          signature = infer_signature(X_test, predictions)
+
+          with mlflow.start_run():
+              mlflow.sklearn.log_model(
+                  model,
+                  name="model",
+                  signature=signature,
+                  input_example=X_test.iloc[[0]],
+              )
+  validateEvaluationResults:
+    verified: "2026-12-05"
+    steps:
+      - "In the promotion pipeline, evaluate the candidate and the current champion on the same evaluation data with mlflow.models.evaluate."
+      - "Define a MetricThreshold for each metric that gates release."
+      - "Call mlflow.validate_evaluation_results with candidate_result, baseline_result and validation_thresholds, as in the code below."
+      - "Run the promotion step only when no ModelValidationFailedException is raised, and fail the pipeline otherwise."
+    code:
+      - lang: python
+        label: mlflow.validate_evaluation_results gate
+        url: https://mlflow.org/docs/latest/ml/evaluation/
+        text: |
+          import mlflow
+          from mlflow.models import MetricThreshold
+          from mlflow.models.evaluation.validation import ModelValidationFailedException
+
+          candidate_uri = "models:/<model-name>/<candidate-version>"
+          champion_uri = "models:/<model-name>@champion"
+
+          candidate = mlflow.models.evaluate(candidate_uri, eval_data, targets="label", model_type="classifier")
+          baseline = mlflow.models.evaluate(champion_uri, eval_data, targets="label", model_type="classifier")
+
+          thresholds = {
+              "accuracy_score": MetricThreshold(threshold=0.85, greater_is_better=True),
+          }
+
+          try:
+              mlflow.validate_evaluation_results(
+                  candidate_result=candidate,
+                  baseline_result=baseline,
+                  validation_thresholds=thresholds,
+              )
+          except ModelValidationFailedException:
+              raise SystemExit("Candidate failed validation; not promoting")
+    note: "Model validation moved from mlflow.models.evaluate() to this function in MLflow 2.18.0."
+  validationStatusTag:
+    verified: "2026-12-05"
+    steps:
+      - "Give EDIT on the registered model only to the evaluation pipeline's and the promoter's MLflow users, since setting a version tag needs can_update."
+      - "At the end of a passing evaluation, have the pipeline call set_model_version_tag with validation_status and approved, as in the code below."
+      - "In the promoter, read the version's tags with get_model_version and stop unless validation_status is approved."
+      - "Set validation_status by hand on a test version as a user without EDIT and check that MLflow returns 403."
+    code:
+      - lang: python
+        label: Evaluation pipeline sets, promoter checks
+        url: https://mlflow.org/docs/latest/ml/model-registry/workflow/
+        text: |
+          from mlflow import MlflowClient
+
+          client = MlflowClient()
+
+          # evaluation pipeline, after validation passes
+          client.set_model_version_tag("<model-name>", "<version>", "validation_status", "approved")
+
+          # promoter, before moving an alias
+          mv = client.get_model_version("<model-name>", "<version>")
+          if mv.tags.get("validation_status") != "approved":
+              raise SystemExit("Version not approved by the evaluation pipeline")
+    note: "MLflow does not restrict which caller sets a given tag key, so who may set it comes from the EDIT grants on the registered model."
+  releaseAlias:
+    verified: "2026-12-05"
+    steps:
+      - "Grant EDIT on prod.<team>.<model> only to the promoter's MLflow user, since setting an alias needs can_update."
+      - "In the promoter pipeline, read the version and stop unless its validation_status tag is approved and its description is current."
+      - "Call set_registered_model_alias with the champion alias, as in the code below."
+      - "Point serving at models:/prod.<team>.<model>@champion rather than at a version number."
+      - "Try to move the alias as a person's user and check that MLflow returns 403."
+    code:
+      - lang: python
+        label: Promoter, checks then moves the alias
+        url: https://mlflow.org/docs/latest/ml/model-registry/workflow/
+        text: |
+          from mlflow import MlflowClient
+
+          client = MlflowClient()
+          name, version = "prod.<team>.<model>", "<version>"
+
+          mv = client.get_model_version(name, version)
+          if mv.tags.get("validation_status") != "approved" or not mv.description:
+              raise SystemExit("Version is not approved or has no description")
+
+          client.set_registered_model_alias(name, "champion", version)
+  aliasWebhook:
+    verified: "2026-12-05"
+    steps:
+      - "Set MLFLOW_WEBHOOK_SECRET_ENCRYPTION_KEY on the tracking server so stored webhook secrets are encrypted."
+      - "As an MLflow admin, create a webhook to the release-monitoring service's HTTPS endpoint for model_version_alias.created and model_version.created, with a secret from your vault, as in the code below."
+      - "Run test_webhook for each event and check that the service receives the example payloads."
+      - "In the service, verify the X-MLflow-Signature HMAC with the secret and reject requests whose X-MLflow-Timestamp is older than five minutes."
+      - "Have the service compare each alias event with the promoter's own records and raise an alert for any move the promoter did not make."
+    code:
+      - lang: python
+        label: MlflowClient.create_webhook for alias events
+        url: https://mlflow.org/docs/latest/self-hosting/webhooks/
+        text: |
+          from mlflow import MlflowClient
+
+          client = MlflowClient()
+          webhook = client.create_webhook(
+              name="release-monitoring",
+              url="https://<release-monitoring-host>/<path>",
+              events=["model_version_alias.created", "model_version.created"],
+              description="Flags alias moves the promoter did not make",
+              secret="<webhook-secret-from-vault>",
+          )
+          client.test_webhook(webhook.webhook_id, event="model_version_alias.created")
+    note: "Webhooks need a SQL backend, are experimental, and with private IPs disallowed the endpoint must be an HTTPS URL that resolves to a public address."
+  webhookPrivateIps:
+    verified: "2026-12-05"
+    steps:
+      - "Remove MLFLOW_WEBHOOK_ALLOW_PRIVATE_IPS from the tracking server's environment, or set it to false, as in the code below."
+      - "Restart the server."
+      - "As an admin, try to create a webhook whose URL resolves to a private address and check that MLflow rejects it."
+    code:
+      - lang: bash
+        label: Tracking server environment
+        url: https://mlflow.org/docs/latest/self-hosting/webhooks/
+        text: |
+          export MLFLOW_WEBHOOK_ALLOW_PRIVATE_IPS=false
+    note: "MLflow checks the URL both when a webhook is saved and at each delivery, refusing private, loopback, link-local and reserved addresses."
+  disableTelemetry:
+    verified: "2026-12-05"
+    steps:
+      - "Set MLFLOW_DISABLE_TELEMETRY=true in the tracking server's environment before running mlflow server, which also turns off UI telemetry."
+      - "Set the same variable in the environment of every training job, notebook image and model-serving process, including subprocesses started with a clean environment."
+      - "Block network access to the mlflow-telemetry.io domain at the egress proxy."
+      - "In a client process, run the check in the code below and confirm it passes."
+    code:
+      - lang: bash
+        label: Server and client environment
+        url: https://mlflow.org/docs/latest/community/usage-tracking/
+        text: |
+          export MLFLOW_DISABLE_TELEMETRY=true
+      - lang: python
+        label: Check that telemetry is off
+        url: https://mlflow.org/docs/latest/community/usage-tracking/
+        text: |
+          from mlflow.telemetry import get_telemetry_client
+
+          assert get_telemetry_client() is None, "Telemetry is enabled"
+    note: "DO_NOT_TRACK=true has the same effect."

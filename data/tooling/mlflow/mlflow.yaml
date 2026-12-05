@@ -13,6 +13,11 @@
 # 2026-10-30: settings added; every mlflow.org/docs/latest page cited (and its .md variant) answered 200; 3.17.2 on
 # PyPI (2026-10-21); workspaces (--enable-workspaces, MLFLOW_RBAC_SEED_DEFAULT_ROLES) now documented;
 # MLFLOW_SERVER_ENABLE_JOB_EXECUTION is no longer on the tracking-server page and has no settings row.
+# 2026-12-05: implementation data verified against MLflow 3.18.0 source (mlflow/environment_variables.py,
+# mlflow/sklearn/__init__.py, mlflow/server/auth/permissions.py at v3.18.0). MLFLOW_ALLOW_PICKLE_DESERIALIZATION is
+# deprecated in 3.18.0 for MLFLOW_ALLOW_MODEL_CODE_EXECUTION (which also refuses every PyFunc load); sklearn's default
+# serialization is skops outside Databricks; a per-resource DENY grant exists since 3.17.0 (CHANGELOG), although the
+# workspaces permissions page still says there is no explicit deny.
 vendor: mlflow
 family: MLflow
 tools:
@@ -125,8 +130,9 @@ tools:
             credential lives only on the server, set MLFLOW_CREATE_MODEL_VERSION_SOURCE_VALIDATION_REGEX to the
             proxied prefix, set MLFLOW_DISABLE_TELEMETRY=true, and leave server job execution
             (MLFLOW_SERVER_ENABLE_JOB_EXECUTION) off unless it is needed."
-          - "On every process that loads registered models set MLFLOW_ALLOW_PICKLE_DESERIALIZATION=false and log
-            scikit-learn and LightGBM models with serialization_format=\"skops\"."
+          - "On every process that loads registered models set MLFLOW_ALLOW_PICKLE_DESERIALIZATION=false (deprecated
+            in 3.18.0; its replacement, MLFLOW_ALLOW_MODEL_CODE_EXECUTION=false, also refuses every PyFunc model) and
+            log scikit-learn and LightGBM models with serialization_format=\"skops\"."
         links:
           - title: MLflow Tracking Server — Secure Tracking Server, Model Version Source Validation
             url: https://mlflow.org/docs/latest/self-hosting/architecture/tracking-server/
@@ -299,10 +305,10 @@ tools:
           server so the registry refuses versions sourced elsewhere (a regex on the URI, not a check of the bytes;
           CVE-2026-2614 bypassed it with a prompt tag before 3.10.0); the model_version.created webhook can start a
           scan, but it fires after registration and asynchronously, so it can only tag or delete. At load time
-          MLFLOW_ALLOW_PICKLE_DESERIALIZATION=false refuses pickle and cloudpickle models (default true; ignored by
-          the statsmodels flavor before 3.15.0): a loader format policy, not file analysis. A PEFT version downloads
+          MLFLOW_ALLOW_PICKLE_DESERIALIZATION=false refuses pickle and cloudpickle models (default true; deprecated in
+          3.18.0; ignored by the statsmodels flavor before 3.15.0): a loader format policy, not file analysis. A PEFT version downloads
           its base weights from the Hugging Face hub at load unless that host is reachable only through the mirror.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
       - mitigation: AML.M0013
         coverage: external
         mechanism: >-
@@ -650,11 +656,11 @@ tools:
         area: identity
         default: On (each new workspace gets admin and user roles; user is USE on every resource)
         recommended: "Off"
-        why: A workspace member does not automatically read and use every model in the workspace; the docs say no lesser per-resource grant can take that back.
+        why: "A workspace member does not automatically read and use every model in the workspace; access starts from explicit grants rather than relying on a per-resource DENY (added in 3.17) to take it back."
         mitigations: [AML.M0005]
         requires: Workspaces enabled
         url: https://mlflow.org/docs/latest/self-hosting/workspaces/permissions/
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: jobCredentials
         name: MLFLOW_TRACKING_USERNAME / MLFLOW_TRACKING_PASSWORD
         where: Training-job environment, injected from the secret store
@@ -781,28 +787,28 @@ tools:
         url: https://mlflow.org/docs/latest/self-hosting/architecture/artifact-store/
         verified: "2026-10-30"
       - id: allowPickleDeserialization
-        name: MLFLOW_ALLOW_PICKLE_DESERIALIZATION
+        name: "MLFLOW_ALLOW_PICKLE_DESERIALIZATION (deprecated in 3.18.0)"
         where: Environment of every process that loads registered models → MLFLOW_ALLOW_PICKLE_DESERIALIZATION
         setVia: [configFile]
         area: tools
         default: "true"
         recommended: "false"
-        why: Loading a pickle or cloudpickle model raises an error instead of running whatever code the file carries.
+        why: "Loading a pickle or cloudpickle model raises an error instead of running the code the file carries; its replacement, MLFLOW_ALLOW_MODEL_CODE_EXECUTION=false, also refuses every PyFunc, code_paths and models-from-code load."
         mitigations: [D3-FA]
         url: https://mlflow.org/docs/latest/ml/tracking/pickle-free-models/
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: skopsFormat
         name: serialization_format="skops"
         where: mlflow.sklearn.log_model(..., serialization_format="skops") in the training job
         setVia: [code]
         area: tools
-        default: Pickle-based
+        default: "skops; cloudpickle on Databricks"
         recommended: '"skops" for scikit-learn models, and the pickle-free option for each other flavor'
         value: "skops, or each flavor's pickle-free option"
         why: Models are saved in a format that loads without arbitrary code execution, so the loader switch above can stay off.
         mitigations: [D3-FA]
         url: https://mlflow.org/docs/latest/ml/tracking/pickle-free-models/
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: logInput
         name: mlflow.log_input
         where: Training job → mlflow.log_input(dataset, context="training" | "validation" | "evaluation")

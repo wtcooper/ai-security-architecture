@@ -1102,7 +1102,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 
 | Tool | Vendor | Architecture | asOf | Addressed | Unaddressed | Settings | Newest check | |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Inspect | aisi | Agent sandbox for RL & evaluation | 2026-11 | 7/12 | Hardware-based Process Isolation, File Analysis, Control Access to AI Models and Data at Rest, System Vulnerability Assessment, Access Policy Administration | 19 | 2026-11-15 |  |
+| Inspect | aisi | Agent sandbox for RL & evaluation | 2026-11 | 7/12 | Hardware-based Process Isolation, File Analysis, Control Access to AI Models and Data at Rest, System Vulnerability Assessment, Access Policy Administration | 19 | 2026-12-05 |  |
 | Claude Agent SDK | anthropic | Multi-agent workflow | 2026-10 | 23/23 | _none_ | 26 | 2026-12-05 |  |
 | Claude in Chrome (Claude for Chrome) | anthropic | Browser AI agents & extensions | 2026-09 | 16/16 | _none_ | 20 | 2026-12-05 |  |
 | Claude Code | anthropic | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 38 | 2026-12-03 |  |
@@ -1119,7 +1119,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Amazon Bedrock AgentCore | aws | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 40 | 2026-12-03 |  |
 | Amazon Quick Automate (automation groups, UI agents, custom agents, human-in-the-loop tasks, scheduled and API triggers) | aws | UI/low-code managed agent runtime | 2026-10 | 12/12 | _none_ | 22 | 2026-11-26 |  |
 | Strands Agents | aws | Single agent workflow | 2026-11 | 20/20 | _none_ | 28 | 2026-11-21 |  |
-| Cline | cline | First-party coding & desktop agents | 2026-09 | 17/18 | Multi-factor Authentication | 28 | 2026-10-30 |  |
+| Cline | cline | First-party coding & desktop agents | 2026-09 | 17/18 | Multi-factor Authentication | 26 | 2026-12-05 |  |
 | CrewAI | crewai | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-11-21 |  |
 | Grok Build Cloud Agents | cursor | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 26 | 2026-12-05 |  |
 | Grok Build (formerly Cursor) | cursor | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 33 | 2026-12-05 |  |
@@ -1149,7 +1149,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Microsoft Copilot Studio (agents, knowledge, tools and connectors, autonomous triggers, computer use) | microsoft | UI/low-code managed agent runtime | 2026-09 | 12/12 | _none_ | 33 | 2026-12-05 |  |
 | Microsoft Foundry Agent Service (prompt agents, hosted agents, Responses API) | microsoft | Managed agent service in your cloud | 2026-11 | 21/21 | _none_ | 49 | 2026-12-03 |  |
 | Microsoft 365 Copilot (Microsoft Copilot app, Copilot Chat, in-app Copilot, agents and connectors) | microsoft | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 16 | 2026-12-05 |  |
-| MLflow Tracking Server and Model Registry | mlflow | Model training & release pipeline | 2026-09 | 12/13 | AI Telemetry Logging and Monitoring | 29 | 2026-10-30 |  |
+| MLflow Tracking Server and Model Registry | mlflow | Model training & release pipeline | 2026-09 | 12/13 | AI Telemetry Logging and Monitoring | 29 | 2026-12-05 |  |
 | Hermes Agent | nous | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 38 | 2026-12-05 |  |
 | Ollama | ollama | Local model runtime | 2026-09 | 12/12 | _none_ | 19 | 2026-12-05 |  |
 | OpenAI Agents API | openai | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 27 | 2026-12-05 |  |
