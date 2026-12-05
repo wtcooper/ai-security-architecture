@@ -290,10 +290,16 @@ export function controlPlaneOptions(archetype: Archetype, product: CloudProduct,
 }
 
 /**
+ * One setting that delivers a control on a platform, with the patterns it is used on. `key` is unique in a list:
+ * a platform's own service (AgentCore, Agent Engine) can reuse one of the platform's setting ids.
+ */
+export type CloudControlOption = { setting: ProductSetting; key: string; patterns: Archetype[] };
+
+/**
  * Across every pattern: the settings on each cloud that deliver one control, with the patterns each is used on.
  * In the browser, only once the control's patch (or the cloud's, for that cloud) is in: src/lib/data-split.ts.
  */
-export function cloudOptionsForControl(controlId: string): { cloud: CloudPlatform; options: { setting: ProductSetting; patterns: Archetype[] }[] }[] {
+export function cloudOptionsForControl(controlId: string): { cloud: CloudPlatform; options: CloudControlOption[] }[] {
   return clouds
     .map((cloud) => ({
       cloud,
@@ -302,6 +308,7 @@ export function cloudOptionsForControl(controlId: string): { cloud: CloudPlatfor
           .filter((s) => s.mitigations.includes(controlId))
           .map((setting) => ({
             setting,
+            key: `${cloud.id}:${setting.id}`,
             patterns: archetypesInOrder.filter((a) => {
               const impl = cloud.implementations.find((i) => i.architecture === a.id);
               return Boolean(impl?.settings.includes(setting.id) && a.mitigations.includes(controlId));
@@ -309,7 +316,7 @@ export function cloudOptionsForControl(controlId: string): { cloud: CloudPlatfor
           })),
         // The settings of the platform's own service, on the pattern that service is.
         ...servicesOn(cloud.id).flatMap(({ tool, pattern }) =>
-          (tool.settings ?? []).filter((s) => s.mitigations.includes(controlId) && pattern.mitigations.includes(controlId)).map((setting) => ({ setting, patterns: [pattern] })),
+          (tool.settings ?? []).filter((s) => s.mitigations.includes(controlId) && pattern.mitigations.includes(controlId)).map((setting) => ({ setting, key: `${tool.id}:${setting.id}`, patterns: [pattern] })),
         ),
       ].filter((o) => o.patterns.length),
     }))

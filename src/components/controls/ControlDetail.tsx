@@ -219,8 +219,8 @@ export function ControlDetail({
                   {cloud.name} →
                 </Link>
                 <ul className="mt-1 space-y-1.5 border-l border-line pl-3">
-                  {options.map(({ setting: s, patterns }) => (
-                    <li key={s.id} className="text-[12.5px] leading-snug">
+                  {options.map(({ setting: s, key, patterns }) => (
+                    <li key={key} className="text-[12.5px] leading-snug">
                       <a href={s.url} target="_blank" rel="noreferrer" className="font-semibold text-ink hover:text-introduced hover:underline">
                         {s.name}
                         <span className="ml-0.5 text-introduced">↗</span>

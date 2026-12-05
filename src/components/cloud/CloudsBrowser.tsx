@@ -155,8 +155,8 @@ function CloudPage({ cloud }: { cloud: CloudPlatform }) {
                     </Link>
                   </div>
                   <ul className="space-y-3">
-                    {options.map(({ setting: s, patterns: used }) => (
-                      <li key={s.id} className="text-[12.5px] leading-snug">
+                    {options.map(({ setting: s, key, patterns: used }) => (
+                      <li key={key} className="text-[12.5px] leading-snug">
                         <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                           <a href={s.url} target="_blank" rel="noreferrer" className="font-semibold text-ink hover:text-introduced hover:underline">
                             {s.name}
