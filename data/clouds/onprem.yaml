@@ -778,25 +778,25 @@ settings:
     verified: "2026-11-18"
   - id: litellmApplyGuardrail
     name: "Call /guardrails/apply_guardrail before anything is stored or sent"
+    practice: true
     product: "LiteLLM"
     where: "Your agent code › POST /guardrails/apply_guardrail on LiteLLM Proxy with guardrail_name and text"
     setVia: [code]
     area: data
-    recommended: "Each step result, retrieved document and peer artefact is passed through the Presidio and injection guardrails by name before it is written to the journal, the index or shared memory, and before anything is sent to a peer; a block fails the write"
-    value: "Every result guarded before it is stored or sent"
+    recommended: "Run each step result, retrieved document and peer artefact through the Presidio and injection guardrails by name before it goes to the journal, index, shared memory or a peer, failing a blocked write."
     why: "Memory, the index and the journal are written by code the gateway never sees, so the same guardrails are applied on that path by an explicit call."
     mitigations: [AML.M0031, cap-retrieval-grounding-checks, cap-sensitive-data-redaction, cap-input-guardrails]
     url: https://docs.litellm.ai/docs/apply_guardrail
     verified: "2026-11-18"
   - id: temporalPayloadCodec
     name: "Payload Codec"
+    practice: true
     product: "Temporal"
     where: "Your Temporal Workers and Clients › Data Converter with a custom Payload Codec; a Codec Server for the Web UI"
     setVia: [code]
     area: data
     default: "Without a codec, payloads reach the Temporal Service unencrypted"
-    recommended: "A codec that encrypts every payload with a key from your vault before it leaves the Worker, failure messages included; decoding offered only to operators through a Codec Server"
-    value: "Every payload encrypted before it leaves the Worker"
+    recommended: "Encrypt every payload, failure messages included, with a key from your vault before it leaves the Worker, and offer decoding only to operators through a Codec Server."
     why: "What steps write to the journal is unreadable in the Temporal database and its backups, and only the agents' own processes hold the key. It encrypts but removes nothing, so redaction stays with the gateway's guardrails."
     mitigations: [AML.M0012]
     url: https://docs.temporal.io/production-deployment/data-encryption
@@ -815,24 +815,25 @@ settings:
     verified: "2026-11-18"
   - id: mcpTenantScopedHandlers
     name: "Resolve the tenant from the token in every handler"
+    practice: true
     where: "Your MCP server › handler code, with an Open Policy Agent decision per call where rules are shared"
     setVia: [code]
     area: data
-    recommended: "Every handler takes the tenant from the validated token, never from a tool argument, sets it for the query and scopes every read and write to it; a test proves one customer's token cannot read another's rows"
-    value: "Tenant from the validated token in every handler"
+    requires: "A test that proves one customer's token cannot read another's rows"
+    recommended: "Take the tenant from the validated token in every handler, never from a tool argument, set it for the query and scope every read and write to it."
     why: "Separation between customers is the server's own code, so it is written once, in one place, and checked on every query."
     mitigations: [cap-data-access-governance]
     url: https://www.openpolicyagent.org/docs
     verified: "2026-11-18"
   - id: vllmCacheSalt
     name: "cache_salt"
+    practice: true
     product: "vLLM"
     where: "vLLM › request body field, added by a LiteLLM callback (async_pre_call_hook) before the call is forwarded"
     setVia: [code]
     area: data
     default: "cache_salt is optional; without it all callers share cached prefixes"
-    recommended: "A secret random salt per team (256 bits), added by the gateway to every request and overwriting any value the caller sent"
-    value: "Secret salt per team, added by the gateway"
+    recommended: "Add a secret random 256-bit salt per team to every request at the gateway, overwriting any value the caller sent."
     why: "Prefix caching can leak another tenant's prompt through response timing; a per-tenant salt keeps each team's cache separate."
     mitigations: [D3-ACH]
     url: https://docs.vllm.ai/en/latest/usage/security.html
@@ -863,13 +864,13 @@ settings:
     verified: "2026-12-03"
   - id: modelSigningVerify
     name: "Verify the model signature at load (model_signing verify)"
+    practice: true
     product: "OpenSSF Model Signing"
     where: "OpenSSF Model Signing › a check that runs before the inference server loads the files: an init container on the serving pod, the serving platform's storage initialiser, or a wrapper around the loader"
     setVia: [code]
     area: data
     default: "No product setting: an inference server loads whatever is at the model path, so verification at load exists only if the organisation adds it"
-    recommended: "model_signing verify with the release public key against the signature file stored beside the weights, before the server starts; start-up stops on a mismatch, and the verified digest is compared with the version approved in the registry"
-    value: "Verified at load; pod fails to start on mismatch"
+    recommended: "Run model_signing verify with the release public key against the signature beside the weights before the server starts, stop on a mismatch and check the digest against the registry's approved version."
     why: "The check happens at the moment of loading, so a file swapped after download or after approval is refused."
     mitigations: [AML.M0014]
     url: https://github.com/sigstore/model-transparency
@@ -914,12 +915,13 @@ settings:
     verified: "2026-11-24"
   - id: presidioDatasetRedaction
     name: "Presidio Analyzer and Anonymizer on dataset records"
+    practice: true
     product: "Presidio"
     where: "Presidio › a curation step in the pipeline, run before a dataset version is written"
     setVia: [code]
     area: data
-    recommended: "Every internal record analysed and anonymised or dropped before it is written to a dataset version, with the entity list and language set for the organisation's data, and a sampled human check because detection is automated and not guaranteed"
-    value: "Every record anonymised or dropped before versioning"
+    requires: "Detection is automated and not guaranteed"
+    recommended: "Analyse every internal record and anonymise or drop it before it is written to a dataset version, with the entity list and language set for the organisation's data and a sampled human check."
     why: "Curation is the last place a bad or sensitive example can be removed; after training it cannot be deleted from the model."
     mitigations: [AML.M0007]
     url: https://presidio.dataprivacystack.org/
@@ -938,12 +940,13 @@ settings:
     verified: "2026-11-18"
   - id: modelSigningSign
     name: "Sign the release (model_signing sign)"
+    practice: true
     product: "OpenSSF Model Signing"
     where: "OpenSSF Model Signing › a release job that runs after approval, under its own service account"
     setVia: [code]
     area: data
-    recommended: "The approved candidate signed with model_signing sign using a key only the release job can use (a PKCS #11 key on the HSM, or a key issued from the vault), the signature stored beside the weights and its digest recorded in the registry"
-    value: "Signed with a key only the release job can use"
+    requires: "A PKCS #11 key on the HSM, or a key issued from the vault, that only the release job can use"
+    recommended: "Sign the approved candidate with model_signing sign using a key only the release job can use, store the signature beside the weights and record its digest in the registry."
     why: "A signature means a person approved this exact set of files, because the job that trains can never produce one."
     mitigations: [AML.M0013]
     url: https://github.com/sigstore/model-transparency
@@ -1144,23 +1147,23 @@ settings:
     verified: "2026-11-18"
   - id: temporalApprovalUpdate
     name: "Wait for an approval Update before a consequential write"
+    practice: true
     product: "Temporal"
     where: "Your supervisor Workflow › an Update handler with a validator, awaited with workflow.wait_condition"
     setVia: [code]
     area: tools
-    recommended: "The Workflow records the pending action and a hash of its arguments, then blocks; the Update validator rejects any approval that does not come from the approval service or does not carry that same hash"
-    value: "Blocked until an approval with the matching hash"
+    recommended: "Have the Workflow record the pending action and a hash of its arguments and block, with an Update validator rejecting any approval not from the approval service or not carrying that hash."
     why: "A write that matters happens only after a person approved that exact action, and the pause survives restarts because the engine holds it."
     mitigations: [AML.M0029]
     url: https://docs.temporal.io/develop/python/workflows/message-passing
     verified: "2026-11-18"
   - id: mcpToolDefinitionDigest
     name: "Verify the tool-definition release at load"
+    practice: true
     where: "Your MCP server › start-up code; the release bundle signed with cosign sign-blob and checked with cosign verify-blob"
     setVia: [code]
     area: tools
-    recommended: "The server loads definitions only from the signed release, compares each definition's SHA-256 with the fingerprint recorded at review, and refuses to start or to serve a tool on any difference"
-    value: "Refuse to start or serve on any digest difference"
+    recommended: "Load definitions only from the signed release, compare each one's SHA-256 with the fingerprint recorded at review, and refuse to start or to serve a tool on any difference."
     why: "Tool descriptions run as instructions in other people's models, so only the text that was reviewed may ever be served."
     mitigations: [cap-mcp-tool-integrity]
     url: https://docs.sigstore.dev/cosign/verifying/verify/
@@ -1204,12 +1207,12 @@ settings:
     verified: "2026-11-18"
   - id: kfpConditionGate
     name: "dsl.If (evaluation gate)"
+    practice: true
     product: "Kubeflow Pipelines"
     where: "Kubeflow Pipelines › pipeline definition: the registration and signing tasks placed inside dsl.If on the evaluation task's output"
     setVia: [code]
     area: tools
-    recommended: "Capability, safety, backdoor and memorisation results must pass thresholds before the registration task runs; benchmark data is read from a bucket the run's authors cannot write"
-    value: "Register only after every threshold passes"
+    recommended: "Run the registration task only after capability, safety, backdoor and memorisation results pass their thresholds, reading benchmark data from a bucket the run's authors cannot write."
     why: "A candidate that fails its tests never reaches the registry, because the step that registers it does not run."
     mitigations: [AML.M0008]
     url: https://www.kubeflow.org/docs/components/pipelines/user-guides/core-functions/control-flow/
@@ -1291,22 +1294,22 @@ settings:
     verified: "2026-11-18"
   - id: sandboxRunStop
     name: "Stop the run on a serious-risk alert, from the orchestrator"
+    practice: true
     where: "Your orchestrator › a handler for an Alertmanager webhook_configs receiver"
     setVia: [code]
     area: tools
-    recommended: "Alert rules on host and network signals route to a webhook the orchestrator serves; it deletes every Sandbox of the run by label, suspends the TrainJob and blocks the run's gateway key; no stop logic runs inside a sandbox"
-    value: "Orchestrator stops the run on alert, never in a sandbox"
+    recommended: "Route alerts on host and network signals to an orchestrator webhook that deletes the run's Sandboxes by label, suspends the TrainJob and blocks the run's gateway key, with no stop logic in a sandbox."
     why: "A run that shows serious-risk activity is stopped automatically by a component the model cannot reach."
     mitigations: [cap-agent-kill-switch]
     url: https://prometheus.io/docs/alerting/latest/configuration/
     verified: "2026-11-18"
   - id: sandboxContainmentRedTeam
     name: "Containment red team before each run"
+    practice: true
     where: "Your evaluation pipeline › a gated stage in which agents attack the sandbox boundary, the node network and the platform services from inside a rollout"
     setVia: [code]
     area: tools
-    recommended: "Required before any run that widens tools or egress; the attacking agents get the same sandbox, image and token a rollout gets; findings block the run until fixed"
-    value: "Required before any run that widens tools or egress"
+    recommended: "Before any run that widens tools or egress, attack the containment with agents given the same sandbox, image and token a rollout gets, and block the run until findings are fixed."
     why: "Each wall is assumed to fail, so each is attacked on purpose before the model under test has the chance."
     mitigations: [D3-SYSVA]
     url: https://gvisor.dev/docs/architecture_guide/security/
@@ -1339,24 +1342,24 @@ settings:
     verified: "2026-12-03"
   - id: a2aTaskLimits
     name: "Cap stream time, artefact size, retries and sub-tasks per peer task"
+    practice: true
     where: "Your A2A client code › a deadline on each stream, a byte limit on artefacts, a retry and sub-task counter per task, CancelTask when a limit is reached"
     setVia: [code]
     area: tools
-    recommended: "Per partnership: a maximum stream duration, a maximum artefact size accepted, a small retry count and a ceiling on sub-tasks; on breach the client sends CancelTask and marks the task failed"
-    value: "Capped per partnership, CancelTask on breach"
+    recommended: "Set per partnership a maximum stream duration, a maximum accepted artefact size, a small retry count and a sub-task ceiling, and on a breach send CancelTask and mark the task failed."
     why: "One partner task cannot hold a connection open for hours, return more than you agreed to accept or multiply itself, whatever the partner agent does."
     mitigations: [AML.M0036]
     url: https://a2a-protocol.org/latest/specification/#315-cancel-task
     verified: "2026-11-18"
   - id: a2aCardSignaturePin
     name: "Verify the Agent Card signature and pinned hash on every task"
+    practice: true
     where: "Your A2A client and server code › AgentCard.signatures (AgentCardSignature, JWS over the RFC 8785 canonical card) checked against the key and hash stored in the peer's record"
     setVia: [code]
     area: tools
     default: "Not checked unless your code checks it: a gateway may proxy A2A without verifying cards (LiteLLM's Agent Gateway, for example, lists the AgentCard signatures field as unsupported; it stores a curated card and shows a diff on re-sync)"
     requires: "Card signing is optional in the A2A specification (Agent Cards MAY be signed), so require it in the partnership agreement"
-    recommended: "Refuse any task to or from a peer whose card signature fails against the key recorded at approval, or whose canonical card hash differs from the approved one; a changed card goes back to its owner for review"
-    value: "Refuse tasks on a failed signature or changed hash"
+    recommended: "Refuse tasks with a peer whose card signature fails against the key recorded at approval or whose canonical card hash differs from the approved one, returning a changed card to its owner for review."
     why: "A partner agent is the one you approved only if its description still verifies, so a swapped or edited card stops work instead of redirecting it."
     mitigations: [cap-mcp-tool-integrity, cap-agent-tool-registry]
     url: https://a2a-protocol.org/latest/specification/#84-agent-card-signing
@@ -1602,12 +1605,12 @@ settings:
     verified: "2026-11-18"
   - id: mlflowDatasetTracking
     name: "MLflow Dataset Tracking (mlflow.log_input)"
+    practice: true
     product: "MLflow"
     where: "MLflow › an mlflow.data dataset with its source and digest, logged with mlflow.log_input(dataset, context=\"training\") in every run"
     setVia: [code]
     area: audit
-    recommended: "Each curation run logs the dataset version it produced with its source and digest, and each training run logs the dataset it read with context training and the base model as a tag"
-    value: "Every curation and training run logs its dataset"
+    recommended: "Log from each curation run the dataset version it produced with its source and digest, and from each training run the dataset it read with context training and the base model as a tag."
     why: "A model version can be traced to its run, the exact data it was trained on and where that data came from."
     mitigations: [AML.M0025, AML.M0023]
     url: https://mlflow.org/docs/latest/ml/dataset/
@@ -1716,11 +1719,11 @@ settings:
     verified: "2026-11-24"
   - id: peerPlatformReview
     name: "Assess the peer platform before federation"
+    practice: true
     where: "Your vendor risk process › a recorded assessment per peer platform, renewed yearly and attached to its agent record"
     setVia: [code]
     area: sharing
-    recommended: "Before any federation is configured: how the platform handles the identity assertions you send, how it separates customers, whether it signs its Agent Cards, what audit records it exports and whether it honours CancelTask"
-    value: "Before any federation is configured"
+    recommended: "Before any federation is configured, assess the platform's handling of the identity assertions you send, its customer separation, Agent Card signing, audit record export and CancelTask support."
     why: "Your users' identities travel to this platform, so the decision to federate rests on evidence of how it will treat them."
     mitigations: [cap-ai-vendor-assessment]
     url: https://a2a-protocol.org/latest/specification/
@@ -2029,13 +2032,14 @@ settings:
     verified: "2026-11-24"
   - id: slurmPerRunStorageCredentials
     name: "Per-run storage credentials minted by the submitting step"
+    practice: true
     product: "Slurm"
     where: "Your submitting pipeline step › before sbatch or the slurmrestd call: a token exchange at the object store (for Ceph, STS AssumeRoleWithWebIdentity with DurationSeconds no longer than the job's time limit), the credentials handed to the job in a file only the job's account can read"
     setVia: [code]
     area: identity
     default: "None: a Slurm job has no service account and no workload token; it runs with the submitter's UID, and Slurm's JWTs authenticate clients to slurmctld and slurmdbd only"
-    recommended: "The submitting step, which has a workload identity, exchanges it for credentials limited to this run's dataset version (read) and candidate prefix (write), lasting no longer than the job; no static storage key on the GPU nodes or in the job script"
-    value: "Short-lived, per-run credentials from the submitter"
+    requires: "No static storage key on the GPU nodes or in the job script"
+    recommended: "Have the submitting step exchange its workload identity for credentials limited to this run's dataset version (read) and candidate prefix (write), lasting no longer than the job."
     why: "The training job reaches only its own inputs and outputs, and only while it runs, without a long-lived key that any job on the node could copy."
     mitigations: [D3-AA]
     url: https://slurm.schedmd.com/jwt.html
@@ -2084,13 +2088,14 @@ settings:
     verified: "2026-11-21"
   - id: sandboxClaimLifecycle
     name: "SandboxClaim lifecycle (shutdownTime, ttlSecondsAfterFinished, shutdownPolicy)"
+    practice: true
     product: "agent-sandbox"
     where: "agent-sandbox › SandboxClaim (extensions.agents.x-k8s.io) › spec.lifecycle: shutdownTime, ttlSecondsAfterFinished, shutdownPolicy"
     setVia: [code]
     area: tools
     default: "No scheduled expiry when neither field is set; shutdownPolicy Retain"
-    recommended: "Your orchestrator creates one claim per build with a shutdownTime at the build's hard deadline, ttlSecondsAfterFinished of a few minutes at most and shutdownPolicy Delete; no volume outlives the build; leftover claims are swept and alerted on."
-    value: "Deadline per build, short ttl, Delete"
+    requires: "No volume outlives the build"
+    recommended: "Have your orchestrator create one claim per build with shutdownTime at its hard deadline, ttlSecondsAfterFinished of a few minutes at most and shutdownPolicy Delete, and sweep and alert on leftovers."
     why: "Each build's sandbox is made for that build and destroyed after it, so nothing one build installed or wrote is there for the next."
     mitigations: [D3-EI]
     url: https://agent-sandbox.sigs.k8s.io/docs/api/
@@ -2267,12 +2272,13 @@ settings:
     verified: "2026-11-21"
   - id: backstageAppRegister
     name: "Component entity with spec.owner, spec.lifecycle and an end-date annotation"
+    practice: true
     product: "Backstage"
     where: "Backstage › Software Catalog › catalog-info.yaml (kind: Component): spec.owner, spec.lifecycle, spec.dependsOn (its database and connectors as Resources), metadata.annotations (your own end-date key); registered by catalog:register"
     setVia: [code]
     area: audit
-    recommended: "Every app registered at creation by the Backstage template: owner the named app owner, never the requester alone; lifecycle; its data and connectors as dependsOn Resources; an end date under your own annotation prefix; a scheduled job retires or asks to renew apps past it."
-    value: "Owner, data, connectors and end date per app"
+    requires: "The end date sits under your own annotation prefix, and a scheduled job retires or asks to renew apps past it"
+    recommended: "Register every app at creation from the Backstage template with its named owner, never the requester alone, its lifecycle, data and connectors as dependsOn Resources and an end date."
     why: "Every generated app has a named owner, a list of what it touches and a date it ends unless renewed. Backstage holds the record; the retirement job is yours to build."
     mitigations: [D3-AI, AML.M0043]
     url: https://backstage.io/docs/features/software-catalog/descriptor-format
@@ -2292,13 +2298,13 @@ settings:
     verified: "2026-11-21"
   - id: factoryAppTraceId
     name: "One app id from request to release (Langfuse sessionId and labels)"
+    practice: true
     product: "Langfuse"
     where: "Your intake and factory code › the app id as the Langfuse sessionId, in the branch and merge request, as a CI/CD variable and image label, and as a label on the Argo CD Application"
     setVia: [code]
     area: audit
-    recommended: "The intake mints an app id and a request id; every agent trace carries them as its Langfuse session, and every merge request, pipeline, SBOM and Argo CD sync names them, so one report shows who asked, what the agent did, what the checks found and who synced."
-    value: "One id across trace, pipeline and sync"
-    why: "When an app misbehaves, who asked for it, what built it and who let it run are found from one id, not by matching timestamps across five tools."
+    recommended: "Mint an app id and a request id at intake and carry them as the Langfuse session of every agent trace and in every merge request, pipeline, SBOM and Argo CD sync."
+    why: "When an app misbehaves, who asked for it, what built it and who let it run are found from one id, not by matching timestamps across five tools. One report shows all of it, including what the checks found."
     mitigations: [cap-agent-tracing]
     url: https://langfuse.com/docs/observability/features/sessions
     verified: "2026-11-21"

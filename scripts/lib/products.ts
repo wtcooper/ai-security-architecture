@@ -168,7 +168,7 @@ function rowsUnderRecommended(arch: Archetype, impl: CloudImplementation, pack: 
  * architecture choice or code (types.ts ProductSetting.practice). It is read as "How:" and its
  * recommended text, so that text is one plain sentence, and it has no value to set and nothing to
  * check. On a platform, a row set only in the organisation's own code is a practice by definition
- * (loadClouds holds a mapping with a recommended stack to that).
+ * (loadClouds holds every platform row to that).
  */
 const PRACTICE_MAX = 200;
 function checkPractice(at: string, s: ProductSetting, fail: (msg: string) => void) {
@@ -266,6 +266,12 @@ export async function loadClouds(
     cloud.settings ??= [];
     cloud.implementations ??= [];
     checkSettings(where, cloud.settings, { mitigationIds: ctx.mitigationIds, fail: ctx.fail });
+    // A row is "Set to" only when it is a setting: on a platform, a row set only in your own code is
+    // no platform setting, so it is a practice ("How:"). A tool's SDK option set in code is a real
+    // setting of that tool, so data/tooling is not held to this.
+    for (const s of cloud.settings)
+      if (s.setVia?.length === 1 && s.setVia[0] === "code" && s.practice !== true)
+        ctx.fail(`${where} setting ${s.id}: set only in your own code, so it is a practice, not a setting: mark it practice: true and write recommended as one "how" sentence`);
     const packIds = checkPacks(where, cloud.packs, ctx.fail);
     const recommendedPack = (cloud.packs ?? []).find((p) => p.recommended === true);
     const filled = new Set<string>();
@@ -472,14 +478,6 @@ export async function loadClouds(
         const isControl = (block: string) => arch.blocks.find((x) => x.id === block)?.kind === "governance";
         for (const b of impl.bindings) if (b.options?.length && b.recommended === undefined && !isControl(b.block)) ctx.fail(`${at} ${b.block}: the mapping recommends options on other boxes, so this box with options needs recommended and recommendedWhy too`);
         const rows = (impl.settings ?? []).map((id) => settingById.get(id)).filter((s): s is ProductSetting => Boolean(s));
-        // Read by component, a row is "Set to" only when it is a setting: on a platform, a row set
-        // only in your own code is no platform setting, so it is a practice ("How:").
-        const listed = new Set([...(impl.settings ?? []), ...(impl.hosting ?? []).flatMap((o) => o.addSettings ?? [])]);
-        for (const id of listed) {
-          const s = settingById.get(id);
-          if (s && s.setVia?.length === 1 && s.setVia[0] === "code" && s.practice !== true)
-            ctx.fail(`${where} setting ${id}: shown on ${arch.id}, whose stack is recommended, and set only in your own code, so it is a practice, not a setting: mark it practice: true and write recommended as one "how" sentence`);
-        }
         const shown = rowsUnderRecommended(arch, impl, recommendedPack, rows);
         const covered = new Set([...shown.flatMap((s) => s.mitigations), ...serviceDelivered]);
         for (const id of arch.mitigations) {

@@ -377,6 +377,26 @@ test("the build refuses a dropShape that names no change, sits on the mapped opt
   assert.match(out.join(" | "), /hosting cloudRun: once dropShape is applied, shape change 1 \(reroute endpointPicker->api\): from "endpointPicker->api" is not an arrow/);
 });
 
+test("the build refuses a platform row set only in your own code that is not a practice, whatever stack shows it", async () => {
+  const root = await mkdtemp(join(tmpdir(), "practice-"));
+  await mkdir(join(root, "data", "clouds"), { recursive: true });
+  const aws = await readFile(join(process.cwd(), "data", "clouds", "aws.yaml"), "utf8");
+  const failures = async (yaml: string) => {
+    await writeFile(join(root, "data", "clouds", "aws.yaml"), yaml);
+    const out: string[] = [];
+    await loadClouds(root, { archetypes: dataset.archetypes, mitigationIds: new Set(dataset.mitigations.map((m) => m.id)), fail: (m) => out.push(m) });
+    return out.filter((m) => /practice/.test(m)).join(" | ");
+  };
+  assert.equal(await failures(aws), "", "the data as it is");
+  // No mapping with a recommended stack shows this row, so only the check on every platform row catches it.
+  const row = "    name: Tenant-scoped data access\n    practice: true\n";
+  assert.equal(aws.split(row).length, 2, "the edit applies once");
+  assert.match(
+    await failures(aws.replace(row, "    name: Tenant-scoped data access\n")),
+    /clouds\/aws\.yaml setting tenantIsolation: set only in your own code, so it is a practice, not a setting: mark it practice: true/,
+  );
+});
+
 test("the build refuses a change that names what is not there, reuses an id, or says too much", () => {
   const problems = (c: ShapeChange) => apply([c]).problems.join(" | ");
   assert.match(problems({ insert: { id: "agent", title: "X", on: "entry->agent" }, why: "Why.", url: DOCS }), /already used/);

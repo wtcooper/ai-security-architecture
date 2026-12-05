@@ -482,12 +482,12 @@ settings:
       url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/get-memory.html
   - id: tenantIsolation
     name: Tenant-scoped data access
+    practice: true
     where: "Your service code: tenant taken from the validated token, applied to every query and every upstream call"
     setVia: [code]
     area: data
     default: The protocol has no tenant; nothing is isolated
-    recommended: Every handler resolves the tenant from the token and scopes reads and writes to it, with per-tenant credentials or row filters
-    value: "Every read and write scoped to the token's tenant"
+    recommended: "Resolve the tenant from the token in every handler and scope every read and write to it, with per-tenant credentials or row filters."
     why: One tenant's call cannot read or change another's records, whatever the arguments say.
     mitigations: [cap-data-access-governance]
     url: https://docs.aws.amazon.com/prescriptive-guidance/latest/agentic-ai-multitenant/enforcing-tenant-isolation.html
@@ -572,12 +572,13 @@ settings:
     verified: "2026-10-30"
   - id: releaseDigestCheck
     name: Verify the release digest at load
+    practice: true
     where: "Your loader: an init container that computes the artifact's SHA-256 and checks it, and the release signature, against the registry record before the server starts"
     setVia: [code]
     area: data
     default: The server loads whatever files are at the path. S3's default checksum is CRC64NVME, not SHA-256
-    recommended: "Load refused unless the digest matches the approved release and its signature verifies. Request the SHA256 checksum algorithm at upload if S3 is to hold the digest; S3 has no part in model signatures, so verifying them is entirely your loader's code. Where weights stream from S3 straight into GPU memory, no loader sees the bytes on disk: compare S3's stored SHA-256 checksum and version ID with the release record, or load from disk and hash there"
-    value: "Refuse load unless digest and signature verify"
+    requires: "Request the SHA256 checksum algorithm at upload if S3 is to hold the digest; S3 has no part in model signatures, so verifying them is entirely your loader's code. Where weights stream from S3 straight into GPU memory, no loader sees the bytes on disk: compare S3's stored SHA-256 checksum and version ID with the release record, or load from disk and hash there"
+    recommended: "Refuse to load the model unless its digest matches the approved release and its signature verifies."
     why: A file swapped in storage, digest and all, does not load, because the approved digest lives in the registry outside the bucket's write path.
     mitigations: [AML.M0014]
     url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/checking-object-integrity.html
@@ -748,12 +749,12 @@ settings:
     verified: "2026-10-30"
   - id: toolDefinitionPinning
     name: Hash-pinned tool definitions at load
+    practice: true
     where: "Your service code: definitions loaded from the approved AWS Agent Registry record or release, checked against the recorded hash"
     setVia: [code]
     area: tools
     default: Definitions load from whatever is deployed
-    recommended: Refuse to serve any definition whose hash differs from the one recorded at review
-    value: "Refuse any definition whose hash changed since review"
+    recommended: "Refuse to serve any definition whose hash differs from the one recorded at review."
     why: An edit to a description that skipped review never reaches a caller's model. The registry checks schema only, so the consumer-side check is yours.
     mitigations: [cap-mcp-tool-integrity]
     url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-data-protection.html
@@ -776,24 +777,24 @@ settings:
       url: https://docs.aws.amazon.com/cli/latest/reference/bedrock-agentcore-control/get-registry.html
   - id: a2aCardVerification
     name: AgentCardSignature verification and hash pin
+    practice: true
     where: "Your gateway interceptor: every peer card's JWS checked against the key pinned at admission, its hash against the approved registry record, on admission and each task"
     setVia: [code]
     area: tools
     default: "Cards are trusted as fetched. AWS Agent Registry approval governs discovery only: it adds or removes no gateway target and checks no card signature"
-    recommended: Refuse any task to or from a peer whose card signature fails or whose card changed since its record was approved
-    value: "Refuse peers with a failed or changed card"
+    recommended: "Refuse any task to or from a peer whose card signature fails or whose card changed since its record was approved."
     why: A tampered or silently changed card cannot redirect our tasks or widen a peer's skills; a change is a new approval, not a surprise.
     mitigations: [cap-mcp-tool-integrity]
     url: https://a2a-protocol.org/latest/specification/
     verified: "2026-11-24"
   - id: peerVendorAssessment
     name: Peer platform assessment
+    practice: true
     where: Your third-party risk process, before the agreement and the federation are signed off
     setVia: [code]
     area: tools
     default: No assessment
-    recommended: "Assessed before federation and yearly: assertion handling, tenant isolation, card signing, audit export, task cancellation"
-    value: "Before federation, then yearly"
+    recommended: "Assess the peer platform's assertion handling, tenant isolation, card signing, audit export and task cancellation before federation and then yearly."
     why: The questions A2A leaves to the implementation are answered in the contract before our users' identity travels there.
     mitigations: [cap-ai-vendor-assessment]
     url: https://a2a-protocol.org/latest/topics/enterprise-ready/
@@ -838,13 +839,13 @@ settings:
     verified: "2026-11-18"
   - id: vllmCacheSalt
     name: cache_salt
+    practice: true
     product: "vLLM"
     where: AgentCore Gateway REQUEST interceptor, setting the field on every inference request
     setVia: [code]
     area: tools
     default: Prefix cache shared across every caller of the server
-    recommended: A secret per-tenant salt on every request, overwriting any the caller sent
-    value: "Secret per-tenant salt on every request"
+    recommended: "Set a secret per-tenant salt on every request, overwriting any the caller sent."
     why: One tenant cannot probe another's cached prompts through timing; the vLLM guide is clear it is mitigation, not an isolation boundary.
     mitigations: [D3-ACH]
     url: https://docs.vllm.ai/en/latest/usage/security.html
@@ -893,13 +894,14 @@ settings:
     verified: "2026-12-03"
   - id: smConditionStep
     name: Condition step (evaluation gate)
+    practice: true
     product: "SageMaker Pipelines"
     where: SageMaker Pipelines › a Processing step that runs the evaluation and writes its report, then one Condition step in front of the Register model step
     setVia: [code]
     area: tools
     default: Registration does not depend on evaluation
-    recommended: Capability, safety, backdoor and memorisation results must pass thresholds before the candidate is registered; benchmark data in a bucket the run's authors cannot write. Put every threshold in one Condition step, because condition steps cannot be nested
-    value: "Register only after every threshold passes"
+    requires: "Put every threshold in one Condition step, because condition steps cannot be nested"
+    recommended: "Register the candidate only after its capability, safety, backdoor and memorisation results pass every threshold, with benchmark data in a bucket the run's authors cannot write."
     why: A candidate that fails evaluation never reaches the registry, so promotion is blocked rather than advised. Pipelines has no evaluation step type, so the evaluation is a Processing job whose report the condition reads.
     mitigations: [AML.M0008]
     url: https://docs.aws.amazon.com/sagemaker/latest/dg/build-and-manage-steps-types.html
@@ -932,12 +934,13 @@ settings:
     verified: "2026-10-30"
   - id: containmentRedTeam
     name: Containment red team before each run
+    practice: true
     where: "Your run checklist: agents attacking your own sandbox configuration (network rules, roles, endpoint policies), inside the AWS penetration testing policy"
     setVia: [code]
     area: tools
     default: Not done
-    recommended: Required before any run that widens tools or egress; findings block the run until fixed. AWS's policy forbids assessing AWS infrastructure or the services themselves and lists AgentCore under services prohibited for outbound testing, so attacks on the microVM boundary or platform services, and any test involving SageMaker, need agreement from AWS Support first
-    value: "Required before any run that widens tools or egress"
+    requires: "AWS's policy forbids assessing AWS infrastructure or the services themselves and lists AgentCore under services prohibited for outbound testing, so attacks on the microVM boundary or platform services, and any test involving SageMaker, need agreement from AWS Support first"
+    recommended: "Run the containment red team before any run that widens tools or egress, and block the run until its findings are fixed."
     why: Escape routes through your own network rules, roles and endpoints are found by the red team, not by the model being trained. The platform's isolation boundary is not yours to attack without AWS's agreement.
     mitigations: [D3-SYSVA]
     url: https://aws.amazon.com/security/penetration-testing/
@@ -2113,11 +2116,11 @@ settings:
     verified: "2026-11-21"
   - id: connectorEntitlementFilter
     name: "Entitlement filter in each connector"
+    practice: true
     where: "Your connector code behind VPC Lattice; the user taken from the load balancer's signed x-amzn-oidc-data claims the app forwards"
     setVia: [code]
     area: data
     recommended: "Accept a call only from an approved app role, verify the claims' signature and signer ARN, apply that user's entitlements to every query, and return nothing when the claims are missing."
-    value: "Only rows the signed-in user may see"
     why: "Otherwise each user sees whatever the app itself can read."
     mitigations: [cap-data-access-governance]
     url: https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-authenticate-users.html
@@ -2159,11 +2162,11 @@ settings:
     verified: "2026-11-24"
   - id: factoryReleaseRecord
     name: "Release record (spec, session, commit, checks, approval, release)"
+    practice: true
     where: "Your factory register keyed by app and release: spec version, AgentCore session ID, agent and model version, commit, InspectorScan SBOM, approval result, ECS deployment ID"
     setVia: [code]
     area: audit
     recommended: "Write one record per release from the pipeline, with the SBOM and the agent and model version, into the log archive account where the factory cannot delete it."
-    value: "One record per release, in the log archive"
     why: "When an app misbehaves, or a package turns out to be harmful, you can find who asked, what the agent did, who approved and every app affected."
     mitigations: [AML.M0023, cap-agent-tracing]
     url: https://docs.aws.amazon.com/codepipeline/latest/userguide/action-reference-InspectorScan.html

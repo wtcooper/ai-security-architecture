@@ -422,12 +422,12 @@ settings:
     verified: "2026-10-30"
   - id: entraObo
     name: On-behalf-of (OBO) flow
+    practice: true
     where: Your server code, through MSAL or Microsoft.Identity.Web
     setVia: [code]
     area: identity
     default: Not used
-    recommended: A handler that calls an upstream API exchanges the inbound token for a downstream token; the inbound token is never forwarded
-    value: "Exchange the token; never forward it"
+    recommended: "Exchange the inbound token for a downstream token in every handler that calls an upstream API, and never forward the inbound token."
     why: The caller's token stops at this server, so it cannot be replayed against another API, and each downstream call is a logged delegation step.
     mitigations: [D3-CTS]
     url: https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-on-behalf-of-flow
@@ -566,12 +566,13 @@ settings:
     verified: "2026-11-24"
   - id: tenantClaimValidation
     name: Validate the tenant (tid) and subject claims
+    practice: true
     where: "Your server's handlers: every read and write keyed by the token's tid and oid"
     setVia: [code]
     area: data
     default: Not enforced by the protocol or the platform
-    recommended: "Every record access filtered to the caller's tenant and delegation; never data from one tenant served to another. Entra's on-behalf-of exchange works only for tokens that carry a user, so for an autonomous caller with an app-only token the handler reads with the server's own managed identity and filters by the caller's tenant itself"
-    value: "Every access filtered to the caller's tenant"
+    requires: "Entra's on-behalf-of exchange works only for tokens that carry a user, so for an autonomous caller with an app-only token the handler reads with the server's own managed identity and filters by the caller's tenant itself"
+    recommended: "Filter every record access to the caller's tenant and delegation, and never serve data from one tenant to another."
     why: MCP has no notion of a tenant, so the token's tenant claim checked in the handler is the only thing keeping one customer's records from another's caller.
     mitigations: [cap-data-access-governance]
     url: https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation
@@ -603,25 +604,26 @@ settings:
     verified: "2026-11-18"
   - id: modelLoadVerification
     name: Verify the release signature before load
+    practice: true
     where: "Your serving image's init step: hash the files, verify the release signature with the signing key's public half"
     setVia: [code]
     area: data
     default: Weights load without verification
-    recommended: The runtime starts only if every file matches the signed release; a hub artifact only if it matches the digest in its promotion record
-    value: "Start only if every file matches the signed release"
+    recommended: "Start the runtime only if every file matches the signed release, and a hub artifact only if it matches the digest in its promotion record."
     why: A file replaced in storage, even with a new digest written beside it, fails verification and never loads.
     mitigations: [AML.M0014]
     url: https://learn.microsoft.com/en-us/azure/key-vault/keys/about-keys-details
     verified: "2026-10-30"
   - id: servingModelRecord
     name: Deploy by registry model name and version
+    practice: true
     product: "Azure Machine Learning registry"
     where: "Your deployment manifests, where each serving workload carries the Azure Machine Learning registry model name and version it loads and your release pipeline checks it"
     setVia: [code]
     area: data
     default: Deployments point at a path
-    recommended: "Every serving deployment references a registered model version, never a bare path or a hub ID. This is your own convention; nothing in AKS or KAITO resolves or enforces a registry reference, so have the release pipeline reject a manifest without one"
-    value: "A registered model version, never a bare path"
+    requires: "A registry reference is your own convention; nothing in AKS or KAITO resolves or enforces one"
+    recommended: "Reference a registered model version in every serving deployment, never a bare path or a hub ID, and have the release pipeline reject a manifest without one."
     why: "The question of what is running has an answer, because each instance maps to a registry entry with its publisher, format, scan and lineage."
     mitigations: [AML.M0023]
     url: https://learn.microsoft.com/en-us/azure/machine-learning/how-to-manage-models
@@ -640,13 +642,13 @@ settings:
     verified: "2026-10-30"
   - id: curationFilters
     name: Data-preparation components (Azure Machine Learning pipeline)
+    practice: true
     product: "Azure Machine Learning pipeline"
     where: "Your curation pipeline: filtering components that call Azure AI Language PII detection and Azure AI Content Safety on each example"
     setVia: [code]
     area: data
     default: Whatever the pipeline author runs
-    recommended: Quality, safety and sensitive-content filters as required pipeline steps before a corpus version is registered
-    value: "Quality, safety and sensitive-content filters required"
+    recommended: "Run quality, safety and sensitive-content filters as required pipeline steps before a corpus version is registered."
     why: A poisoned, harmful or restricted example is removed while it is still a deletion, not something the model has learned.
     mitigations: [AML.M0007]
     url: https://learn.microsoft.com/en-us/azure/machine-learning/concept-ml-pipelines
@@ -778,12 +780,12 @@ settings:
     verified: "2026-11-21"
   - id: agentOperatorApproval
     name: "Tool approval (ApprovalRequiredAIFunction in C#, approval_mode on the @tool decorator in Python)"
+    practice: true
     where: "Your agent code: the approval request is routed to an operator work queue and the session resumes on the answer"
     setVia: [code]
     area: tools
     default: Tools run without approval
-    recommended: "Required on every action above the value or irreversibility threshold, by wrapping the function in ApprovalRequiredAIFunction (C#) or setting approval_mode to always_require on the @tool decorator (Python); the approver is an operator, never the requester"
-    value: "Required above the threshold, by an operator"
+    recommended: "Require an operator's approval, never the requester's, on every action above the value or irreversibility threshold, with ApprovalRequiredAIFunction (C#) or approval_mode always_require (Python)."
     why: A consequential write waits for someone other than its beneficiary; below the threshold the action's compensating transaction, not review, is the safety net.
     mitigations: [AML.M0029]
     url: https://learn.microsoft.com/en-us/agent-framework/agents/tools/tool-approval
@@ -791,12 +793,12 @@ settings:
   - id: workflowRequestPort
     builtWith: Microsoft Agent Framework
     name: Human-in-the-loop request and response (RequestPort)
+    practice: true
     where: "Your workflow code: Agent Framework workflow, made durable with the Durable Extension"
     setVia: [code]
     area: tools
     default: Steps run without approval
-    recommended: A request port in front of every consequential write; the step suspends and resumes only on the operator's response to that request
-    value: "A request port before every consequential write"
+    recommended: "Put a request port in front of every consequential write, so the step suspends and resumes only on the operator's response to that request."
     why: The approval is bound to the exact pending step and its checkpointed state, so a step resumed days later cannot run a different action than the one approved.
     mitigations: [AML.M0029]
     url: https://learn.microsoft.com/en-us/agent-framework/workflows/human-in-the-loop
@@ -865,12 +867,12 @@ settings:
     verified: "2026-11-18"
   - id: toolDefinitionPinning
     name: Pin tool definitions to a reviewed version
+    practice: true
     where: "Your server's loader: definitions shipped with the release and checked against the hash recorded at review"
     setVia: [code]
     area: tools
     default: No integrity check in the protocol
-    recommended: Refuse to serve any definition whose hash differs from the reviewed release; a wording change goes through the release gate
-    value: "Refuse any definition not matching the reviewed hash"
+    recommended: "Refuse to serve any definition whose hash differs from the reviewed release, and send every wording change through the release gate."
     why: A description edited outside the pipeline never reaches a caller's model, so the server cannot be turned into a tool-poisoning vector.
     mitigations: [cap-mcp-tool-integrity]
     url: https://microsoft.github.io/mcp-azure-security-guide/mcp/mcp03-tool-poisoning/
@@ -1017,12 +1019,12 @@ settings:
     verified: "2026-10-30"
   - id: containmentPenTest
     name: Containment red teaming (penetration testing under the Rules of Engagement)
+    practice: true
     where: "Your pre-run security testing: agents attack the sandbox, the cluster network and the platform services"
     setVia: [code]
     area: tools
     default: Not run
-    recommended: Before every run that changes the sandbox, tools or egress list; findings block the run until fixed
-    value: "Before every run that changes sandbox, tools or egress"
+    recommended: "Run containment red teaming before every run that changes the sandbox, tools or egress list, and block the run until its findings are fixed."
     why: Escape routes through the sandbox, the host network and shared services are found by testing them, not assumed closed.
     mitigations: [D3-SYSVA]
     url: https://learn.microsoft.com/en-us/azure/security/fundamentals/pen-testing
@@ -1054,12 +1056,12 @@ settings:
     verified: "2026-10-30"
   - id: agentCardPinning
     name: Agent cards from your registry (AgentCard.AsAIAgent)
+    practice: true
     where: "Your agent code: build each peer client from the card held in the registry, after verifying its signature and hash"
     setVia: [code]
     area: tools
     default: Card fetched live with A2ACardResolver
-    recommended: Never resolve a peer's card live in production; a changed card is re-reviewed before the registry entry changes
-    value: "From your registry; never resolved live"
+    recommended: "Build each peer client from the card in your registry, never resolved live in production, and re-review a changed card before its registry entry changes."
     why: A peer that alters its card (new skills, new endpoint, new security scheme) is not trusted until someone has decided to trust the change.
     mitigations: [cap-mcp-tool-integrity]
     url: https://learn.microsoft.com/en-us/agent-framework/integrations/by-component/agent-services/a2a
@@ -1521,12 +1523,12 @@ settings:
     verified: "2026-11-18"
   - id: aksMcpAuthMiddleware
     name: "Custom authentication middleware (token validation in the server)"
+    practice: true
     where: "Your server code: middleware that validates the Microsoft Entra token's signature, issuer, audience and scopes, and serves the protected resource metadata document"
     setVia: [code]
     area: identity
     default: "A Deployment accepts any request that reaches its Service"
-    recommended: "Reject every request without a valid token whose audience is the server's Application ID URI, and return 401 with the protected resource metadata address. Keep the check in the server even though API Management validates the token first."
-    value: "Reject without a valid token for the server's URI"
+    recommended: "Reject every request without a valid token whose audience is the server's Application ID URI, returning 401 with the protected resource metadata address, even though API Management validates it first."
     why: "AKS has no equivalent of App Service Authentication, so without this the server trusts whatever reaches the pod, including traffic that did not come through the gateway."
     mitigations: [D3-APA, D3-AA]
     url: https://learn.microsoft.com/en-us/azure/container-apps/mcp-choosing-azure-service
