@@ -241,6 +241,16 @@ key, or does not say it does not, is partial (Lovable, Base44). Replit has no se
 data access (`none`): its database is reachable only from the app's server, and its connectors act on
 the builder's connection. Base44 uses workspace data for training on every plan below Enterprise.
 
+Onboarded 2026-12-05 on the persistent managed agents drawing, from approved feed item
+kiro-shared-crew-teams: Shared Kiro Crew (`toolKiroCrew`, vendor `aws`), addressing all 16 pins with 28
+settings rows read from kiro.dev that day. The Crew runs on a machine the customer chooses and is connected
+to the Kiro console in its AWS account, which sets its identity (a Crew API key) and its users; most controls
+are Kiro Crew's own settings on that machine. Kiro's Enterprise Management controls are applied only by Kiro
+Crew LTS, and the blog's per-Crew inference budget and skill-approval choice have no documented setting yet,
+so none of them is credited. Two rules written into the rows: an execution sandbox an administrator can set is
+partial (the other products on the drawing are none because nothing is settable), and egress is `external`
+because the customer owns the network around the machine.
+
 ## Exclusions
 
 Recorded here when a surface is deliberately left out, with the reason.
@@ -255,6 +265,7 @@ Recorded here when a surface is deliberately left out, with the reason.
 - Architecture exemplars not onboarded (scope decision 2026-09-25: existing entities plus one or two mainstream products per drawing) — Perplexity Comet, Dia (browser AI — Microsoft Copilot in Edge, including Copilot Mode, and Gemini in Chrome were onboarded 2026-10-30); Goose (first-party coding); Zapier Agents (low-code); Sierra (single agent); Intercom Fin, Decagon (chat agent); Atlassian Remote MCP Server, Cloudflare remote MCP hosting (remote MCP); KServe, SGLang (self-hosted inference); Axolotl, Hugging Face PEFT (training); Temporal, LangGraph, Microsoft Agent Framework (multi-agent workflow); the A2A specification, A2A-enabled agent platforms and the identity-assertion grant (federation).
 - Federation and sandbox exemplars not chosen on 2026-11-15 (one product per drawing) — Atlassian Rovo A2A Gateway: its pages document one administrator setting (Atlassian Administration › Rovo › Agent2Agent › Enable A2A connections, off by default) and fixed OAuth scopes, too few for an entry; Microsoft Agent Framework: its A2A pages document an `auth_interceptor`, `forwarded_kwargs` and server-side accepted-kwargs allowlists and a `timeout`, a narrower fit to the federation pins than ADK's registry client, interceptors and Model Armor plugin; Kata Containers and gVisor: each is one wall (the runtime) with settings for isolation and its own network, where Inspect's settings reach the sandbox choice, egress list, tool approval, the stop and the trace. gVisor is recorded on `toolInspect` as the default runtime class of its Kubernetes chart.
 - Hosted AI app builder surfaces left out on 2026-11-25: Lovable's desktop, mobile, Telegram and ChatGPT shells (only the admin's Local desktop MCP servers switch is recorded), and projects on the customer's own Supabase; Replit Design, Code with Replit, Workspace Reps and Bring your own cloud; Base44 Superagents (a persistent-agent product), Base Code and in-app agents. Each file's header gives the reason.
+- Kiro (AWS) surfaces left out on 2026-12-05 — the Kiro IDE, Kiro CLI, web and mobile apps (separate products), a personal unshared Kiro Crew, Kiro Crew LTS (keeps Remote Control off, so it cannot be a shared Crew), the owner-only Shared Crew Feature Preview that shares a machine over Tailscale or AWS SSM (recorded only as a setting to keep off), and Crew apps. `data/tooling/aws/kiro.yaml`'s header gives the reason.
 - Legacy Cursor CLI (`cursor-agent`) — superseded on `toolCursor` by the Grok Build Terminal UI (`grok`) on 2026-12-05; the docs.grok.com pages now mention it only for self-hosted workers, the tenancy header, AppArmor and local plugins, and no longer document `~/.cursor/cli-config.json`, so the `cliPermissionsDeny` row now targets grok's `[permission]` deny.
 - Cursor Origin (git forge, early beta 2026-08-17) — code hosting rather than an agent runtime; the admin disable switch and the code-egress concern are recorded as facts on `toolCursorCloudAgents`.
 - OpenAI ChatGPT Atlas — winding down; browser features moved into the ChatGPT app's built-in browser (recorded as a variant of toolChatgptDesktop). The Help Center article "Evolving Atlas into ChatGPT" returned 403 to automated fetch on 2026-09-10.

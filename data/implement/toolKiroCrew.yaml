@@ -1,0 +1,336 @@
+product: toolKiroCrew
+settings:
+  crewUsers:
+    verified: "2026-12-05"
+    steps:
+      - "Open AWS Console › Kiro › Shared Crew and open your Crew."
+      - "Go to the Users tab and choose Add users."
+      - "In the Assign users dialog, search for people from IAM Identity Center and select only the team that owns the Crew's job."
+      - "Choose Done to add them."
+      - "To take someone off the Crew, select them on the Users tab and choose Remove."
+    note: "Console only, with no documented CLI; everyone added has the same access to the Crew's machine and every session, and a removed person's live access ends within five minutes."
+  sharedCrewPreview:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard as its owner; if Settings shows a People tab, revoke each invite under Invites."
+      - "Remove anyone invited that way from your Tailscale network."
+      - "Go to Settings › Developer › Feature Previews and turn Shared Crew off (leave it off if it already is)."
+      - "Restart the gateway, since the switch takes effect after a restart."
+    note: "No config field or agent can turn this preview on; revoking an invite refuses the person's next request but lets their running work continue."
+  identityCenterMfa:
+    verified: "2026-12-05"
+    steps:
+      - "Open the IAM Identity Center console."
+      - "In the left navigation pane, choose Settings."
+      - "On the Settings page, choose the Authentication tab."
+      - "In the Multi-factor authentication section, choose Configure."
+      - "Under Prompt users for MFA, choose Every time they sign in (always-on)."
+      - "Choose Save changes."
+    note: "Always-on prompts only users with a registered MFA device; set MFA device enforcement as well so users without one must register at sign-in. With an external IdP, enforce MFA there."
+  crewApiKey:
+    verified: "2026-12-05"
+    steps:
+      - "Open AWS Console › Kiro › Shared Crew and open your Crew."
+      - "Under Crew configuration, expand Setup values and choose the Other hosts tab."
+      - "Under Crew API keys, choose Create new API key, enter a name and choose Create key."
+      - "Copy the key once into the Crew's key file and the KIRO_API_KEY line of ~/.kiro/crew/.env on the Crew's machine."
+      - "Restart Kiro Crew on the machine and check that kirocrew doctor names KIRO_API_KEY as auth owner."
+      - "Delete the old key under Crew API keys only after the machine runs on the new one; do not use Rotate."
+    code:
+      - lang: bash
+        label: Store the key for inference and for the connection
+        url: https://kiro.dev/docs/crew/shared-crews/
+        text: |
+          mkdir -p ~/.kiro/crew && touch ~/.kiro/crew/.env && chmod 600 ~/.kiro/crew/.env
+          printf 'KIRO_API_KEY=%s\n' '<your Crew API key>' >> ~/.kiro/crew/.env
+          kirocrew config set agent.kas_api_key_sign_in true
+          (umask 077 && printf '%s\n' '<your Crew API key>' > ~/.kiro-crew-api-key)
+          kirocrew config set tunnel.relay_lease_url https://management.<region>.kiro.dev/
+          kirocrew config set tunnel.relay_lease_credential ~/.kiro-crew-api-key
+          kirocrew config set tunnel.relay_lease_token_type API_KEY
+          kirocrew remote-control on
+          kirocrew restart
+    note: "The lease address uses your Kiro console's region, not the machine's; on a replacement, overwrite the key file and the .env line, then restart (use sudo systemctl restart kirocrew in place of kirocrew restart for a service)."
+  kiroMcpTools:
+    verified: "2026-12-05"
+    steps:
+      - "Open AWS Console › Kiro › Controls."
+      - "In the MCP section, check that MCP tools is On."
+      - "Restart Kiro Crew on the Crew's machine after changing it."
+    note: "With MCP off the Crew's sessions still run but its scheduled jobs, sub-agents and memory tools are missing with no error."
+  mcpServers:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard and go to Customize › MCP Servers."
+      - "Disable or remove every server the whole team should not share."
+      - "Add each approved server with its command or URL, supplying request headers for an authenticated remote server."
+      - "Choose Probe All to check each server responds."
+      - "Sign each service in under Settings › Connections with a service account, not a person's account."
+      - "Open Customize › Agents and scope each server to the agents that need it."
+    note: "By default every enabled server is available to every session; an account signed in to a tool from inside the Crew is used by everyone's sessions."
+  denyOverride:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard and go to Settings › Advanced."
+      - "Set agent.deny_override to false."
+      - "Open Settings › Security › Denied Commands and check no built-in rule is disabled."
+    code:
+      - lang: bash
+        label: Kiro Crew CLI
+        url: https://kiro.dev/docs/crew/security/
+        text: |
+          kirocrew config set agent.deny_override false
+    note: "It takes effect without a restart."
+  securityPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "On the Crew's machine, write the policy ceiling to ~/.kiro/crew/security_policy.json, or publish one document at a URL every host fetches."
+      - "Run kirocrew policy validate and fix every error it reports."
+      - "Run kirocrew policy show and check the effective policy is your ceiling."
+      - "Run kirocrew policy explain for a sample tool call to confirm how it is evaluated."
+    note: "The Crew docs do not publish the policy file's schema; a misspelled sandbox key fails validation and blocks the policy from loading."
+  preToolUseHook:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard and go to Customize › Hooks (Agent Capabilities before 0.9)."
+      - "Select New Hook and name it."
+      - "Choose the PreToolUse event and set the matcher to *."
+      - "Add one command that runs your policy script, which exits 0 to allow and 2 with a stderr message to deny."
+      - "Save the hook."
+      - "Use Test to run it and inspect its exit code, stdout and stderr."
+    note: "A saved PreToolUse hook gates live calls at once and fails closed; it does not run on messaging-channel turns or for calls Kiro CLI already approved, nor for tools in an autoApprove list while mcp.honour_auto_approve is on."
+  approvalMode:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard and go to Settings › Security."
+      - "Set tool approval to Interactive."
+      - "Turn off the Autopilot toggle in each open session."
+    code:
+      - lang: bash
+        label: Kiro Crew CLI
+        url: https://kiro.dev/docs/crew/configuration/
+        text: |
+          kirocrew config set agent.approval_mode interactive
+    note: "The key agent.approval_mode is on the configuration page and the value interactive on the Apps SDK reference; any member can still trust a tool or turn on Autopilot for a session."
+  honourAutoApprove:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard as its owner and go to Settings › Security › Safety switches."
+      - "Turn mcp.honour_auto_approve off."
+      - "Restart the Gateway."
+    code:
+      - lang: bash
+        label: Kiro Crew CLI, then a service restart
+        url: https://kiro.dev/docs/crew/configuration/
+        text: |
+          kirocrew config set mcp.honour_auto_approve false
+          sudo systemctl restart kirocrew
+    note: "The change does not affect a running Gateway until it restarts."
+  sandboxMode:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard and go to Settings › Security."
+      - "Set the sandbox mode to strict."
+      - "Start new sessions, since the mode applies to new agent subprocesses."
+    code:
+      - lang: bash
+        label: Kiro Crew CLI
+        url: https://kiro.dev/docs/crew/security/
+        text: |
+          kirocrew config set agent.sandbox strict
+    note: "strict hides ~/.aws, ~/.ssh and ~/.kube from subprocesses, so git over SSH and the AWS CLI cannot use the OS account's keys there."
+  secretsVault:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard as its owner and go to Settings › Secrets."
+      - "Save each MCP and channel credential under its own name."
+      - "In each MCP server's env, replace the literal value with secret://<NAME>."
+      - "Restart the server and check it starts, since a missing secret fails the spawn."
+    code:
+      - lang: json
+        label: MCP server env with a vault reference
+        url: https://kiro.dev/docs/crew/security/
+        text: |
+          {
+            "mcpServers": {
+              "<server-name>": {
+                "command": "<server-command>",
+                "env": {
+                  "API_TOKEN": "secret://<SECRET_NAME>"
+                }
+              }
+            }
+          }
+  sshAgentConsent:
+    verified: "2026-12-05"
+    steps:
+      - "On the Crew's machine, check that ~/.kiro/crew/ssh_auth_sock_consent.json does not exist."
+      - "If it exists, remove it from your own terminal outside the agent sandbox."
+    note: "There is no agent-facing setting or CLI toggle for this consent; forwarding is off while the file is absent."
+  memoryExtractionInstructions:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard and go to Settings › Advanced."
+      - "Find memory.extraction_instructions."
+      - "Enter, in your own words, what consolidation must never store, such as credentials, client personal data and anything from one person's private chats."
+      - "Save."
+    note: "Kiro Crew 0.13.0 or later; it steers what consolidation keeps, and the docs do not say it removes records already stored, so review them under Edit saved memories."
+  memoryReview:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard and go to Settings › Overview."
+      - "Select the Memory card and expand Edit saved memories."
+      - "Open each new record and read its value, provenance and Revision history."
+      - "Forget a record nobody intended, or choose Restore on an earlier version."
+      - "Open the Memory tab's Lessons card and edit or remove lessons the team did not agree."
+    code:
+      - lang: bash
+        label: List and remove lessons from the CLI
+        url: https://kiro.dev/docs/crew/interfaces/cli-reference/
+        text: |
+          kirocrew learn list
+          kirocrew learn remove "<lesson text>"
+  crewSnapshot:
+    verified: "2026-12-05"
+    steps:
+      - "On the Crew's machine, schedule kirocrew snapshot --keep 7 to run daily as the Crew's OS account."
+      - "Run kirocrew snapshot --list to check archives are being created."
+      - "Copy the archives off the machine and store them with restrictive permissions, since snapshots contain sensitive data such as memory, configuration and telemetry_salt."
+    code:
+      - lang: bash
+        label: Kiro Crew CLI
+        url: https://kiro.dev/docs/crew/features/snapshot/
+        text: |
+          kirocrew snapshot --keep 7
+          kirocrew snapshot --list
+    note: "Local snapshots are not automatic; the audit signing key is never included and is regenerated on restore."
+  turnTimeLimit:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard and go to Settings › Chat › Advanced."
+      - "Set Turn Time Limit (seconds) to 3600."
+    code:
+      - lang: bash
+        label: Kiro Crew CLI
+        url: https://kiro.dev/docs/crew/configuration/
+        text: |
+          kirocrew config set agent.chat_turn_timeout_secs 3600
+    note: "A member can still give one session its own limit from the session menu, up to 24h."
+  cronJobLimits:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard and go to the Schedule page."
+      - "Open each job."
+      - "Set Time limit to what the job needs, keeping the 30-minute default where it fits."
+      - "Set Auto-pause after N failures in a row to 3."
+      - "Save the job."
+    code:
+      - lang: bash
+        label: New job with the same limits
+        url: https://kiro.dev/docs/crew/features/cron/
+        text: |
+          kirocrew cron add "<job-name>" "<instructions>" --cron "<cron-expression>" --timeout-secs 1800 --auto-pause-after 3
+  resourceLimits:
+    verified: "2026-12-05"
+    steps:
+      - "On the Crew's machine, open config.json in the data home (~/.kiro/crew by default)."
+      - "Add a resource_limits block with max_total_memory_mb and max_cpu_percent."
+      - "Run sudo loginctl enable-linger for the Crew's OS account so cgroup scopes apply."
+      - "Run kirocrew doctor and check the max_total_processes value it shows."
+    note: "Both keys take numbers, sized for your host; both are enforced on Linux only, and a value outside its range is logged and ignored."
+  telemetryEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard and go to Settings › Privacy."
+      - "Turn off the usage-data switch shown at the top of Settings › Privacy."
+    code:
+      - lang: bash
+        label: Kiro Crew CLI
+        url: https://kiro.dev/docs/crew/configuration/
+        text: |
+          kirocrew telemetry disable
+    note: "telemetry.enabled false, KIROCREW_TELEMETRY=0 or DO_NOT_TRACK=1 each keep it off."
+  otelTraces:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Crew's dashboard as its owner and go to Settings › Secrets."
+      - "Save the collector's auth header value as a secret."
+      - "Go to Settings › Advanced and set telemetry.traces_enabled to true."
+      - "Set telemetry.traces_otlp_endpoint to your collector's OTLP endpoint."
+      - "Run a turn, then run kirocrew trace show <turn id> to see the local trace, and check the collector separately."
+    code:
+      - lang: bash
+        label: Kiro Crew CLI
+        url: https://kiro.dev/docs/crew/configuration/
+        text: |
+          kirocrew config set telemetry.traces_enabled true
+          kirocrew config set telemetry.traces_otlp_endpoint "<collector-otlp-endpoint>"
+    note: "Traces carry the model, tokens and tool calls but never their text; spans are also kept under ~/.kiro/crew/traces."
+  auditVerify:
+    verified: "2026-12-05"
+    steps:
+      - "On the Crew's machine, schedule kirocrew security verify to run daily as the Crew's OS account."
+      - "Alert when it reports an integrity failure."
+      - "Check that KIROCREW_CREW_LOG is not set to 0 in the service environment."
+      - "Review kirocrew security audit, or Settings › Security in the dashboard, after any incident."
+    code:
+      - lang: bash
+        label: Kiro Crew CLI
+        url: https://kiro.dev/docs/crew/security/
+        text: |
+          kirocrew security verify
+          kirocrew security audit
+          kirocrew security events
+  crewInventory:
+    verified: "2026-12-05"
+    steps:
+      - "Open AWS Console › Kiro › Shared Crew."
+      - "Open each Crew and read Health, Connection and Last heartbeat."
+      - "Under Crew configuration, check the machine, Kiro Crew version and that it connects with a Crew API key."
+      - "On the Users tab, check each person still belongs to the team."
+      - "Under Crew API keys, delete keys no machine uses."
+      - "Delete a Crew nobody owns, then clean up its machine and data yourself."
+    note: "The console shows presence only, never sessions, and lists only Crews created in the Kiro console, not personal or self-run Crews."
+  stopCrew:
+    verified: "2026-12-05"
+    steps:
+      - "On the Crew's machine, run sudo systemctl stop kirocrew (or kirocrew stop for a Gateway started by hand)."
+      - "Run kirocrew remote-control off so a restart does not reconnect it."
+      - "Open AWS Console › Kiro › Shared Crew and open the Crew."
+      - "Under Crew API keys, delete the Crew's key."
+      - "On the Users tab, select every user and choose Remove."
+      - "Delete the Crew if it will not return, then clean up the machine's data."
+    code:
+      - lang: bash
+        label: On the Crew's machine
+        url: https://kiro.dev/docs/crew/shared-crews/
+        text: |
+          sudo systemctl stop kirocrew
+          kirocrew remote-control off
+          kirocrew service status
+    note: "Deleting a Crew stops its keys and new connections at once but does not stop Kiro Crew on the machine or remove its data; remote-control off stays off across restarts in 0.13.0 or later."
+  publishCapability:
+    verified: "2026-12-05"
+    steps:
+      - "On the Crew's machine, open config.json in the data home."
+      - "Check that capabilities.publish is not enabled and publish.allowed_destinations is empty."
+      - "In the dashboard, leave the Artifact Deploy app off."
+    note: "The artifact-deploy page names the governance gate but does not print its enabled value, so there is no code block here."
+  artifactTtl:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Artifact Deploy app from the sidebar and go to Setup."
+      - "Install the reaper stack in each region you deploy to, following the reaper install guidance."
+      - "In Profiles, choose Verify for the AWS profile used."
+      - "On each deploy, keep a finite TTL and do not choose Persistent or Promote to persistent."
+      - "Review Fleet for every active deployment and its TTL."
+    note: "Without the reaper stack a finite-TTL deploy is refused (409); Crew never writes IAM, so you apply the generated deploy policy yourself."
+  egressFirewall:
+    verified: "2026-12-05"
+    steps:
+      - "Place the Crew's machine in a subnet whose outbound traffic passes your egress firewall or proxy."
+      - "Allow outbound 443 to host.<region>.relay.kiro.dev and management.<region>.kiro.dev by name."
+      - "Where teammates open the Crew, allow *.kiro-relay.<region>.on.aws and management.<region>.kiro.dev by name."
+      - "Allow only the further hosts the Crew's tools, repositories and package registries need."
+      - "Keep no inbound ports open and reach the machine through Session Manager."
+    note: "Region is your Kiro console's, us-east-1 or eu-central-1; allow the kiro-relay names, not all of *.on.aws. Where teammates open the Crew, keep *.<region>.relay.kiro.dev allowed until Kiro retires the old address."

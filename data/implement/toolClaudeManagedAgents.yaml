@@ -831,3 +831,400 @@ settings:
       - "If you expose metrics with OTEL_METRICS_EXPORTER set to prometheus, keep port 9464 reachable only from your Prometheus with a NetworkPolicy, since the endpoint asks for no credential."
       - "Ship the server's standard-error log, which Docker, Kubernetes or your service manager collects, to your SIEM."
     note: "Anthropic names only OTEL_METRICS_EXPORTER on its pages and documents no settings-file key for traces, so take the other variable names from the OpenTelemetry specification."
+  brToolsetPermissionPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "Set up a shell with a role that has the caller policy and define the cma function, as in Run your first agent, Step 1, on AWS's pages."
+      - "Read the agent back (cma GET agents/<agent-id>) and note every toolset in tools and every configs entry's permission_policy."
+      - "On agent_toolset_20260401, set default_config.permission_policy to auto, with configs entries setting always_allow on read, glob and grep."
+      - "Where the agent reads content you don't control, add a configs entry setting always_ask on bash."
+      - "On each mcp_toolset whose gateway tools change data, set default_config.permission_policy to always_ask, and set always_ask on any configs entry that showed another policy."
+      - "Send the update in the block below, read the agent back, and check that each toolset and entry shows the policy you set."
+      - "For agents kept in the Amazon Bedrock console, open the agent, choose Edit, and under Tools set Access control to Always ask on bash where the agent reads content you don't control and on each gateway that changes data, then choose Save as new version."
+    code:
+      - lang: bash
+        label: Update an agent's toolset policies (Amazon Bedrock)
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-tools.html#claude-managed-agents-bedrock-tools-permission-policies
+        text: |
+          # cma: the signing shell function from AWS's "Run your first agent", Step 1.
+          # tools is one field: send every toolset the agent keeps.
+          cma POST agents/<agent-id> -d '{
+            "tools": [
+              {
+                "type": "agent_toolset_20260401",
+                "default_config": {"permission_policy": {"type": "auto"}},
+                "configs": [
+                  {"name": "read", "permission_policy": {"type": "always_allow"}},
+                  {"name": "glob", "permission_policy": {"type": "always_allow"}},
+                  {"name": "grep", "permission_policy": {"type": "always_allow"}}
+                ]
+              },
+              {
+                "type": "mcp_toolset",
+                "mcp_server_name": "<gateway-name>",
+                "default_config": {"permission_policy": {"type": "always_ask"}}
+              }
+            ]
+          }'
+    note: "The console offers Always allow, Always ask and Always deny but not auto, so set auto through the API; read, glob and grep are not checked under auto."
+  brCallerPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "Open the IAM console, choose Policies, then Create policy, and paste the application caller policy below with your Region, account, project and runtime in the placeholders."
+      - "Name it and attach it to the IAM roles your applications run as (the API refuses IAM user and root credentials)."
+      - "Create a second policy from the agent author block below and attach it only to the roles that create and update agents."
+      - "Remove bedrock:*Anthropic*, bedrock:Get*, bedrock:List* and bedrock:Create* grants from other roles that do not need every Claude Managed Agents action."
+      - "Sign a request as each role and check that one outside its project, or a tool runner connection, is refused."
+    code:
+      - lang: json
+        label: Application caller policy, one project
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-account-setup.html#claude-managed-agents-bedrock-account-setup-step-5-give-your-applications-permission-to-call-the-api
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "RunAgentsInOneProject",
+                "Effect": "Allow",
+                "Action": [
+                  "bedrock:ListAnthropicAgents", "bedrock:GetAnthropicAgent", "bedrock:ListAnthropicAgentVersions",
+                  "bedrock:ListAnthropicSessions", "bedrock:CreateAnthropicSession", "bedrock:GetAnthropicSession",
+                  "bedrock:UpdateAnthropicSession", "bedrock:ArchiveAnthropicSession", "bedrock:DeleteAnthropicSession",
+                  "bedrock:GetAnthropicSessionEvents", "bedrock:SendAnthropicSessionEvents",
+                  "bedrock:GetAnthropicSessionEventsWithResponseStream"
+                ],
+                "Resource": [
+                  "arn:aws:bedrock:<region>:<account-id>:project/<project-id>",
+                  "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/*"
+                ]
+              },
+              {
+                "Sid": "StartSessionsOnThisProjectsRuntime",
+                "Effect": "Allow",
+                "Action": "bedrock:CreateAnthropicSession",
+                "Resource": "arn:aws:bedrock-agentcore:<region>:<account-id>:runtime/<runtime-id>"
+              },
+              {
+                "Sid": "NotAToolRunner",
+                "Effect": "Deny",
+                "Action": "bedrock:CreateAnthropicSessionConnection",
+                "Resource": "*"
+              }
+            ]
+          }
+      - lang: json
+        label: Agent author policy, one project
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-the-caller-s-permissions
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "AuthorAgentsInOneProject",
+                "Effect": "Allow",
+                "Action": [
+                  "bedrock:CreateAnthropicAgent", "bedrock:UpdateAnthropicAgent", "bedrock:ArchiveAnthropicAgent",
+                  "bedrock:GetAnthropicAgent", "bedrock:ListAnthropicAgents", "bedrock:ListAnthropicAgentVersions"
+                ],
+                "Resource": [
+                  "arn:aws:bedrock:<region>:<account-id>:project/<project-id>",
+                  "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/anthropic-agent/*"
+                ]
+              },
+              {
+                "Sid": "GiveAgentsModelsAndGateways",
+                "Effect": "Allow",
+                "Action": ["bedrock:CreateAnthropicAgent", "bedrock:UpdateAnthropicAgent"],
+                "Resource": [
+                  "arn:aws:bedrock:<region>:<account-id>:inference-profile/<inference-profile-id>",
+                  "arn:aws:bedrock-agentcore:<region>:<account-id>:gateway/<gateway-id>"
+                ]
+              },
+              {
+                "Sid": "PassTheSessionRole",
+                "Effect": "Allow",
+                "Action": "iam:PassRole",
+                "Resource": "arn:aws:iam::<account-id>:role/<session-role-name>",
+                "Condition": {
+                  "StringEquals": { "iam:PassedToService": "bedrock.amazonaws.com" },
+                  "ArnLike": { "iam:AssociatedResourceArn": "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/anthropic-agent/*" }
+                }
+              },
+              {
+                "Sid": "NotAToolRunner",
+                "Effect": "Deny",
+                "Action": "bedrock:CreateAnthropicSessionConnection",
+                "Resource": "*"
+              }
+            ]
+          }
+    note: "Action names are those of the preview and can change before general availability; a narrower policy added beside a broader one takes nothing away from it."
+  brProjects:
+    verified: "2026-12-05"
+    steps:
+      - "Decide which teams or trust levels may fully access each other's agents and sessions, and give every other group its own Amazon Bedrock project."
+      - "Create a session role for each project whose model statement names only that project's ARN and project/default, which AWS says to keep in the list, and whose runtime statement names only that project's runtimes."
+      - "Create each project's agents with that project's session role."
+      - "Give each project's callers a policy naming only that project, its runtimes and its session role, in place of project/*, runtime/* and a broad iam:PassRole."
+      - "Send every request with the project in the anthropic-workspace-id header, or choose the project in the console before you work."
+    code:
+      - lang: bash
+        label: Send a request to one project
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-projects
+        text: |
+          # cma: the signing shell function from AWS's "Run your first agent", Step 1.
+          cma GET agents -H "anthropic-workspace-id: <project-id>"
+    note: "The pages read on 2026-12-05 do not show how to create a project, so no block for it; a self-hosted environment already belongs to its project."
+  brSessionOverrideDeny:
+    verified: "2026-12-05"
+    steps:
+      - "Open the IAM policy attached to the roles that create and update sessions."
+      - "Add the five Deny statements below, with the production agent's ARN as the Resource."
+      - "Repeat the Resource for each production agent, or name the project's anthropic-agent/* prefix."
+      - "Create a session that sets tools in agent_with_overrides and check that it is refused."
+    code:
+      - lang: json
+        label: Deny session overrides on an agent
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-limit-session-overrides
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "NoToolOverrides",
+                "Effect": "Deny",
+                "Action": ["bedrock:CreateAnthropicSession", "bedrock:UpdateAnthropicSession"],
+                "Resource": "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/anthropic-agent/<agent-id>",
+                "Condition": { "Bool": { "bedrock:AnthropicAgentsOverrideTools": "true" } }
+              },
+              {
+                "Sid": "NoMcpServerOverrides",
+                "Effect": "Deny",
+                "Action": ["bedrock:CreateAnthropicSession", "bedrock:UpdateAnthropicSession"],
+                "Resource": "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/anthropic-agent/<agent-id>",
+                "Condition": { "Bool": { "bedrock:AnthropicAgentsOverrideMcpServers": "true" } }
+              },
+              {
+                "Sid": "NoModelOverrides",
+                "Effect": "Deny",
+                "Action": "bedrock:CreateAnthropicSession",
+                "Resource": "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/anthropic-agent/<agent-id>",
+                "Condition": { "Bool": { "bedrock:AnthropicAgentsOverrideModel": "true" } }
+              },
+              {
+                "Sid": "NoSystemOverrides",
+                "Effect": "Deny",
+                "Action": "bedrock:CreateAnthropicSession",
+                "Resource": "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/anthropic-agent/<agent-id>",
+                "Condition": { "Bool": { "bedrock:AnthropicAgentsOverrideSystem": "true" } }
+              },
+              {
+                "Sid": "NoSkillOverrides",
+                "Effect": "Deny",
+                "Action": "bedrock:CreateAnthropicSession",
+                "Resource": "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/anthropic-agent/<agent-id>",
+                "Condition": { "Bool": { "bedrock:AnthropicAgentsOverrideSkills": "true" } }
+              }
+            ]
+          }
+    note: "Use one Deny per field, since a condition with several keys matches only when all match; a session can still pin an older agent version with other tools or skills."
+  brSessionRole:
+    verified: "2026-12-05"
+    steps:
+      - "Open the IAM console, choose Roles, then Create role, choose Custom trust policy and paste the trust policy below (AWS's Step 1 policy, narrowed from project/* to this project)."
+      - "Skip Add permissions, name the role for its project, and under Add tags add the key ManagedAgentsExecutionRole with the value enabled."
+      - "Open the role, choose Add permissions, then Create inline policy, and paste the permissions policy below, naming only this project, its runtimes and its gateways."
+      - "Set the role on each of the project's agents as execution_identity (console: agent › Edit › Permission › Use another role)."
+      - "Allow iam:TagRole and iam:UntagRole only to the administrators you trust to choose which roles the service may use."
+    code:
+      - lang: json
+        label: Session role trust policy
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-account-setup.html#claude-managed-agents-bedrock-account-setup-step-1-create-the-session-role
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "CmaForThisAccountsSessions",
+                "Effect": "Allow",
+                "Principal": { "Service": "bedrock.amazonaws.com" },
+                "Action": "sts:AssumeRole",
+                "Condition": {
+                  "StringEquals": { "aws:SourceAccount": "<account-id>" },
+                  "ArnLike": { "aws:SourceArn": "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/anthropic-session/*" }
+                }
+              }
+            ]
+          }
+      - lang: json
+        label: Session role permissions, one project
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-the-session-role
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "CallTheModel",
+                "Effect": "Allow",
+                "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+                "Resource": [
+                  "arn:aws:bedrock:<region>:<account-id>:inference-profile/*.anthropic.*",
+                  "arn:aws:bedrock:*::foundation-model/anthropic.*",
+                  "arn:aws:bedrock:<region>:<account-id>:project/<project-id>",
+                  "arn:aws:bedrock:<region>:<account-id>:project/default"
+                ]
+              },
+              {
+                "Sid": "RunTheToolRunner",
+                "Effect": "Allow",
+                "Action": ["bedrock-agentcore:InvokeAgentRuntime", "bedrock-agentcore:StopRuntimeSession"],
+                "Resource": [
+                  "arn:aws:bedrock-agentcore:<region>:<account-id>:runtime/<runtime-id>",
+                  "arn:aws:bedrock-agentcore:<region>:<account-id>:runtime/<runtime-id>/runtime-endpoint/*"
+                ]
+              },
+              {
+                "Sid": "CallTheGateway",
+                "Effect": "Allow",
+                "Action": "bedrock-agentcore:InvokeGateway",
+                "Resource": "arn:aws:bedrock-agentcore:<region>:<account-id>:gateway/<gateway-id>"
+              }
+            ]
+          }
+    note: "AWS's pages say to keep project/default in the model statement beside the project's own ARN; sessions with S3 folders or files also need bedrock-agentcore:GetAgentRuntime on the runtime."
+  brToolRunnerRole:
+    verified: "2026-12-05"
+    steps:
+      - "Open the IAM console, choose Roles, then Create role, choose Custom trust policy and paste the AgentCore trust policy from AWS's Step 2."
+      - "Add the inline policy below, which keeps the image pull, the runtime's logs, the workload token and bedrock:CreateAnthropicSessionConnection, and nothing else."
+      - "Add only the actions your agents' commands need, with no IAM, network or firewall write, no bedrock-agentcore:InvokeAgentRuntime, and S3 scoped per session with ${aws:AgentCoreRuntimeSourceSid}."
+      - "Put calls to systems that need credentials behind an AgentCore Gateway named in the agent's mcp_servers, so the credentials stay with the gateway."
+      - "Create a separate runtime and tool runner role for agents that need different permissions or read content trusted to different degrees."
+      - "For a self-hosted tool runner, sign its connection with a role allowed only bedrock:CreateAnthropicSessionConnection, as in the second block."
+    code:
+      - lang: json
+        label: Tool runner role on AgentCore Runtime
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-account-setup.html#claude-managed-agents-bedrock-account-setup-step-2-create-the-tool-runner-role
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"],
+                "Resource": "arn:aws:ecr:<region>:<account-id>:repository/<repository-name>"
+              },
+              { "Effect": "Allow", "Action": "ecr:GetAuthorizationToken", "Resource": "*" },
+              {
+                "Effect": "Allow",
+                "Action": ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"],
+                "Resource": "arn:aws:logs:<region>:<account-id>:log-group:/aws/bedrock-agentcore/runtimes/*"
+              },
+              { "Effect": "Allow", "Action": "logs:DescribeLogGroups", "Resource": "*" },
+              {
+                "Effect": "Allow",
+                "Action": ["bedrock-agentcore:GetWorkloadAccessToken", "bedrock-agentcore:GetWorkloadAccessTokenForJWT"],
+                "Resource": "arn:aws:bedrock-agentcore:<region>:<account-id>:workload-identity-directory/default*"
+              },
+              {
+                "Effect": "Allow",
+                "Action": "bedrock:CreateAnthropicSessionConnection",
+                "Resource": "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/anthropic-session/*"
+              }
+            ]
+          }
+      - lang: json
+        label: Self-hosted tool runner connection role
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-self-hosted.html
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [{
+              "Effect": "Allow",
+              "Action": "bedrock:CreateAnthropicSessionConnection",
+              "Resource": "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/anthropic-session/*"
+            }]
+          }
+    note: "Any command can read this role's credentials, which outlive the session; to cut access at once, revoke the role's active sessions, which affects every session on the runtime."
+  brRuntimeNetworkMode:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Amazon Bedrock AgentCore console, choose Runtime, and create the agent runtime or edit the existing one."
+      - "Set Network mode to VPC and choose subnets whose route tables send traffic through your firewall."
+      - "In the firewall, such as AWS Network Firewall, allow only the domains your agents' commands need."
+      - "Give the subnets a route to bedrock.<region>.amazonaws.com on port 443, through a NAT gateway or an interface VPC endpoint for Amazon Bedrock with private DNS turned on."
+      - "If sessions use S3 folders or files, let the subnets reach Amazon S3."
+      - "Point the project's session role and callers at the new runtime's ARN, then start a session and check that its tool runner still connects."
+    note: "The Claude Managed Agents guide's setup creates a Public runtime; AgentCore's CreateAgentRuntime and UpdateAgentRuntime also set networkConfiguration.networkMode to VPC with subnets and security groups."
+  brMemoryStoreAccess:
+    verified: "2026-12-05"
+    steps:
+      - "Open the IAM policy attached to the roles that create sessions with shared or reference memory stores."
+      - "Add the Deny below, naming those stores' ARNs."
+      - "Create a session that attaches one of them with access read_write, or with no access, and check that it is refused."
+      - "Create it again with access read_only and check that it succeeds."
+    code:
+      - lang: json
+        label: Refuse read-write attachments of shared stores
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-the-caller-s-permissions
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "SharedStoresReadOnly",
+                "Effect": "Deny",
+                "Action": "bedrock:CreateAnthropicSession",
+                "Resource": "arn:aws:bedrock:<region>:<account-id>:project/<project-id>/anthropic-memory-store/<memory-store-id>",
+                "Condition": { "StringEquals": { "bedrock:AnthropicMemoryStoreAccess": "ReadWrite" } }
+              }
+            ]
+          }
+    note: "The key is checked per attachment as ReadOnly or ReadWrite, and absent or null access counts as ReadWrite; AWS shows no sample statement, so test it first."
+  brProjectTraces:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Amazon Bedrock console in the Region where your sessions run, and choose Projects in the left navigation pane."
+      - "Select the project, then choose Actions, Configure traces."
+      - "If Transaction Search isn't on in the Region, choose Transaction Search settings, turn it on in the CloudWatch console, and return."
+      - "Under Tracing, choose Edit."
+      - "Under Enable tracing, turn on Enable, and choose Save."
+      - "Check that Tracing shows Enabled, and repeat for every project."
+    code:
+      - lang: cli
+        label: AWS CLI, project traces to X-Ray
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-observability.html#claude-managed-agents-bedrock-observability-cli
+        text: |
+          aws logs put-delivery-source --region <region> \
+            --name <delivery-source-name> \
+            --resource-arn arn:aws:bedrock:<region>:<account-id>:project/<project-id> \
+            --log-type BedrockProjectTraces
+
+          aws logs put-delivery-destination --region <region> \
+            --name <delivery-destination-name> \
+            --delivery-destination-type XRAY
+
+          aws logs create-delivery --region <region> \
+            --delivery-source-name <delivery-source-name> \
+            --delivery-destination-arn <delivery-destination-arn>
+    note: "Traces arrive a few minutes after the work and cannot be turned on for an archived project; CloudTrail records management events with no setup."
+  brProjectEncryption:
+    verified: "2026-12-05"
+    steps:
+      - "Create the key role: trust bedrock.amazonaws.com with aws:SourceAccount and the project's ARN in aws:SourceArn, and tag it ManagedAgentsKeyRole with the value enabled (never ManagedAgentsExecutionRole)."
+      - "Create a symmetric encryption KMS key in the project's Region and add AWS's four key policy statements, naming every caller role (limited by kms:ViaService and kms:EncryptionContext:aws:bedrock:arn) and the key role (limited by kms:EncryptionContext:aws:bedrock:arn only)."
+      - "Give the administrator who sets it iam:PassRole on the key role and bedrock:PutAnthropicEncryptionConfiguration and bedrock:GetAnthropicEncryptionConfiguration on the project's encryption configuration ARN, and the caller statements of the key policy."
+      - "Send the PUT in the block below with the key's ARN (not an alias) and the key role's ARN."
+      - "Run cma GET bedrock/encryption_configuration and check it returns your kmsKeyArn and roleArn with no keySwitch."
+      - "Run a session turn and check in CloudTrail that the project's KMS calls come from the key role, session name ClaudeManagedAgents-key-<project-id>."
+    code:
+      - lang: bash
+        label: Set the project's customer managed key
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-encryption.html#claude-managed-agents-bedrock-encryption-step-4
+        text: |
+          # cma: the signing shell function from AWS's "Run your first agent", Step 1.
+          cma PUT bedrock/encryption_configuration -H "anthropic-workspace-id: <project-id>" -d '{
+            "kmsKeyArn": "arn:aws:kms:<region>:<account-id>:key/<key-id>",
+            "roleArn": "arn:aws:iam::<account-id>:role/<key-role-name>"
+          }'
+    note: "Keep the old key enabled until a key change finishes; if AWS KMS deletes the key the project's content cannot be recovered, and the service never falls back to the AWS owned key."
