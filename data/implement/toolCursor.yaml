@@ -1,0 +1,539 @@
+product: toolCursor
+settings:
+  sso:
+    verified: "2026-12-05"
+    steps:
+    - Sign in as a team admin and open Team Settings › Single Sign-On (SSO) (grok.com/dashboard/workspace-settings?section=single-sign-on); Enterprise org admins use the Organization's Settings instead.
+    - Expand the "Single Sign-On (SSO)" section.
+    - Click "Configure" next to "SSO-Provider Connection Settings" and follow the wizard.
+    - In your identity provider, create a SAML application, configure its SAML settings with the values the wizard shows, and set up Just-in-Time (JIT) provisioning.
+    - In your identity provider, require MFA in that application's sign-on policy.
+    - Click "Configure" next to "Domain Verification Settings" and verify each corporate domain separately.
+    - Check that the provider connection and every domain are active; users on those domains must then sign in with SSO.
+    note: There is no separate enforcement toggle and the SSO page documents no API for it; MFA is enforced by your IdP's policy on the application, not by a Grok Build setting.
+  scim:
+    verified: "2026-12-05"
+    steps:
+    - With SSO active, open grok.com/dashboard/members/groups as an admin (the "Members & Groups" tab, then the "Directory Groups" subtab).
+    - Click the step-by-step SCIM setup link to start the configuration wizard.
+    - In your identity provider, create or configure the SCIM application with the SCIM endpoint and token Grok Build provides.
+    - Enable user provisioning and push group provisioning, then test the connection.
+    - Assign the IdP group that grants Grok Build to the SCIM application.
+    - Back on Directory Groups, check that the synchronised directory groups are listed.
+    - Remove from the Members dashboard any member who joined before SCIM and is not in that group.
+    note: SCIM needs an Enterprise plan and an active SSO connection, and the SCIM page documents no API for turning it on.
+  allowedTeamId:
+    verified: "2026-12-05"
+    steps:
+    - Copy each Enterprise team ID from Team settings, using "Copy ID" on the Team ID row of the team profile.
+    - 'macOS: add AllowedTeamId with the comma-separated IDs to your Grok Build configuration profile, whose PayloadType is com.todesktop.230313mzl4w4u92 (code below), and upload it to your MDM as a custom profile.'
+    - 'Windows: copy the ADMX and ADML files from AppData\Local\Programs\cursor\policies into C:\Windows\PolicyDefinitions and C:\Windows\PolicyDefinitions\<your-locale>\.'
+    - Restart the Local Group Policy Editor and set the AllowedTeamId policy to the comma-separated team IDs at Computer level.
+    - 'Linux: deploy ~/.cursor/policy.json with AllowedTeamId (code below) through your configuration management tooling.'
+    - On a test device, sign in with a personal account and check that Grok Build logs it out.
+    code:
+    - lang: xml
+      label: macOS profile, com.todesktop.230313mzl4w4u92
+      url: https://docs.grok.com/build/agents-window/enterprise/deployment-patterns
+      text: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>PayloadContent</key>
+          <array>
+            <dict>
+              <key>PayloadDisplayName</key>
+              <string>Grok Build</string>
+              <key>PayloadIdentifier</key>
+              <string>com.todesktop.230313mzl4w4u92.&lt;payload-uuid&gt;</string>
+              <key>PayloadType</key>
+              <string>com.todesktop.230313mzl4w4u92</string>
+              <key>PayloadUUID</key>
+              <string>&lt;payload-uuid&gt;</string>
+              <key>PayloadVersion</key>
+              <integer>1</integer>
+              <key>AllowedTeamId</key>
+              <string>&lt;team-id&gt;,&lt;team-id&gt;</string>
+            </dict>
+          </array>
+          <key>PayloadDisplayName</key>
+          <string>Grok Build</string>
+          <key>PayloadIdentifier</key>
+          <string>com.todesktop.230313mzl4w4u92</string>
+          <key>PayloadType</key>
+          <string>Configuration</string>
+          <key>PayloadUUID</key>
+          <string>&lt;profile-uuid&gt;</string>
+          <key>PayloadVersion</key>
+          <integer>1</integer>
+        </dict>
+        </plist>
+    - lang: json
+      label: Linux ~/.cursor/policy.json
+      url: https://docs.grok.com/build/agents-window/enterprise/deployment-patterns
+      text: |
+        {
+          "AllowedTeamId": "<team-id>,<team-id>"
+        }
+    note: The policy overrides the cursorAuth.allowedTeamId setting, and Linux policy files need Grok Build 2.0 or later.
+  tenancyRestriction:
+    verified: "2026-12-05"
+    steps:
+    - Open an event in the audit log (grok.com/dashboard/audit-logs) and copy the positive number shown as Organization ID; the org_ value on the organization overview is refused.
+    - Build the header value v1.orgs=<your organization id>.
+    - On your TLS-terminating proxy, add the header x-cursor-allowed-tenants with that value to requests for api2.cursor.sh and cursor.com, after the client has built them.
+    - From the corporate network, sign in with an account outside the organisation and check that the request fails with tenant_restriction_violation.
+    note: The header does not cover the Grok Build Terminal UI (grok), whose sign-ins are pinned with force_login_team_uuid in /etc/grok/requirements.toml, and a blank or malformed value is refused.
+  allowPersonalApiKeyCreation:
+    verified: "2026-12-05"
+    steps:
+    - Create an Enterprise service account for each CI or automation job under Grok Dashboard › Settings › API Keys › Service Accounts › New Service Account, and move the job to its key.
+    - Open Team Settings › Security & automation (grok.com/dashboard/workspace-settings?section=security-and-automation); some teams show the section as Security & identity.
+    - Turn off Allow personal API key creation.
+    - Open Members on the API Keys page (grok.com/dashboard/api-keys) and revoke the personal keys automation used.
+    note: Members then cannot create or rotate personal keys in any workspace, but existing keys keep working until they are revoked.
+  privacyMode:
+    verified: "2026-12-05"
+    steps:
+    - Go to the team dashboard (grok.com/dashboard) and open Settings.
+    - Under Privacy Settings, enable Privacy Mode for the team.
+    - Enforce it so members can't disable it.
+    note: The page pairs it with the AllowedTeamId MDM policy so corporate devices cannot sign in to personal accounts without Privacy Mode, and documents no API for the setting.
+  modelDataRetention:
+    verified: "2026-12-05"
+    steps:
+    - As a team admin, leave the data retention policy for Claude Fable 5.2, Claude Fable 5.1 and Claude Fable 5 unapproved; do not accept it from the dashboard prompt (grok.com/dashboard/workspace-settings?openModelConsent=claude-fable-5).
+    - With Privacy Mode on, check that a member's request to one of these models fails.
+    note: Opting in applies to the whole team, and the page documents no API or file for the approval.
+  modelAccessControl:
+    verified: "2026-12-05"
+    steps:
+    - Open Team Settings › Models (grok.com/dashboard/workspace-settings?section=models) as an Enterprise admin.
+    - Under First-party models and Other Models, turn on only the models your AI risk review approved, keeping Claude 4.5 Haiku on, and turn the rest off.
+    - Under Model Defaults, set new providers and new models to off.
+    - Save, then in the desktop app check that Auto-review is still available in Settings › Agents › Approvals & Execution.
+    code:
+    - lang: bash
+      label: 'Admin API: model access (preview)'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#model-access
+      text: |
+        # Turn on a custom policy with new providers and new models off
+        curl --fail-with-body -sS -X PUT "https://api.cursor.com/teams/model-access/configuration" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{"newProviderDefault": "disabled", "newModelDefault": "disabled"}'
+
+        # List catalog providers and models with their enabled flags
+        curl --fail-with-body -sS "https://api.cursor.com/teams/model-access/providers" \
+          -u "$CURSOR_ADMIN_API_KEY:"
+
+        # Enable each approved provider, then each approved model (Claude 4.5 Haiku included)
+        curl --fail-with-body -sS -X PUT "https://api.cursor.com/teams/model-access/providers/<provider-id>" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{"enabled": true}'
+        curl --fail-with-body -sS -X PUT "https://api.cursor.com/teams/model-access/providers/<provider-id>/models/<model-id>" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{"enabled": true}'
+
+        # Disable every model the review did not approve
+        curl --fail-with-body -sS -X PUT "https://api.cursor.com/teams/model-access/providers/<provider-id>/models/<unapproved-model-id>" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{"enabled": false}'
+    note: The routes need a team key with the models:* or admin:* scope and set only the team baseline, which Organization Groups can still widen for their members.
+  byokRestriction:
+    verified: "2026-12-05"
+    steps:
+    - Open Team Settings › Models (grok.com/dashboard/workspace-settings?section=models) as an Enterprise admin.
+    - Under Personal API Keys (BYOK), block members from using their own API keys.
+    - Save, then check on a member's device that a personal OpenAI or Anthropic key can no longer be used.
+    note: BYOK is set only on this page, since the Admin API model access routes and Organization Group model settings do not configure it.
+  cursorIgnoreConfiguration:
+    verified: "2026-12-05"
+    steps:
+    - In each repository, create a .cursorignore file at the root in .gitignore syntax, as in the code below.
+    - List .env*, *.pem, *.key, the credentials and secrets directories, and each regulated client data tree.
+    - Commit the file so every checkout carries it.
+    code:
+    - lang: bash
+      label: .cursorignore at the repository root
+      url: https://docs.grok.com/build/agents-window/reference/ignore-file
+      text: |
+        cat > .cursorignore <<'IGNORE'
+        .env*
+        *.pem
+        *.key
+        **/credentials/
+        **/secrets/
+        <regulated-client-data-path>/
+        IGNORE
+    note: The current pages document no team-wide ignore list, and .cursorignore is not a security boundary because the agent's terminal and MCP tools can still read ignored files.
+  repositoryBlocklist:
+    verified: "2026-12-05"
+    steps:
+    - Open the team dashboard › Settings › Repository Blocklist as an Enterprise admin.
+    - Add the URL of each client repository not cleared for AI assistance.
+    - Save, then open one of those repositories in the desktop app and check that Grok Build refuses to index it.
+    code:
+    - lang: bash
+      label: 'Admin API: upsert repo blocklists'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#upsert-repo-blocklists
+      text: |
+        # The pattern "*" blocks the entire repository
+        curl --fail-with-body -sS -X POST "https://api.cursor.com/settings/repo-blocklists/repos/upsert" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{
+            "repos": [
+              { "url": "https://<git-host>/<org>/<client-repo>", "patterns": ["*"] }
+            ]
+          }'
+    note: The blocklist applies to the editor and CLI, not to Cloud Agents, Automations or Bugbot, and an upsert replaces the patterns only for the repositories it lists.
+  autoRunConfiguration:
+    verified: "2026-12-05"
+    steps:
+    - Open the team dashboard › Settings › Auto Run Configuration as an Enterprise admin.
+    - In the team Run Mode controls, make only Auto-review and Allowlist available to members and remove Run Everything.
+    - In the same controls, set Sandboxing Mode to enabled.
+    - Keep Claude 4.5 Haiku allowed under Team Settings › Models so that Auto-review stays available.
+    - On a member's device, open Settings › Agents › Approvals & Execution and check that Run Everything is not offered.
+    note: Run modes combine with Organization Group settings as a union, so a group that enables Run Everything widens this, and the pages document no API, MDM policy or file for it.
+  runModeAllowlists:
+    verified: "2026-12-05"
+    steps:
+    - Write a permissions.json whose terminalAllowlist holds only your build and test commands and whose mcpAllowlist holds only read-only MCP tools, as in the code below.
+    - Leave out git push, curl and publish commands, and bare prefixes such as git or npm, because entries match by prefix.
+    - Deploy it with your MDM to ~/.cursor/permissions.json on every device.
+    - Or enter the same lists in the dashboard's team Run Mode controls, which take precedence over the file and the IDE.
+    - In the desktop app, open Settings › Agents › Approvals & Execution and check that each allowlist shows as configured and read-only.
+    code:
+    - lang: json
+      label: ~/.cursor/permissions.json
+      url: https://docs.grok.com/build/agents-window/reference/permissions
+      text: |
+        {
+          "terminalAllowlist": [
+            "npm run build",
+            "npm test"
+          ],
+          "mcpAllowlist": [
+            "<server>:<read-only-tool>"
+          ]
+        }
+    note: Unless the dashboard controls are set, a repository's .cursor/permissions.json is concatenated with the user file, so review that file in code review as well.
+  readControls:
+    verified: "2026-12-05"
+    steps:
+    - Open Team Settings › Security & automation (grok.com/dashboard/workspace-settings?section=security-and-automation) as an Enterprise admin.
+    - Turn on Read Controls.
+    - Pick Workspace.
+    - Add the shared toolchain paths members need to the team's Read Allowlist.
+    - On a member's device, check that Read Access under Settings › Agents › Approvals & Execution shows as controlled by the admin.
+    note: Read access does not apply in Run Everything mode, and the pages document no API or file for the team read policy.
+  cloudDistributionHooks:
+    verified: "2026-12-05"
+    steps:
+    - Open the hooks page of the web dashboard (grok.com/dashboard/rules/hooks) as an Enterprise admin.
+    - Add preToolUse, beforeShellExecution and beforeMCPExecution hooks that run the script calling your policy service.
+    - Add beforeSubmitPrompt, beforeReadFile and postToolUse hooks that run the script calling your DLP and injection screening.
+    - Add afterShellExecution, afterMCPExecution and afterFileEdit hooks that run the script logging to your SIEM.
+    - Set operating-system targeting on each hook so macOS, Linux and Windows devices get the matching script.
+    - Save, then sign in on a test device and check that the hooks appear under ~/.cursor/managed/team_<team ID>/hooks/.
+    note: Each dashboard hook runs one script or prompt on one hook step and takes no failClosed or matcher option, so fail-closed versions of the policy and DLP hooks go in the MDM-placed hooks.json.
+  hooksFailClosed:
+    verified: "2026-12-05"
+    steps:
+    - 'Write a hooks.json that sets "failClosed": true on each policy and DLP hook, as in the code below.'
+    - Deploy it with your MDM to /Library/Application Support/Cursor/hooks.json (macOS), /etc/cursor/hooks.json (Linux and WSL) or C:\ProgramData\Cursor\hooks.json (Windows), together with the hook scripts.
+    - On a test device, stop the policy service and check that the agent's next shell command is blocked rather than run.
+    code:
+    - lang: json
+      label: hooks.json (enterprise, MDM-placed)
+      url: https://docs.grok.com/build/agents-window/hooks#per-script-configuration-options
+      text: |
+        {
+          "version": 1,
+          "hooks": {
+            "preToolUse": [
+              { "command": "<policy-hook-command>", "failClosed": true }
+            ],
+            "beforeShellExecution": [
+              { "command": "<policy-hook-command>", "failClosed": true }
+            ],
+            "beforeMCPExecution": [
+              { "command": "<policy-hook-command>", "failClosed": true }
+            ],
+            "beforeSubmitPrompt": [
+              { "command": "<dlp-hook-command>", "failClosed": true }
+            ],
+            "beforeReadFile": [
+              { "command": "<dlp-hook-command>", "failClosed": true }
+            ]
+          }
+        }
+    note: With failClosed set, a crash, timeout, non-zero exit or missing output blocks the action, so an outage of the policy or DLP service stops agent work until it recovers.
+  blockUntilHooksReady:
+    verified: "2026-12-05"
+    steps:
+    - Open the hooks page of the web dashboard (grok.com/dashboard/rules/hooks) as an Enterprise admin.
+    - In the hook settings, turn on Block until hooks are ready.
+    - Restart the desktop app on a test device and check that the first prompt runs the team hooks.
+    note: The desktop app then waits with no timeout until enterprise, team, project and user hooks have loaded, and no API or file sets the option.
+  mcpConfiguration:
+    verified: "2026-12-05"
+    steps:
+    - Open the team dashboard › Settings › MCP Configuration as an Enterprise admin.
+    - In the Team MCP Allowlist, click Add and pick an approved server under Team servers, which opens New rule.
+    - For a command-based (stdio) server, enter the full command with a pinned version and a leading * for the install path, for example *npx -y @acme/mcp-tool@<version>.
+    - For a URL-based server, enter its exact URL.
+    - Apply the rule to Local and Cloud.
+    - In the server's Tools field, list only the tools members may use.
+    - Save the rule and repeat for every approved server; servers that match no entry are blocked.
+    note: Adding a server to the allowlist does not install it on members' machines, and the pages document no API for MCP Configuration.
+  teamMarketplaceAccess:
+    verified: "2026-12-05"
+    steps:
+    - Go to Dashboard › Plugins & MCPs (grok.com/dashboard/plugins).
+    - In Team marketplaces, click New marketplace.
+    - In the Add marketplace dialog, choose Import from a repository and paste the firm's curated marketplace repository URL, or choose Create here.
+    - Open Manage marketplace and use Add plugins from a repository to add the reviewed plugins.
+    - In the same dialog, set Marketplace access to the team or to the Organization Groups that should receive it, then save.
+    - For each security plugin, set Plugin Installation to Required.
+    note: Required plugins are installed automatically and cannot be uninstalled, and the pages document no API or file for marketplace settings.
+  allowMembersToPublish:
+    verified: "2026-12-05"
+    steps:
+    - Open Dashboard › Plugins & MCPs (grok.com/dashboard/plugins).
+    - Open the Default team marketplace, then Marketplace Settings.
+    - Turn off Allow Members to Publish.
+    note: Only team admins can then publish new skills, while skills members already published stay available and their authors can still update or unpublish them.
+  allowLocalPluginImports:
+    verified: "2026-12-05"
+    steps:
+    - Open Dashboard › Settings › Marketplace and plugins as an Enterprise admin.
+    - Turn off Allow local plugin imports, which is off by default on Enterprise.
+    note: The same setting controls Import from Disk in Customize.
+  allowedExtensions:
+    verified: "2026-12-05"
+    steps:
+    - Write the allowlist as a JSON string of approved publishers and extension IDs set to true, with a version array where pinning matters and no "*" entry.
+    - 'macOS: add AllowedExtensions with that string to your Grok Build configuration profile, PayloadType com.todesktop.230313mzl4w4u92 (code below), and upload it to your MDM.'
+    - 'Windows: with the ADMX and ADML files in C:\Windows\PolicyDefinitions, set the AllowedExtensions policy to the same string in the Local Group Policy Editor at Computer level.'
+    - 'Linux: deploy ~/.cursor/policy.json with AllowedExtensions as an escaped JSON string (code below).'
+    - For devices without MDM, enter the same JSON as the allowed extensions in the team dashboard's Security & Identity section (Agents Window 2.1 or later).
+    - On a test device, try to install an extension from an unlisted publisher and check that it is blocked.
+    code:
+    - lang: xml
+      label: macOS profile, com.todesktop.230313mzl4w4u92
+      url: https://docs.grok.com/build/agents-window/enterprise/deployment-patterns
+      text: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>PayloadContent</key>
+          <array>
+            <dict>
+              <key>PayloadDisplayName</key>
+              <string>Grok Build</string>
+              <key>PayloadIdentifier</key>
+              <string>com.todesktop.230313mzl4w4u92.&lt;payload-uuid&gt;</string>
+              <key>PayloadType</key>
+              <string>com.todesktop.230313mzl4w4u92</string>
+              <key>PayloadUUID</key>
+              <string>&lt;payload-uuid&gt;</string>
+              <key>PayloadVersion</key>
+              <integer>1</integer>
+              <key>AllowedExtensions</key>
+              <string>{"&lt;publisher&gt;": true, "&lt;publisher&gt;.&lt;extension&gt;": ["&lt;version&gt;"]}</string>
+            </dict>
+          </array>
+          <key>PayloadDisplayName</key>
+          <string>Grok Build</string>
+          <key>PayloadIdentifier</key>
+          <string>com.todesktop.230313mzl4w4u92</string>
+          <key>PayloadType</key>
+          <string>Configuration</string>
+          <key>PayloadUUID</key>
+          <string>&lt;profile-uuid&gt;</string>
+          <key>PayloadVersion</key>
+          <integer>1</integer>
+        </dict>
+        </plist>
+    - lang: json
+      label: Linux ~/.cursor/policy.json
+      url: https://docs.grok.com/build/agents-window/enterprise/deployment-patterns
+      text: |
+        {
+          "AllowedExtensions": "{\"<publisher>\": true, \"<publisher>.<extension>\": [\"<version>\"]}"
+        }
+    note: Once any entry exists only listed publishers and extensions can be installed, and the MDM policy overrides both the dashboard value and each user's extensions.allowed setting.
+  extensionInstallControls:
+    verified: "2026-12-05"
+    steps:
+    - Open Team settings › Security & automation (grok.com/dashboard/workspace-settings) as a team admin.
+    - Set Marketplace install cooldown to 72 hours.
+    - Turn on Require Extension Signature Verification (Enterprise).
+    note: Both are client-side install controls, the cooldown overrides each user's extensions.installCooldownHours setting, and no API or file is documented for either.
+  cursorDirectoryProtection:
+    verified: "2026-12-05"
+    steps:
+    - Open the team dashboard › Settings as an Enterprise admin.
+    - Turn on .cursor Directory Protection.
+    - On a test device, ask the agent to edit a file in .cursor/ and check that it asks for approval.
+    note: Agents then cannot modify or delete .cursor/ or its rules and settings without approval, users can still edit them by hand, and no API is documented for the setting.
+  teamRulesEnforce:
+    verified: "2026-12-05"
+    steps:
+    - Open the team rules page of the Grok Dashboard (grok.com/dashboard/rules) as a team admin.
+    - Create or open each security and client-data rule.
+    - Check Enable this rule immediately.
+    - Turn on Enforce this rule.
+    - Save, then on a member's device check under Customize › Team Rules that the rule cannot be turned off.
+    note: Team Rules are free-form text applied before Project and User Rules, and the rules page documents no API or file for them.
+  workspaceTrust:
+    verified: "2026-12-05"
+    steps:
+    - 'macOS: add WorkspaceTrustEnabled set to <true/> to your Grok Build configuration profile, PayloadType com.todesktop.230313mzl4w4u92 (code below), and upload it to your MDM.'
+    - 'Windows: with the ADMX and ADML files in C:\Windows\PolicyDefinitions, enable the WorkspaceTrustEnabled policy in the Local Group Policy Editor at Computer level.'
+    - 'Linux: deploy ~/.cursor/policy.json with "WorkspaceTrustEnabled": true (code below).'
+    - Open a new folder on a test device and check that Grok Build asks whether to trust it.
+    code:
+    - lang: xml
+      label: macOS profile, com.todesktop.230313mzl4w4u92
+      url: https://docs.grok.com/build/agents-window/enterprise/deployment-patterns
+      text: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>PayloadContent</key>
+          <array>
+            <dict>
+              <key>PayloadDisplayName</key>
+              <string>Grok Build</string>
+              <key>PayloadIdentifier</key>
+              <string>com.todesktop.230313mzl4w4u92.&lt;payload-uuid&gt;</string>
+              <key>PayloadType</key>
+              <string>com.todesktop.230313mzl4w4u92</string>
+              <key>PayloadUUID</key>
+              <string>&lt;payload-uuid&gt;</string>
+              <key>PayloadVersion</key>
+              <integer>1</integer>
+              <key>WorkspaceTrustEnabled</key>
+              <true/>
+            </dict>
+          </array>
+          <key>PayloadDisplayName</key>
+          <string>Grok Build</string>
+          <key>PayloadIdentifier</key>
+          <string>com.todesktop.230313mzl4w4u92</string>
+          <key>PayloadType</key>
+          <string>Configuration</string>
+          <key>PayloadUUID</key>
+          <string>&lt;profile-uuid&gt;</string>
+          <key>PayloadVersion</key>
+          <integer>1</integer>
+        </dict>
+        </plist>
+    - lang: json
+      label: Linux ~/.cursor/policy.json
+      url: https://docs.grok.com/build/agents-window/enterprise/deployment-patterns
+      text: |
+        {
+          "WorkspaceTrustEnabled": true
+        }
+    note: The policy overrides the security.workspace.trust.enabled setting, and project hooks then run only in workspaces a member has trusted.
+  cliPermissionsDeny:
+    verified: "2026-12-05"
+    steps:
+    - Add a [permission] section with the deny rules below to ~/.grok/config.toml on each device through your device management, or to a project's .grok/config.toml.
+    - Replace <home> with the user's home directory path.
+    - Start grok in a test repository, ask it to read .env, and check that the read is denied.
+    code:
+    - lang: toml
+      label: ~/.grok/config.toml
+      url: https://docs.grok.com/build/settings/reference#permission
+      text: |
+        [permission]
+        deny = [
+          "Read(**/.env*)",
+          "Read(<home>/.ssh/**)",
+          "Read(<home>/.aws/**)",
+          "Edit(**/*.key)",
+          "Bash(rm *)",
+        ]
+    note: The cited page now covers the Grok Build Terminal UI, whose deny rules filter Read, Edit and Bash rather than Write and Shell and always win over allow rules, and it no longer documents the legacy cursor-agent cli-config.json.
+  sandboxNetworkingRules:
+    verified: "2026-12-05"
+    steps:
+    - Open the Cloud Agents dashboard (grok.com/dashboard/cloud-agents) as a team admin; its team-level allowlist is also the sandbox's default network allowlist.
+    - Add your source control host, package mirror and approved domains to the team allowlist and save.
+    - 'Deploy a sandbox.json with networkPolicy.default set to "deny" to ~/.cursor/sandbox.json with your MDM, or commit it as <workspace>/.cursor/sandbox.json (code below).'
+    - In the desktop app's sandbox Network access setting, choose sandbox.json Only so that Grok Build's built-in package-manager defaults are not added.
+    - Run a sandboxed command against a host outside the list and check that it is blocked.
+    code:
+    - lang: json
+      label: sandbox.json
+      url: https://docs.grok.com/build/agents-window/reference/sandbox#networkpolicy-object
+      text: |
+        {
+          "networkPolicy": {
+            "default": "deny"
+          }
+        }
+    note: A team-admin allowlist replaces the union of the user and repository allow lists, and "deny" wins over "allow" when the files disagree.
+  mcpServerNetworkMode:
+    verified: "2026-12-05"
+    steps:
+    - Open the team dashboard › Settings › MCP Configuration as an Enterprise admin.
+    - Open the rule for each approved command-based (stdio) server.
+    - Set its network mode to Allowlist and list the destinations it needs, or to Deny all if it needs no network.
+    - Check that no server is left on No sandbox or Allow all, and save.
+    note: URL-based servers are held to their configured URL entry instead, and the pages document no API for these per-server controls.
+  otelExport:
+    verified: "2026-12-05"
+    steps:
+    - Open Team Settings › OpenTelemetry Export as an Enterprise admin.
+    - Click Create destination and enter your collector's HTTPS base URL without /v1 and its auth headers.
+    - Click Test connection.
+    - Click Enable.
+    - Leave each family toggle on (model_usage, tool_calls, skills_hooks_plugins, cloud_agents and grok_bot_agent_actions).
+    - Check that metrics and logs reach the collector within a few minutes.
+    note: The collector must accept OTLP/HTTP protobuf on /v1/metrics and /v1/logs, the grok_bot_agent_actions family also needs Grok Bot Action Recording, and conversation content is a separate team opt-in.
+  auditLogStreaming:
+    verified: "2026-12-05"
+    steps:
+    - Email support@x.ai from a team admin account and ask for the team's or organisation's audit events to be streamed to your SIEM.
+    - Name the destination, a Splunk HTTP Event Collector, Sumo Logic, an HTTPS webhook or an S3 bucket, and give its endpoint details through the channel support provides.
+    - Once streaming starts, make a settings change and check that its event reaches the SIEM and matches grok.com/dashboard/audit-logs.
+    - Until then, collect events with the Admin API endpoint GET /teams/audit-logs.
+    note: Streaming is set up by support rather than in the dashboard, and it needs the Enterprise plan.
+  allowPersonalMachines:
+    verified: "2026-12-05"
+    steps:
+    - Open the machines page of the Cloud Agents dashboard (grok.com/dashboard/cloud-agents/machines) as a team admin.
+    - Turn off Allow personal machines, the team's Remote Control setting.
+    note: While it is off, no run, automations included, can use a machine registered with a personal login, while workers registered with a service account are unaffected.
+  spendLimits:
+    verified: "2026-12-05"
+    steps:
+    - Open Billing & invoices (grok.com/dashboard/billing) as an admin who manages billing.
+    - Under Additional usage credits, select Edit next to Monthly additional usage limit.
+    - Enter your per-seat amount times the seat count and save it.
+    - On a legacy plan, set Monthly Limit under Spending on grok.com/dashboard instead.
+    - On the Members page, add per-member overrides only for members meant to have a different ceiling.
+    - On Enterprise, set per-user limits for directory groups on Members & Groups › Directory Groups only where a group is meant to differ.
+    code:
+    - lang: bash
+      label: 'Admin API: set a member override (Enterprise)'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#set-user-spend-limit
+      text: |
+        curl --fail-with-body -sS -X POST "https://api.cursor.com/teams/user-spend-limit" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d "{\"userEmail\": \"<member-email>\", \"spendLimitDollars\": $SPEND_LIMIT_DOLLARS}"
+    note: Only admins can change the monthly additional usage limit, the Enterprise-only API sets per-member limits in whole dollars, and a member in several directory groups receives the highest applicable group limit.

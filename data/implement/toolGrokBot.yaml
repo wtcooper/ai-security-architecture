@@ -1,0 +1,314 @@
+product: toolGrokBot
+settings:
+  enableGrokBot:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as an Enterprise team admin.
+    - Turn on Enable Grok Bot and complete the setup modal, which covers privacy mode, billing and model availability and asks you to accept the Grok Bot Terms, leaving Cloud Agents as they are if it offers to turn them on.
+    - Click Manage Group Access beside the switch.
+    - Limit access to the groups approved for Grok Bot and save.
+    - Sign in as a member outside those groups and check that Grok Bot is refused.
+    code:
+    - lang: bash
+      label: 'Admin API: enable Grok Bot and limit access'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#grok-bot
+      text: |
+        curl --fail-with-body -sS -X POST "https://api.cursor.com/grok-bot/enable" \
+          -u "$CURSOR_ADMIN_API_KEY:"
+
+        # Group IDs come from GET https://api.cursor.com/teams/groups
+        curl --fail-with-body -sS -X PUT "https://api.cursor.com/grok-bot/access" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{"mode": "limited", "groupIds": ["<group-id>"]}'
+    note: Writes need a team API key with the admin:* scope, and the first enable on an eligible Enterprise team starts the trial.
+  deviceAwareSignIn:
+    verified: "2026-12-05"
+    steps:
+    - In your IdP, require a managed or compliant device and MFA in the sign-on policy of your existing Cursor SSO app, which also gates Grok Bot sign-in on the member's device.
+    - 'Okta: open Admin Console → Security → Authentication Policies and the policy attached to each IdP-provisioned app the Bot opens in the computer browser.'
+    - Add a rule above the FastPass, managed-device and deny catch-all rules, named for example Grok Bot computer (Linux), and scope its IF conditions to the Cursor-assigned group.
+    - Set Device platform to Other Desktop and Device state to Any.
+    - In the THEN conditions, set Allowed after successful authentication with Password + Another factor, save, and confirm the rule sits above the unmanaged-device deny catch-all.
+    - 'Entra ID: in Microsoft Entra admin center → Protection → Conditional Access → Policies, add a higher-priority policy for the Cursor-assigned group that targets those apps.'
+    - Under Device platforms, include Linux and exclude Windows and macOS.
+    - Set the grant to Require multifactor authentication only and start the policy in report-only mode.
+    - Turn the policy on once sign-in from the Bot's computer works, and exclude the group or Linux from existing compliant-device policies.
+    note: The Linux rule covers only IdP-provisioned apps opened in the Bot computer's browser, never Grok Bot sign-in or connected-app sign-in, and no Grok Bot setting or API controls either policy.
+  scim:
+    verified: "2026-12-05"
+    steps:
+    - Set up SCIM for the Cursor team under Members & Groups › Directory Groups (grok.com/dashboard/members/groups) if it is not already on.
+    - 'Okta: open Admin Console → Applications → Applications and your existing Cursor app, then Assignments › Assign → Assign to Groups, and add the group that grants Grok Bot.'
+    - In Okta, assign the same group to the Cursor SCIM app and push it, and confirm it is also assigned to the SAML app.
+    - 'Entra ID: open Microsoft Entra admin center → Enterprise applications and your existing Cursor app, then Users and groups › Add user/group, and add the group.'
+    - In Entra ID, assign the same group to the Cursor provisioning app, turn provisioning on and scope it to assigned users and groups.
+    - Check that a member of the group can open Grok Bot without the error User is not assigned to this application.
+    note: There is no separate Grok Bot app in Okta or Entra ID, and with SCIM, unassigning a user from the Cursor app also removes them from the Cursor team.
+  manageSharedBots:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as a team admin.
+    - Under Shared Bots, open Manage Bots and filter the list by sharing.
+    - For each Team Bot, click its Access column and limit it to the people or groups who need it.
+    note: Groups are managed on the Members & Groups page, and deleting a Bot here removes it and its Slack app for everyone and cannot be undone.
+  connectorPolicy:
+    verified: "2026-12-05"
+    steps:
+    - Open Dashboard › Plugins & MCPs (grok.com/dashboard/plugins) as a team admin.
+    - In your Team Marketplace, keep only the connectors (MCP servers) the firm has approved.
+    - Open the team dashboard › Settings › MCP Configuration and, in the Team MCP Allowlist, add a Cloud only or Local and Cloud rule for each approved server by its exact URL or command.
+    - In Grok Bot, open Connect apps as a member and check that an unapproved connector shows as Disabled by team admin.
+    note: Grok Bot has no separate connector list and cannot push connectors to members, and blocking a connector does not block the service's website.
+  cloudAgentsDelegation:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as a team admin.
+    - Turn off the Cloud Agents switch.
+    code:
+    - lang: bash
+      label: 'Admin API: update Grok Bot capabilities'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#update-grok-bot-capabilities
+      text: |
+        curl --fail-with-body -sS -X PATCH "https://api.cursor.com/grok-bot/capabilities" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{"cloudAgents": false}'
+    note: The switch applies to the whole team, and omitted capability fields stay unchanged.
+  executionOnLocalComputer:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as a team admin.
+    - Under Execution on Local Computer, pick Never allow.
+    code:
+    - lang: bash
+      label: 'Admin API: update Grok Bot capabilities'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#update-grok-bot-capabilities
+      text: |
+        curl --fail-with-body -sS -X PATCH "https://api.cursor.com/grok-bot/capabilities" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{"localExecution": "never"}'
+    note: Never allow turns local execution off for the whole team, so Bots cannot open files or run tasks on members' own machines through the desktop app.
+  agentEmail:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as a team admin.
+    - Under Bot Capabilities, check that Agent Email is off, and turn it off if it is on.
+    note: Turning it off removes the Bots' email tools and stops email routines, but existing addresses keep receiving mail, and the Admin API has no field for it.
+  allowSudo:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as an Enterprise team admin.
+    - Under Bot Computers, turn off Allow Sudo on Bot Computers.
+    note: Existing computers pick up the change only after they restart, and the Admin API has no field for the switch.
+  teamRules:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as a team admin.
+    - Add a team rule, for example "Never move company data to personal accounts.", and scope it to Grok Bot.
+    - Add the few other short rules the firm needs the same way, keeping each to one instruction.
+    code:
+    - lang: bash
+      label: 'Admin API: create a Grok Bot team rule'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#create-grok-bot-team-rule
+      text: |
+        curl --fail-with-body -sS -X POST "https://api.cursor.com/grok-bot/team-rules" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{
+            "name": "No company data in personal accounts",
+            "content": "Never move company data to personal accounts.",
+            "enabled": true
+          }'
+    note: Rules applied to Grok Bot are always required, so members cannot turn them off, and approval behaviour belongs in Auto-review rules rather than team rules.
+  enforceAutoReview:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as an Enterprise team admin.
+    - Turn on Enforce Auto-review.
+    - Open each group under Members › Groups, go to its Grok Bot tab, and check that Don't enforce for this group is off.
+    code:
+    - lang: bash
+      label: 'Admin API: enforce Auto-review'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#replace-enforce-auto-review
+      text: |
+        # Read the current team rules first: the PUT replaces them
+        curl --fail-with-body -sS "https://api.cursor.com/grok-bot/auto-review" \
+          -u "$CURSOR_ADMIN_API_KEY:"
+
+        # Send them back unchanged with enforced set to true
+        curl --fail-with-body -sS -X PUT "https://api.cursor.com/grok-bot/auto-review" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{
+            "enforced": true,
+            "rules": {
+              "allow": ["<current allow instruction>"],
+              "block": ["<current block instruction>"]
+            }
+          }'
+    note: With it on, Bots always check risky actions and ask for approval when needed, Team Bots in chats included, and the API does not set the group exemption.
+  autoReviewRules:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as an Enterprise team admin.
+    - Click Configure Rules.
+    - Add Ask first rules for production deployments, sending external email, making payments and accepting legal terms.
+    - Add Allow automatically rules only for narrow, known actions, such as one named read-only tool.
+    - Check as a member that the rules appear under Settings → General → Auto-review and cannot be edited.
+    note: Changes save automatically, Ask first wins when rules conflict, and the team rules stop applying if Enforce Auto-review is turned off.
+  inferenceHooks:
+    verified: "2026-12-05"
+    steps:
+    - Create an inference hooks integration in your security vendor's console, or host your own server on an https:// URL on port 443.
+    - On the Grok Bot page, open Inference Hooks from the Security & Compliance section.
+    - Click Set Up Endpoint, choose your vendor or Custom Endpoint, and enter the Endpoint URL and any Custom Headers your server needs.
+    - Save and copy the whsec_ signing secret, shown once, into your server's configuration.
+    - Click Test Connection and fix any deny on the test prompt.
+    - Turn on Enforce Verdicts with the configuration still in Shadow Mode.
+    - Review the denials recorded in the audit log.
+    - Set Requests Inspected (%) to 100.
+    - Once the verdicts look right, set Mode under Failure Handling to Allow the Request.
+    note: In Allow the Request a deny blocks the request but a failed check lets it through uninspected, and the pages document no API for inference hooks.
+  teamSecrets:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as a team admin.
+    - Under Team Secrets, add each credential your Team Setup Scripts need as an environment variable name and value.
+    - Under Bot Computers › Team Setup Scripts, change each manifest to read the credential from the environment, such as "$MY_LICENSE_KEY", and remove any literal value.
+    - Recreate members' computers from Security & Compliance, or wait for the next start or periodic refresh, so the scripts run with the secrets.
+    note: Team Secrets are dashboard-only and not available through the Admin API, and a computer receives them only when its Team Setup comes from exactly one team.
+  networkControls:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as an Enterprise team admin.
+    - Under Network › Grok Bot Network Access, pick Team Allowlist Only, shown as Allowlist only on the newer settings page.
+    - Under Allowed destinations, list the firm's SaaS domains and the research sites teams need.
+    - Turn on Lock for all groups and save.
+    code:
+    - lang: bash
+      label: 'Admin API: replace Grok Bot network policy'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#replace-grok-bot-network-policy
+      text: |
+        curl --fail-with-body -sS -X PUT "https://api.cursor.com/grok-bot/network" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{
+            "egressMode": "network_settings_only",
+            "allowlist": ["<saas-domain>", "<research-site-domain>"],
+            "blockedSites": [],
+            "locked": true
+          }'
+    note: While the policy is locked, group network policies cannot override it, and running computers apply a change within about a minute without being recreated.
+  applyToMcpServers:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) with an allowlist mode selected under Network › Grok Bot Network Access.
+    - Add each approved connector's API hosts to Allowed destinations, for example api.github.com for GitHub, api.x.com for X and api.origin.cursor.com for Origin.
+    - Turn on Apply to MCP servers and save.
+    - Use a connector whose host is not listed and check that the Bot's connection is refused.
+    note: The Admin API network policy has no field for this switch, and command servers on the computer are already covered by the network policy.
+  allowLocalEgressRouting:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as an Enterprise team admin.
+    - Under Bot Computers › Local Egress Routing, pick Always off.
+    code:
+    - lang: bash
+      label: 'Admin API: update Grok Bot capabilities'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#update-grok-bot-capabilities
+      text: |
+        curl --fail-with-body -sS -X PATCH "https://api.cursor.com/grok-bot/capabilities" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{"localEgressMode": "always_off"}'
+    note: Changes apply to new connections, and a group can still allow routing for its own members while the team uses Always off.
+  terminateInactiveComputers:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as an Enterprise team admin.
+    - Under Data Retention, turn on Retention Period for Computers.
+    - Choose 90 days.
+    - Confirm the change in the dialog that opens.
+    note: The current pages document no Terminate Inactive Computers switch, and this setting deletes a member's computer and its durable disk once no one has messaged their Bots for the period.
+  publicTemplateSharing:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as a team admin.
+    - Turn off Public template sharing so that template sharing stays team-only.
+    code:
+    - lang: bash
+      label: 'Admin API: update Grok Bot capabilities'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#update-grok-bot-capabilities
+      text: |
+        curl --fail-with-body -sS -X PATCH "https://api.cursor.com/grok-bot/capabilities" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{"templateSharing": "team_only"}'
+    note: Cursor enforces the policy on its servers, including for templates that are already public.
+  pageSharing:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as a team admin.
+    - Under Sharing › Page sharing, pick Anyone on the team.
+    note: Anyone on the team is the default, the control appears as Pages reach the team, and the Admin API has no field for it.
+  actionRecording:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as an Enterprise team admin.
+    - Turn on Action Recording.
+    - Leave the grok_bot_agent_actions family on in Team Settings › OpenTelemetry Export so the events reach your collector.
+    code:
+    - lang: bash
+      label: 'Admin API: update Grok Bot capabilities'
+      url: https://docs.grok.com/build/agents-window/account/teams/admin-api#update-grok-bot-capabilities
+      text: |
+        curl --fail-with-body -sS -X PATCH "https://api.cursor.com/grok-bot/capabilities" \
+          -u "$CURSOR_ADMIN_API_KEY:" \
+          -H "Content-Type: application/json" \
+          -d '{"actionRecording": true}'
+    note: Recorded events are sanitised metadata that do not appear on the Audit Log page, so OpenTelemetry Export is how they reach the SIEM.
+  otelExport:
+    verified: "2026-12-05"
+    steps:
+    - Open Team Settings › OpenTelemetry Export as an Enterprise admin.
+    - Click Create destination and enter your collector's HTTPS base URL without /v1 and its auth headers.
+    - Click Test connection.
+    - Click Enable.
+    - Leave the grok_bot_agent_actions, model_usage, tool_calls and skills_hooks_plugins family toggles on.
+    - Check that logs tagged cursor.surface=grok_bot reach the collector within a few minutes.
+    note: The grok_bot_agent_actions family needs Action Recording on the Grok Bot page, and the collector must accept OTLP/HTTP protobuf on /v1/metrics and /v1/logs.
+  conversationContentExport:
+    verified: "2026-12-05"
+    steps:
+    - Open Team Settings › OpenTelemetry Export as an Enterprise admin.
+    - Turn on Allow conversation content export and wait for Conversation content export enabled.
+    - On the destination, turn on Conversation content, which turns Prompts and Responses on.
+    - Turn off Prompts and Responses.
+    - Turn on Tool I/O.
+    - Keep Action Recording on, so every Grok Bot tool I/O row has an mcp_tool_call row to join to.
+    note: Grok Bot exports tool I/O only for the MCP calls Grok Build runs, not for stdio servers on the computer or built-in tools, and pattern-based scrubbing misses some secrets.
+  auditLogStreaming:
+    verified: "2026-12-05"
+    steps:
+    - Email support@x.ai from a team admin account and ask for the team's or organisation's audit events to be streamed to your SIEM.
+    - Name the destination, a Splunk HTTP Event Collector, Sumo Logic, an HTTPS webhook or an S3 bucket, and give its endpoint details through the channel support provides.
+    - Once streaming starts, change a Grok Bot setting and check that its event reaches the SIEM and matches grok.com/dashboard/audit-logs.
+    note: Streaming is set up by support rather than in the dashboard, and Action Recording events travel through OpenTelemetry Export instead of the audit log.
+  monthlyUsageLimit:
+    verified: "2026-12-05"
+    steps:
+    - Open grok.com/dashboard/billing as a team admin.
+    - Under Additional usage credits, set the team's monthly additional usage limit to your per-seat amount times the seat count.
+    - On a legacy Cursor plan, set Monthly Limit under Spending on grok.com/dashboard, which Grok Bot shows as Settings → Usage & billing → On-demand monthly limit.
+    note: The cap does not stop a Bot in the middle of a run, so a running task can go a little past it.
+  dataRetention:
+    verified: "2026-12-05"
+    steps:
+    - Open the Grok Bot page of the dashboard (grok.com/dashboard/grok-bot) as an Enterprise team admin.
+    - Under Data Retention, turn on Retention Period for Bots and set a period from 60 to 365 days.
+    - Confirm the change in the dialog that opens.
+    - Turn on Retention Period for Computers and set a period from 30 to 365 days.
+    - Confirm the change in the dialog that opens.
+    note: Deleted data cannot be recovered, a Bot's owner is emailed 30 days before the Bot is deleted, and every change and deletion is recorded in the audit log.

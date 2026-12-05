@@ -1121,10 +1121,10 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Strands Agents | aws | Single agent workflow | 2026-11 | 20/20 | _none_ | 28 | 2026-11-21 |  |
 | Cline | cline | First-party coding & desktop agents | 2026-09 | 17/18 | Multi-factor Authentication | 28 | 2026-10-30 |  |
 | CrewAI | crewai | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-11-21 |  |
-| Cursor Cloud Agents | cursor | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 26 | 2026-10-30 |  |
-| Cursor | cursor | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 33 | 2026-11-21 |  |
-| Grok Bot | cursor | Persistent managed agents | 2026-10 | 16/16 | _none_ | 26 | 2026-11-21 |  |
-| Cursor Apps (live apps) | cursor | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 19 | 2026-11-26 |  |
+| Grok Build Cloud Agents | cursor | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 26 | 2026-12-05 |  |
+| Grok Build (formerly Cursor) | cursor | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 33 | 2026-12-05 |  |
+| Grok Bot | cursor | Persistent managed agents | 2026-10 | 16/16 | _none_ | 26 | 2026-12-05 |  |
+| Grok Build Apps (live apps) | cursor | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 19 | 2026-12-05 |  |
 | llama.cpp server (llama-server) | ggml | Local model runtime | 2026-10 | 12/12 | _none_ | 33 | 2026-10-30 |  |
 | GitHub Agentic Workflows | github | Agentic software factory | 2026-11 | 21/21 | _none_ | 25 | 2026-11-26 |  |
 | GitHub Copilot Chat on github.com | github | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 16 | 2026-10-30 |  |
