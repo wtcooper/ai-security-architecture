@@ -1150,7 +1150,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Microsoft Foundry Agent Service (prompt agents, hosted agents, Responses API) | microsoft | Managed agent service in your cloud | 2026-11 | 21/21 | _none_ | 49 | 2026-12-03 |  |
 | Microsoft 365 Copilot (Microsoft Copilot app, Copilot Chat, in-app Copilot, agents and connectors) | microsoft | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 16 | 2026-12-05 |  |
 | MLflow Tracking Server and Model Registry | mlflow | Model training & release pipeline | 2026-09 | 12/13 | AI Telemetry Logging and Monitoring | 29 | 2026-10-30 |  |
-| Hermes Agent | nous | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 38 | 2026-10-30 |  |
+| Hermes Agent | nous | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 38 | 2026-12-05 |  |
 | Ollama | ollama | Local model runtime | 2026-09 | 12/12 | _none_ | 19 | 2026-12-05 |  |
 | OpenAI Agents API | openai | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 27 | 2026-12-05 |  |
 | OpenAI Agents SDK | openai | Single agent workflow | 2026-09 | 20/20 | _none_ | 24 | 2026-10-30 |  |
@@ -1162,8 +1162,8 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Codex SDK | openai | Multi-agent workflow | 2026-09 | 23/23 | _none_ | 28 | 2026-12-05 |  |
 | OpenAI Dots | openai | Persistent managed agents | 2026-10 | 16/16 | _none_ | 18 | 2026-12-05 |  |
 | Secure MCP Tunnel (tunnel-client) | openai | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 18 | 2026-12-05 |  |
-| OpenClaw | openclaw | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 37 | 2026-10-30 |  |
-| opencode | opencode | First-party coding & desktop agents | 2026-11 | 17/18 | Multi-factor Authentication | 19 | 2026-11-21 |  |
+| OpenClaw | openclaw | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 37 | 2026-12-05 |  |
+| opencode | opencode | First-party coding & desktop agents | 2026-11 | 17/18 | Multi-factor Authentication | 19 | 2026-12-05 |  |
 | Replit (Replit Agent, databases and Deployments) | replit | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 33 | 2026-12-05 |  |
 | Salesforce Agentforce (agents built in Agentforce Builder, with subagents, actions, Data Library grounding and channels) | salesforce | UI/low-code managed agent runtime | 2026-09 | 12/12 | _none_ | 20 | 2026-12-05 |  |
 | Vercel AI SDK | vercel | Chat agent with tools | 2026-09 | 23/23 | _none_ | 30 | 2026-12-05 |  |

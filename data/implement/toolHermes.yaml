@@ -1,0 +1,632 @@
+product: toolHermes
+settings:
+  gatewayAllowedUsers:
+    verified: "2026-12-05"
+    steps:
+      - "Find your own user id on each messaging platform you connect to the gateway."
+      - "In ~/.hermes/.env, set GATEWAY_ALLOWED_USERS, or a per-platform list such as TELEGRAM_ALLOWED_USERS, to your ids separated by commas, as in the code below."
+      - "Delete GATEWAY_ALLOW_ALL_USERS and every per-platform allow-all line such as DISCORD_ALLOW_ALL_USERS from ~/.hermes/.env."
+      - "Remove gateway.allow_all_users and any top-level allow_all_users from ~/.hermes/config.yaml."
+      - "Run hermes gateway restart."
+      - "From an account that is not on the list, message the bot and check that it does not act on the request, replying at most with a pairing code."
+    code:
+      - lang: bash
+        label: ~/.hermes/.env
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/security#platform-allowlists
+        text: |
+          GATEWAY_ALLOWED_USERS=<your-user-id>
+          TELEGRAM_ALLOWED_USERS=<your-telegram-user-id>
+    note: "An explicit GATEWAY_ALLOW_ALL_USERS variable wins over config.yaml, and in a multi-profile gateway each secondary profile reads its own .env, so check every profile."
+  unauthorizedDmBehavior:
+    verified: "2026-12-05"
+    steps:
+      - "In ~/.hermes/config.yaml, set unauthorized_dm_behavior to pair at the top level, as in the code below."
+      - "Run hermes gateway restart."
+      - "When someone you know receives a pairing code, run hermes pairing approve <platform> <code>."
+      - "Run hermes pairing list regularly and remove anyone who should no longer have access with hermes pairing revoke <platform> <user-id>."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/security#dm-pairing-system
+        text: |
+          unauthorized_dm_behavior: pair
+    note: "Pairing approvals are permanent until revoked, platform sections override the global value, and email stays on ignore unless platforms.email.unauthorized_dm_behavior is set to pair."
+  approvalsMode:
+    verified: "2026-12-05"
+    steps:
+      - "Run hermes config set approvals.mode manual, or set approvals.mode in ~/.hermes/config.yaml as in the code below."
+      - "Run hermes config get approvals.mode and check that it prints manual."
+      - "In a session on the local backend, ask the agent to run a flagged command such as rm -rf on a scratch folder and check that it waits for your approval."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/security#approval-modes
+        text: |
+          approvals:
+            mode: manual
+    note: "An unanswered prompt is denied after approvals.timeout (300 seconds by default), and container backends such as docker skip the dangerous-command check because the container is the boundary."
+  approvalsDeny:
+    verified: "2026-12-05"
+    steps:
+      - "List the commands that must never run, such as forced pushes and raw block-device writes."
+      - "Add them as quoted glob patterns under approvals.deny in ~/.hermes/config.yaml, as in the code below."
+      - "Save the file; deny rules take effect at once without a restart."
+      - "In a scratch Git repository, ask the agent to run git push --force and check that it returns a BLOCKED error and nothing runs."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/security#user-defined-deny-rules-approvalsdeny
+        text: |
+          approvals:
+            deny:
+              - "git push --force*"
+              - "dd if=* of=/dev/*"
+    note: "Rules match command text case-insensitively on every terminal backend, but renamed binaries, scripts, aliases and interpreter programs can still reach the same action."
+  approvalsCronMode:
+    verified: "2026-12-05"
+    steps:
+      - "Run hermes config set approvals.cron_mode deny, or set it in ~/.hermes/config.yaml as in the code below."
+      - "Run hermes config get approvals.cron_mode and check that it prints deny."
+      - "Check that no managed or profile config.yaml sets cron_mode to approve."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/security#approval-modes
+        text: |
+          approvals:
+            cron_mode: deny
+    note: "With deny a cron job's dangerous command is blocked and the agent must find another path, while approve would auto-approve every dangerous command in cron context."
+  approvalsUnattendedMode:
+    verified: "2026-12-05"
+    steps:
+      - "Run hermes config set approvals.unattended_mode deny, or set it in ~/.hermes/config.yaml as in the code below."
+      - "Run hermes config get approvals.unattended_mode and check that it prints deny."
+      - "Check that no managed or profile config.yaml sets unattended_mode to approve."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/security#approval-modes
+        text: |
+          approvals:
+            unattended_mode: deny
+    note: "It also governs turns Hermes starts itself, such as Kanban wakes and async delegation results, while api_server clients that can answer the approval card still get it."
+  yoloMode:
+    verified: "2026-12-05"
+    steps:
+      - "Remove --yolo from hermes commands, aliases, scripts and service units."
+      - "Check that HERMES_YOLO_MODE is not set in ~/.hermes/.env, the service unit's environment or your shell profile."
+      - "Keep approvals.mode at manual, since approvals.mode off is equivalent to --yolo."
+      - "On each messaging platform, set allow_admin_from in its extra: block to your own id, so only you can turn /yolo on."
+      - "If /yolo was turned on in a chat, type /yolo again to turn it off, or start a new conversation with /new."
+      - "Start a session and check that the banner and status bar show no YOLO warning."
+    note: "No config key removes the flag or the /yolo toggle, and under YOLO only the hardline blocklist and approvals.deny still block commands."
+  writeSafeRoot:
+    verified: "2026-12-05"
+    steps:
+      - "List the project directories the agent may write to, plus your Hermes home (~/.hermes)."
+      - "Set HERMES_WRITE_SAFE_ROOT to those prefixes, separated by : on Unix or ; on Windows, in the environment of the gateway's service unit or the shell that starts Hermes, as in the code below."
+      - "Run hermes gateway restart."
+      - "Ask the agent to write a file in your home directory outside the roots and check that it fails with Write denied ... outside HERMES_WRITE_SAFE_ROOT."
+    code:
+      - lang: bash
+        label: Gateway or shell environment
+        url: https://hermes-agent.nousresearch.com/docs/reference/environment-variables#hermes_write_safe_root
+        text: |
+          export HERMES_WRITE_SAFE_ROOT="<project-dir>:<home-dir>/.hermes"
+    note: "It guards write_file and patch only, so the terminal tool can still write anywhere the user can, and leaving ~/.hermes out blocks the agent's own cron and skill writes."
+  preToolCallFailClosed:
+    verified: "2026-12-05"
+    steps:
+      - "Place your policy hook script under ~/.hermes/agent-hooks/ and make it executable."
+      - "Add a hooks.pre_tool_call entry for it with fail_closed: true in ~/.hermes/config.yaml, as in the code below."
+      - "Start a foreground hermes chat and approve the hook at its first-use prompt."
+      - "Run hermes hooks list and check that the hook is listed and approved."
+      - "Run hermes hooks test pre_tool_call --for-tool terminal and check the parsed line."
+      - "Rename the script temporarily, ask the agent to run a command and check that the call is blocked with failed closed."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/features/hooks#fail-open-vs-fail-closed
+        text: |
+          hooks:
+            pre_tool_call:
+              - matcher: "terminal|write_file|patch"
+                command: "~/.hermes/agent-hooks/<policy-hook>.sh"
+                timeout: 10
+                fail_closed: true
+    note: "fail_closed applies only to pre_tool_call entries and is ignored with a warning on any other event."
+  hooksAutoAccept:
+    verified: "2026-12-05"
+    steps:
+      - "In ~/.hermes/config.yaml, delete any hooks_auto_accept line."
+      - "Remove --accept-hooks from hermes commands, aliases and service units, hermes gateway run included."
+      - "Check that HERMES_ACCEPT_HOOKS is not set in ~/.hermes/.env or the service environment."
+      - "Approve each new hook at its first-use prompt in a foreground hermes chat, or add its exact command to ~/.hermes/shell-hooks-allowlist.json for the gateway."
+      - "Run hermes hooks list and hermes hooks doctor and check that every hook shown is one you wrote or reviewed."
+    note: "No code block: the recommended state is the key's absence, and since consent is keyed on the command string, an edited script stays trusted until you re-check it with hermes hooks doctor."
+  managedScope:
+    verified: "2026-12-05"
+    steps:
+      - "Run Hermes as a standard user, never as root."
+      - "Create /etc/hermes owned by root with mode 0755."
+      - "Write /etc/hermes/config.yaml with the approvals and sandbox keys in the code below, owned by root with mode 0644."
+      - "Leave HERMES_MANAGED_DIR unset, or set it only in the service unit or container image, never in ~/.hermes/.env."
+      - "Restart Hermes and run hermes doctor to check the resolved managed directory and the pinned key count."
+      - "As the user, run hermes config set approvals.mode smart and check that it is refused as managed by your administrator."
+    code:
+      - lang: bash
+        label: Create /etc/hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/managed-scope#setting-up-a-managed-scope-administrators
+        text: |
+          sudo mkdir -p /etc/hermes
+          sudo tee /etc/hermes/config.yaml >/dev/null <<'YAML'
+          approvals:
+            mode: manual
+            cron_mode: deny
+            unattended_mode: deny
+          terminal:
+            backend: docker
+            docker_forward_env: []
+          YAML
+          sudo chmod 0755 /etc/hermes
+          sudo chmod 0644 /etc/hermes/config.yaml
+    note: "Filesystem permissions are the only enforcement, so it is advisory if Hermes runs as root or the user can write the directory, and a malformed managed file is ignored with a log line."
+  dashboardHost:
+    verified: "2026-12-05"
+    steps:
+      - "Start the dashboard with hermes dashboard and no --host, or with --host 127.0.0.1."
+      - "Remove --host 0.0.0.0 or any other non-loopback address from service units and scripts that start it."
+      - "From another machine, open an SSH tunnel to the Hermes host with ssh -L 8000:localhost:9119, as in the code below."
+      - "Browse to http://127.0.0.1:8000 on that machine and check that the dashboard loads."
+    code:
+      - lang: bash
+        label: Loopback bind and SSH tunnel
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/features/web-dashboard#options
+        text: |
+          # On the Hermes host
+          hermes dashboard --host 127.0.0.1 --no-open
+          # On your own machine
+          ssh -L 8000:localhost:9119 <user>@<hermes-host>
+    note: "hermes dashboard is deprecated in favour of the gateway's Webapp and Hermes Desktop, and Tailscale Serve in front of the loopback bind still counts as a non-loopback origin needing dashboard.public_url and an auth provider."
+  apiServerKey:
+    verified: "2026-12-05"
+    steps:
+      - "In ~/.hermes/.env, check that API_SERVER_ENABLED is absent or false, which keeps the API server off."
+      - "Only where a frontend needs it, set API_SERVER_ENABLED=true and API_SERVER_KEY to a long random value from your secret store, as in the code below."
+      - "Set API_SERVER_CORS_ORIGINS to the one browser origin that calls Hermes directly, or leave it unset."
+      - "Leave API_SERVER_HOST unset so the server binds 127.0.0.1."
+      - "Run hermes gateway restart."
+      - "Call /api/model/options on port 8642 without the bearer token and check that it is refused, then with it and check that it answers."
+    code:
+      - lang: bash
+        label: ~/.hermes/.env, only where the API server is needed
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server#1-enable-the-api-server
+        text: |
+          API_SERVER_ENABLED=true
+          API_SERVER_KEY=<long-random-key>
+          API_SERVER_CORS_ORIGINS=https://<frontend-origin>
+    note: "API_SERVER_KEY is required whenever the server is enabled, loopback included, and GATEWAY_PROXY_KEY on any remote client must match it."
+  memoryWriteApproval:
+    verified: "2026-12-05"
+    steps:
+      - "Set memory.write_approval to true in ~/.hermes/config.yaml, as in the code below, or type /memory approval on in a session."
+      - "From a messaging chat, ask the agent to remember a test fact."
+      - "Run /memory pending and check that the write is staged rather than saved."
+      - "Approve wanted entries with /memory approve <id> and drop the rest with /memory reject <id>."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/features/memory#controlling-memory-writes-write_approval
+        text: |
+          memory:
+            write_approval: true
+    note: "In the interactive CLI foreground writes prompt inline, and the gate covers the memory tool only, not direct edits of the memory files by the file tools or terminal."
+  skillsWriteApproval:
+    verified: "2026-12-05"
+    steps:
+      - "Set skills.write_approval to true in ~/.hermes/config.yaml, as in the code below, or type /skills approval on in a session."
+      - "Ask the agent to save a small skill and run /skills pending to check that it is staged."
+      - "Read the change with /skills diff <id> in the CLI or dashboard."
+      - "Apply it with /skills approve <id> or drop it with /skills reject <id>."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/features/skills#gating-agent-skill-writes-skillswrite_approval
+        text: |
+          skills:
+            write_approval: true
+    note: "Staged writes survive restarts under ~/.hermes/pending/skills/, and the gate covers skill_manage only, not direct edits of skill files by the file tools or terminal."
+  terminalBackend:
+    verified: "2026-12-05"
+    steps:
+      - "Install and start Docker Engine or Docker Desktop on the Hermes host."
+      - "Run hermes config set terminal.backend docker, or set it in ~/.hermes/config.yaml as in the code below."
+      - "Leave docker_extra_args free of flags that change capabilities, --user or the workspace mount."
+      - "Ask the agent to run a command, then run docker ps --filter label=hermes-agent=1 on the host and check that a Hermes container is running."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/configuration#docker-backend
+        text: |
+          terminal:
+            backend: docker
+    note: "Container backends skip the dangerous-command approval check, and flags in docker_extra_args that conflict with the hardening silently weaken isolation."
+  dockerForwardEnv:
+    verified: "2026-12-05"
+    steps:
+      - "Set terminal.docker_forward_env to an empty list in ~/.hermes/config.yaml, as in the code below."
+      - "Review terminal.env_passthrough and the required_environment_variables of loaded skills, which are forwarded into the container too."
+      - "Ask the agent to run printenv in the sandbox and check that no API keys or tokens appear."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/security#resource-limits
+        text: |
+          terminal:
+            docker_forward_env: []
+    note: "Any name added later is injected into the container where code running there can read and exfiltrate it."
+  dockerNetwork:
+    verified: "2026-12-05"
+    steps:
+      - "Set terminal.docker_network to true in ~/.hermes/config.yaml, as in the code below, and remove any --network=none from docker_extra_args."
+      - "Set up the egress proxy (proxy.enabled) so sandbox traffic leaves through it."
+      - "Ask the agent to fetch a page from an allowlisted host in the sandbox and check that it succeeds through the proxy."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/configuration#docker-backend
+        text: |
+          terminal:
+            docker_network: true
+    note: "TERMINAL_DOCKER_NETWORK overrides the key, and setting false replaces a networked container with one on --network=none, losing its background processes."
+  dockerPersistAcrossProcesses:
+    verified: "2026-12-05"
+    steps:
+      - "Set terminal.docker_persist_across_processes to false in ~/.hermes/config.yaml, as in the code below."
+      - "Check that TERMINAL_DOCKER_PERSIST_ACROSS_PROCESSES is not set to true in the environment."
+      - "Start Hermes, run a command, then quit."
+      - "Run docker ps --filter label=hermes-agent=1 and check that the container is gone."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/configuration#container-lifecycle
+        text: |
+          terminal:
+            docker_persist_across_processes: false
+    note: "Every cleanup then stops and removes the container, and the idle reaper also removes it after lifetime_seconds (300 by default)."
+  adoptExternalLogins:
+    verified: "2026-12-05"
+    steps:
+      - "Give Hermes its own logins with hermes auth add anthropic or hermes auth add openai-codex."
+      - "Set auth.adopt_external_logins to false in ~/.hermes/config.yaml, as in the code below."
+      - "Run hermes auth list and check that it prints the line saying adoption is off and shows no claude_code row."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/security#borrowed-cli-logins
+        text: |
+          auth:
+            adopt_external_logins: false
+    note: "Only automatic adoption stops, so hermes auth add openai-codex still asks before importing an existing Codex CLI login."
+  egressProxy:
+    verified: "2026-12-05"
+    steps:
+      - "Set terminal.backend to docker, since the proxy covers the Docker backend only."
+      - "Run hermes egress install to download the pinned iron-proxy binary."
+      - "Run hermes egress setup, which generates the CA, mints proxy tokens for your provider keys and sets proxy.enabled to true."
+      - "Check that proxy.enforce_on_docker is true in ~/.hermes/config.yaml, as in the code below."
+      - "Run hermes egress start, then hermes egress status, and check that it shows listening and your provider mappings."
+      - "Ask the agent to run printenv in the sandbox and check that provider key variables hold proxy tokens, not the real keys."
+    code:
+      - lang: bash
+        label: hermes egress
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/egress/iron-proxy#quick-start
+        text: |
+          hermes egress install
+          hermes egress setup
+          hermes egress start
+          hermes egress status
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/egress/iron-proxy#configuration
+        text: |
+          proxy:
+            enabled: true
+            enforce_on_docker: true
+    note: "Modal, Daytona, SSH and Singularity get no proxy yet, and with enforce_on_docker true a Docker sandbox refuses to start while the proxy is down."
+  proxyExtraAllowedHosts:
+    verified: "2026-12-05"
+    steps:
+      - "List the upstream hosts your tasks need beyond the bundled defaults, such as a self-hosted inference endpoint or an MCP server."
+      - "Add only those under proxy.extra_allowed_hosts in ~/.hermes/config.yaml, as in the code below."
+      - "Run hermes egress setup --restart to regenerate proxy.yaml and restart the daemon."
+      - "Run hermes egress status and check that the daemon is listening."
+      - "From the sandbox, request a host that is not listed and check that the proxy refuses it."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/egress/iron-proxy#configuration
+        text: |
+          proxy:
+            extra_allowed_hosts:
+              - "<inference-host>"
+              - "<mcp-host>"
+    note: "The defaults cover OpenRouter, OpenAI, Anthropic, Google, xAI, Mistral, Groq, Together, DeepSeek and Nous Research, and *.example.com does not match example.com itself."
+  bitwardenSecrets:
+    verified: "2026-12-05"
+    steps:
+      - "In the Bitwarden web app, switch to Secrets Manager and create a Project for the Hermes keys."
+      - "Add each provider key as a secret whose Name is the environment variable name, such as ANTHROPIC_API_KEY."
+      - "Open Machine accounts › New machine account, and on its Projects tab grant Read access to the project."
+      - "On the Access tokens tab, select Create access token and copy the token."
+      - "Run hermes secrets bitwarden setup, paste the token, pick the region and the project, and let it set secrets.bitwarden.enabled to true."
+      - "Run hermes secrets bitwarden status and check that the token validates and the keys resolve."
+      - "Delete the provider keys from ~/.hermes/.env, leaving only BWS_ACCESS_TOKEN, and restart Hermes."
+      - "To use 1Password instead, run hermes secrets onepassword setup and map each key with hermes secrets onepassword set."
+    code:
+      - lang: bash
+        label: Non-interactive setup
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/secrets/bitwarden#2-run-the-wizard
+        text: |
+          hermes secrets bitwarden setup \
+            --access-token "$BWS_ACCESS_TOKEN" \
+            --server-url "<bitwarden-server-url>" \
+            --project-id <project-uuid>
+          hermes secrets bitwarden status
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/secrets/bitwarden#configuration
+        text: |
+          secrets:
+            bitwarden:
+              enabled: true
+              project_id: "<project-uuid>"
+    note: "Bitwarden never blocks startup, so a failed fetch falls back to whatever .env holds, and the BWS_ACCESS_TOKEN left there can read every secret in the project."
+  redactSecrets:
+    verified: "2026-12-05"
+    steps:
+      - "Run hermes config get security.redact_secrets and check that it prints true."
+      - "If it is false, run hermes config set security.redact_secrets true, or set it as in the code below."
+      - "To keep users from turning it off, pin the same key in the managed /etc/hermes/config.yaml."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml or /etc/hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/configuration#security
+        text: |
+          security:
+            redact_secrets: true
+    note: "Redaction is pattern-based, so a password or opaque token with no recognisable shape and no key=value or Bearer context still passes through."
+  redactPii:
+    verified: "2026-12-05"
+    steps:
+      - "Set privacy.redact_pii to true in ~/.hermes/config.yaml, as in the code below."
+      - "Run hermes gateway restart."
+      - "Run hermes config get privacy.redact_pii and check that it prints true."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/configuration#privacy
+        text: |
+          privacy:
+            redact_pii: true
+    note: "Hashing applies on WhatsApp, Signal and Telegram only, while Discord and Slack keep real ids for mentions and user names are never hashed."
+  modelBaseUrl:
+    verified: "2026-12-05"
+    steps:
+      - "Run hermes model, select Custom endpoint (self-hosted / VLLM / etc.) and enter the gateway's API base URL, API key and model name."
+      - "Or set model.provider to custom and model.base_url to the gateway in ~/.hermes/config.yaml, with key_env naming the variable that holds its key, as in the code below."
+      - "Leave each auxiliary.<task>.provider at auto, which uses the main model, or point its base_url at the gateway."
+      - "Check that fallback_providers and delegation entries name no provider or base_url that bypasses the gateway."
+      - "Run hermes doctor and check that every routed auxiliary task resolves."
+      - "Send a prompt and check that it appears in the gateway's logs."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/integrations/providers#general-setup
+        text: |
+          model:
+            default: "<model-name>"
+            provider: custom
+            base_url: "https://<ai-gateway-host>/v1"
+            key_env: "<GATEWAY_KEY_VAR>"
+    note: "The endpoint must implement /v1/chat/completions, and OPENAI_BASE_URL in .env applies only to the openai-api provider, not to custom endpoints."
+  pluginsEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Review each plugin's source, your screening plugin included, and record the full 40-character commit SHA you reviewed."
+      - "Install it with hermes plugins install <owner>/<repo> --ref <commit-sha> --no-enable, as in the code below."
+      - "Enable it with hermes plugins enable <name>."
+      - "Run hermes plugins disable <name> for every plugin you have not reviewed."
+      - "Run hermes plugins list and check that each enabled plugin shows git pinned@<sha8> in its Source column."
+    code:
+      - lang: bash
+        label: hermes plugins
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/features/plugins#managing-plugins
+        text: |
+          hermes plugins install <owner>/<repo> --ref <40-char-commit-sha> --no-enable
+          hermes plugins enable <plugin-name>
+          hermes plugins list
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/features/plugins
+        text: |
+          plugins:
+            enabled:
+              - "<reviewed-plugin-name>"
+              - "<screening-plugin-name>"
+    note: "hermes plugins update refuses to move a pinned plugin, and gateway event hooks under ~/.hermes/hooks/ and bundled platform plugins are not gated by plugins.enabled."
+  mcpToolsInclude:
+    verified: "2026-12-05"
+    steps:
+      - "For each MCP server, list the tools you actually use."
+      - "Add them under mcp_servers.<name>.tools.include in ~/.hermes/config.yaml, as in the code below."
+      - "Set enabled: false on any configured server you do not use."
+      - "Run /reload mcp in a session, or restart Hermes."
+      - "Ask the agent which tools it has from that server and check that only the listed ones appear."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp#whitelist-server-tools
+        text: |
+          mcp_servers:
+            "<server-name>":
+              command: "npx"
+              args: ["-y", "<mcp-package>@<exact-version>"]
+              tools:
+                include: ["<tool-one>", "<tool-two>"]
+    note: "Entries may be globs, include wins when exclude is also present, and tools.prompts and tools.resources separately control the utility wrappers Hermes adds."
+  disabledToolsets:
+    verified: "2026-12-05"
+    steps:
+      - "Run hermes tools --summary to see which toolsets are enabled."
+      - "List the toolsets you do not use under agent.disabled_toolsets in ~/.hermes/config.yaml, as in the code below."
+      - "Run hermes doctor and check which enabled toolsets lose shared tools."
+      - "Start a session and check that the disabled tools are not offered."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/configuration#global-toolset-disable
+        text: |
+          agent:
+            disabled_toolsets:
+              - "<unused-toolset>"
+    note: "Removal is per tool on every platform, and enabling a toolset later in hermes tools clears every entry here that the enabled toolsets fully cover."
+  maxTurns:
+    verified: "2026-12-05"
+    steps:
+      - "Set agent.max_turns to 90 in ~/.hermes/config.yaml, as in the code below."
+      - "Run hermes config get agent.max_turns and check that it prints 90."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/configuration#iteration-budget
+        text: |
+          agent:
+            max_turns: 90
+    note: "At the limit Hermes asks the model to wrap up and allows one grace call, and 0, -1 or none mean no limit."
+  loopHardStop:
+    verified: "2026-12-05"
+    steps:
+      - "Set tool_loop_guardrails.hard_stop_enabled to true in ~/.hermes/config.yaml, as in the code below."
+      - "Leave non_interactive_hard_stop_enabled at true for gateway and cron."
+      - "Run hermes config get tool_loop_guardrails.hard_stop_enabled and check that it prints true."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/configuration#tool-loop-guardrails
+        text: |
+          tool_loop_guardrails:
+            hard_stop_enabled: true
+    note: "Hard stops now govern only the same_tool_failure halt (8 distinct failing argument sets by default), while repeated identical calls are steered on every surface, never stopped."
+  delegationSpawnDepth:
+    verified: "2026-12-05"
+    steps:
+      - "Set delegation.max_spawn_depth to 1 in ~/.hermes/config.yaml, as in the code below, or leave it unset."
+      - "Run hermes config get delegation.max_spawn_depth and check that it prints 1."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/features/delegation#depth-limit-and-nested-orchestration
+        text: |
+          delegation:
+            max_spawn_depth: 1
+    note: "With 1 every child is a leaf without delegate_task, and delegation.orchestrator_enabled false forces that whatever the depth."
+  outboundWebhooks:
+    verified: "2026-12-05"
+    steps:
+      - "Put the HMAC signing secret in ~/.hermes/.env under HERMES_OUTBOUND_WEBHOOK_SECRET."
+      - "Add a hooks.outbound entry for your collector with events post_tool_call and on_session_end and secret_env naming that variable, as in the code below."
+      - "On the collector, verify X-Hermes-Signature-256, dedupe on delivery_id and reject stale timestamps."
+      - "Restart the CLI session or run hermes gateway restart."
+      - "Run hermes hooks list and check that the target is listed and not flagged UNSIGNED."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/features/hooks#outbound-webhooks
+        text: |
+          hooks:
+            outbound:
+              - name: audit-collector
+                url: "https://<collector-host>/<path>"
+                events: [post_tool_call, on_session_end]
+                secret_env: HERMES_OUTBOUND_WEBHOOK_SECRET
+                timeout: 10
+    note: "Delivery is best-effort with one retry and a bounded queue, so events can be dropped, and payloads carry tool inputs to the collector."
+  langfuseBaseUrl:
+    verified: "2026-12-05"
+    steps:
+      - "Run hermes plugins install langfuse and enter your project keys when asked."
+      - "In ~/.hermes/.env, set HERMES_LANGFUSE_BASE_URL to your self-hosted Langfuse, as in the code below."
+      - "Check that HERMES_LANGFUSE_SAMPLE_RATE is absent or 1.0."
+      - "Restart Hermes and run hermes plugins list, checking that langfuse shows enabled."
+      - "Run hermes chat -q \"hello\" and check for a Hermes turn trace in your Langfuse."
+    code:
+      - lang: bash
+        label: ~/.hermes/.env
+        url: https://raw.githubusercontent.com/NousResearch/hermes-official-plugins/main/langfuse/README.md
+        text: |
+          HERMES_LANGFUSE_PUBLIC_KEY=<public-key>
+          HERMES_LANGFUSE_SECRET_KEY=<secret-key>
+          HERMES_LANGFUSE_BASE_URL=https://<langfuse-host>
+    note: "The plugin fails open, so missing keys or an unreachable server stop tracing with one warning, and a full SDK queue or abrupt kill can lose traces."
+  langfuseCapture:
+    verified: "2026-12-05"
+    steps:
+      - "In ~/.hermes/.env, set HERMES_LANGFUSE_CAPTURE to sanitized, as in the code below, or remove the line to keep the default."
+      - "Restart Hermes."
+      - "Open a new trace in Langfuse and check that metadata.capture_mode is sanitized."
+    code:
+      - lang: bash
+        label: ~/.hermes/.env
+        url: https://raw.githubusercontent.com/NousResearch/hermes-official-plugins/main/langfuse/README.md
+        text: |
+          HERMES_LANGFUSE_CAPTURE=sanitized
+    note: "Sanitized content is pattern-redacted and truncated, not a DLP guarantee, and full exports raw content including injected memory and file contents."
+  checkpointsEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Set checkpoints.enabled to true in ~/.hermes/config.yaml, as in the code below, or start sessions with hermes chat --checkpoints."
+      - "In a session, have the agent edit a file, then run /rollback and check that a checkpoint is listed."
+      - "Preview a restore with /rollback diff <N>."
+      - "Run hermes checkpoints to watch the store's size."
+    code:
+      - lang: yaml
+        label: ~/.hermes/config.yaml
+        url: https://hermes-agent.nousresearch.com/docs/user-guide/configuration#checkpoints
+        text: |
+          checkpoints:
+            enabled: true
+    note: "Checkpoints run before write_file, patch and listed destructive terminal commands, at most one per directory per turn, in a shadow store under ~/.hermes/checkpoints/store/."
+  gatewayStopAll:
+    verified: "2026-12-05"
+    steps:
+      - "In the affected chat, send /stop to interrupt the running turn and kill the background processes that chat started."
+      - "On the host, run hermes gateway stop --all --yes to stop every profile's gateway."
+      - "Run hermes gateway list and check that no profile's gateway is still running."
+      - "Run hermes pairing list and remove every sender who should lose access with hermes pairing revoke <platform> <user-id>."
+      - "Run hermes egress setup --rotate-tokens --no-restart to invalidate the proxy tokens held by sandboxes and leave the proxy down."
+      - "Start the proxy again with hermes egress start only after the incident is closed."
+    code:
+      - lang: bash
+        label: Incident stop
+        url: https://hermes-agent.nousresearch.com/docs/reference/cli-commands#hermes-gateway
+        text: |
+          hermes gateway stop --all --yes
+          hermes gateway list
+          hermes pairing revoke <platform> <user-id>
+          hermes egress setup --rotate-tokens --no-restart
+    note: "Without --yes, stop asks before interrupting running turns, cron jobs and delegations, and refuses when there is no terminal to ask on."
+  securityAudit:
+    verified: "2026-12-05"
+    steps:
+      - "Run hermes security audit --fail-on high once by hand and fix or record each finding."
+      - "Schedule the same command weekly in cron or your CI on the Hermes host, as the Hermes user."
+      - "Add --json and send the output to your logging or ticketing system."
+      - "Alert on a non-zero exit code."
+    code:
+      - lang: bash
+        label: Weekly job
+        url: https://hermes-agent.nousresearch.com/docs/reference/cli-commands#hermes-security
+        text: |
+          hermes security audit --fail-on high --json
+    note: "It checks the Hermes venv, plugin requirements and pinned npx and uvx MCP servers against OSV.dev, not globally installed packages or editor and browser extensions."

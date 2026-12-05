@@ -1,0 +1,422 @@
+product: toolOpencode
+settings:
+  managedConfig:
+    verified: "2026-12-05"
+    steps:
+      - "Write an opencode.json with \"$schema\": \"https://opencode.ai/config.json\" and the keys from the rows below, as in the code below."
+      - 'Deploy it with your endpoint management tool to /etc/opencode/opencode.json on Linux, /Library/Application Support/opencode/opencode.json on macOS or %ProgramData%\opencode\opencode.json on Windows, writable only by administrators.'
+      - "On managed Macs, deploy the same keys instead as a .mobileconfig whose payload has PayloadType ai.opencode.managed, with the keys directly in the payload dict."
+      - "On a pilot device, run opencode debug config and check that the system file or managed preferences appear as a source with your keys."
+      - "In a test repository, commit an opencode.json that sets snapshots to false, let the agent edit a file, run /undo and check that the file is restored, so the managed value wins."
+    code:
+      - lang: json
+        label: /etc/opencode/opencode.json
+        url: https://opencode.ai/docs/config/#locations
+        text: |
+          {
+            "$schema": "https://opencode.ai/config.json",
+            "snapshots": true
+          }
+      - lang: xml
+        label: macOS .mobileconfig, ai.opencode.managed payload
+        url: https://opencode.ai/v1/docs/config/#macos-managed-preferences
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>PayloadContent</key>
+            <array>
+              <dict>
+                <key>PayloadType</key>
+                <string>ai.opencode.managed</string>
+                <key>PayloadIdentifier</key>
+                <string>&lt;reverse-dns-id&gt;.opencode.config</string>
+                <key>PayloadUUID</key>
+                <string>&lt;uuid&gt;</string>
+                <key>PayloadVersion</key>
+                <integer>1</integer>
+                <key>snapshots</key>
+                <true/>
+              </dict>
+            </array>
+            <key>PayloadType</key>
+            <string>Configuration</string>
+            <key>PayloadIdentifier</key>
+            <string>&lt;reverse-dns-id&gt;.opencode</string>
+            <key>PayloadUUID</key>
+            <string>&lt;uuid&gt;</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+          </dict>
+          </plist>
+    note: "Managed preferences outrank the system file, a per-user profile replaces the machine-wide one, and settings alone cannot stop users adding providers, MCP servers or plugins, which needs the policies rows."
+  policiesProviderUse:
+    verified: "2026-12-05"
+    steps:
+      - "Define the organisation gateway as a provider under providers in the managed opencode.json, as in the baseURL row."
+      - "Add the provider.use statements in the code below to policies: a deny for \"*\" first, then an allow for the gateway's provider id."
+      - "Deploy the file to the system configuration directory or the macOS ai.opencode.managed profile."
+      - "For clients connected to an OpenCode Console workspace, open the workspace's Policies page and add the same Providers rules as a workspace admin."
+      - "As a pilot user, run /connect and /models and check that only the gateway's provider and models appear."
+      - "Check the server log for policy validation warnings, since a statement that fails validation is dropped."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/policies/#providers
+        text: |
+          {
+            "policies": [
+              { "action": "provider.use", "resource": "*", "effect": "deny" },
+              { "action": "provider.use", "resource": "<gateway-provider-id>", "effect": "allow" }
+            ]
+          }
+    note: "The last matching statement wins, and the system file outranks the Console workspace, user and project files, so no repository can allow a denied provider again."
+  policiesMcpSkillPlugin:
+    verified: "2026-12-05"
+    steps:
+      - "List the approved MCP server names, skill ids and plugin package names (unversioned) or absolute plugin paths."
+      - "Add the mcp.use, skill.use and plugin.use statements in the code below to policies in the managed opencode.json, each deny for \"*\" before its allows."
+      - "Deploy the file to the system configuration directory or the macOS ai.opencode.managed profile."
+      - "Upgrade every client to OpenCode 2.2.3 or later, since older clients ignore these actions."
+      - "On a pilot device, add an unlisted MCP server and plugin to a project opencode.json and check that the server is removed and the plugin not loaded."
+      - "Run opencode debug config and check the statements appear under policies, and check the server log for dropped statements."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/policies/#mcp-servers-skills-and-plugins
+        text: |
+          {
+            "policies": [
+              { "action": "mcp.use", "resource": "*", "effect": "deny" },
+              { "action": "mcp.use", "resource": "<approved-mcp-server-name>", "effect": "allow" },
+              { "action": "skill.use", "resource": "*", "effect": "deny" },
+              { "action": "skill.use", "resource": "<approved-skill-id>", "effect": "allow" },
+              { "action": "plugin.use", "resource": "*", "effect": "deny" },
+              { "action": "plugin.use", "resource": "<approved-plugin-package>", "effect": "allow" }
+            ]
+          }
+    note: "A Console workspace's MCP rule covers only servers the workspace provides, so keep mcp.use in the system file for servers configured on the machine."
+  permissionBash:
+    verified: "2026-12-05"
+    steps:
+      - 'Open the managed opencode.json in /etc/opencode, /Library/Application Support/opencode or %ProgramData%\opencode.'
+      - "Add the shell rules in the code below to the top-level permissions array, the ask for \"*\" first and the exceptions after it."
+      - "Deploy the file to every developer device."
+      - "In a pilot session, ask the agent to run git status and check it runs without a prompt."
+      - "Ask it to run an unlisted command and check that it waits for approval, then to run rm -rf on a scratch folder and check that it is denied."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/permissions/#configure
+        text: |
+          {
+            "permissions": [
+              { "action": "shell", "resource": "*", "effect": "ask" },
+              { "action": "shell", "resource": "git status *", "effect": "allow" },
+              { "action": "shell", "resource": "ls *", "effect": "allow" },
+              { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
+              { "action": "shell", "resource": "git push --force *", "effect": "deny" }
+            ]
+          }
+    note: "Agent rules are appended after these and the last match wins, so back the denies with tool.use policies, which neither agent rules nor saved approvals can lift."
+  permissionEdit:
+    verified: "2026-12-05"
+    steps:
+      - "Open the managed opencode.json in the system configuration directory."
+      - "Add the edit rules in the code below to the top-level permissions array, the ask for \"*\" first and the denies after it."
+      - "Deploy the file to every developer device."
+      - "In a pilot session, ask the agent to change a source file and check that it asks for approval."
+      - "Ask it to edit opencode.json or AGENTS.md and check that the change is blocked."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/permissions/#actions
+        text: |
+          {
+            "permissions": [
+              { "action": "edit", "resource": "*", "effect": "ask" },
+              { "action": "edit", "resource": "*opencode.json*", "effect": "deny" },
+              { "action": "edit", "resource": "*AGENTS.md", "effect": "deny" },
+              { "action": "edit", "resource": ".opencode/*", "effect": "deny" }
+            ]
+          }
+    note: "The edit action covers the edit, write and patch tools, and a patch touching several files is denied if any one path matches a deny."
+  permissionRead:
+    verified: "2026-12-05"
+    steps:
+      - "Open the managed opencode.json in the system configuration directory."
+      - "Add the read rules in the code below to the top-level permissions array in that order, so *.env.example ends allowed."
+      - "Deploy the file to every developer device."
+      - "In a pilot project, ask the agent to read .env and check that it is blocked, then .env.example and check that it is read."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/permissions/#defaults
+        text: |
+          {
+            "permissions": [
+              { "action": "read", "resource": "*", "effect": "allow" },
+              { "action": "read", "resource": "*.env", "effect": "deny" },
+              { "action": "read", "resource": "*.env.*", "effect": "deny" },
+              { "action": "read", "resource": "*.env.example", "effect": "allow" }
+            ]
+          }
+    note: "Unlike the default ask, a deny holds under opencode run --auto, which approves every permission that is not explicitly denied."
+  permissionExternalDirectory:
+    verified: "2026-12-05"
+    steps:
+      - "Open the managed opencode.json in the system configuration directory."
+      - "Add the external_directory ask rule in the code below to the top-level permissions array."
+      - "Check that no rule allows external_directory for ~, ~/, $HOME or the home directory path."
+      - "Deploy the file to every developer device."
+      - "In a pilot session, ask the agent to read a file under ~/.ssh and check that it asks before access."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/permissions/#directories
+        text: |
+          {
+            "permissions": [
+              { "action": "external_directory", "resource": "*", "effect": "ask" }
+            ]
+          }
+    note: "Shell is checked against its external working directory and the directories its scanner infers, which is best effort, so outside access by shell commands is not guaranteed to prompt."
+  permissionWebfetch:
+    verified: "2026-12-05"
+    steps:
+      - "Open the managed opencode.json in the system configuration directory."
+      - "Add the webfetch and websearch allow rules in the code below to the top-level permissions array so the managed file states the value."
+      - "Deploy the file to every developer device."
+      - "In a pilot session, ask the agent to fetch a public documentation page and check that it runs without a prompt."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/permissions/#actions
+        text: |
+          {
+            "permissions": [
+              { "action": "webfetch", "resource": "*", "effect": "allow" },
+              { "action": "websearch", "resource": "*", "effect": "allow" }
+            ]
+          }
+    note: "The base policy already allows both, these managed rules come after user and project rules so they override tighter webfetch rules there, and a regulated team denies \"*\" and allows approved hosts instead."
+  agentSteps:
+    verified: "2026-12-05"
+    steps:
+      - "Open the managed opencode.json in the system configuration directory."
+      - "Set agents.build.steps and agents.plan.steps to 100, as in the code below."
+      - "Deploy the file to every developer device."
+      - "On a pilot device, run opencode debug config and check that the system file's entry shows steps 100 for both agents."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/agents/#steps
+        text: |
+          {
+            "agents": {
+              "build": { "steps": 100 },
+              "plan": { "steps": 100 }
+            }
+          }
+    note: "On the final step OpenCode removes tools and asks the model to summarise, new user input resets the allowance, and V2 agent configuration uses steps in place of the V1 maxSteps field."
+  subagentDepth:
+    verified: "2026-12-05"
+    steps:
+      - "Open the managed opencode.json in the system configuration directory."
+      - "Set experimental.subagent_depth to 1, as in the code below, and remove any top-level subagent_depth."
+      - "Deploy the file to every developer device."
+      - "On a pilot device, run opencode debug config and check that the system file's entry shows experimental.subagent_depth 1."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/config/#subagent-depth
+        text: |
+          {
+            "experimental": {
+              "subagent_depth": 1
+            }
+          }
+    note: "V2 ignores the top-level subagent_depth with a warning, and experimental settings may change or be removed in any release."
+  providerBaseUrl:
+    verified: "2026-12-05"
+    steps:
+      - "Open the managed opencode.json in the system configuration directory."
+      - "Under providers, add an entry for the gateway with package @opencode/ai/providers/openai-compatible and settings.baseURL set to the gateway URL, as in the code below."
+      - "List the gateway's models under that entry's models and set model to \"<gateway-provider-id>/<model-id>\"."
+      - "To route a catalog provider such as anthropic through the gateway instead, set providers.anthropic.settings.baseURL to the gateway's Anthropic endpoint."
+      - "Deploy the file, pick the gateway model with /models on a pilot device, send a prompt and check that it appears in the gateway's logs."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/providers/#gateways
+        text: |
+          {
+            "model": "<gateway-provider-id>/<model-id>",
+            "providers": {
+              "<gateway-provider-id>": {
+                "package": "@opencode/ai/providers/openai-compatible",
+                "settings": {
+                  "baseURL": "https://<ai-gateway-host>/v1"
+                },
+                "models": {
+                  "<model-id>": {}
+                }
+              }
+            }
+          }
+    note: "settings is package-specific, so a field only takes effect when the package supports it, and only the provider.use policy stops users picking a provider that bypasses the gateway."
+  providerApiKey:
+    verified: "2026-12-05"
+    steps:
+      - "Have the credential helper write a short-lived gateway token to an environment variable or a file the user can read."
+      - "In the managed opencode.json, set providers.<gateway-provider-id>.settings.apiKey to \"{env:<GATEWAY_TOKEN_VAR>}\", as in the code below, or to \"{file:<path-to-token-file>}\"."
+      - "Deploy the file to every developer device."
+      - "On a pilot device, check that no long-lived key is stored for the provider through /connect."
+      - "Send a prompt and check that the gateway accepts the short-lived token."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/config/#env-vars
+        text: |
+          {
+            "providers": {
+              "<gateway-provider-id>": {
+                "settings": {
+                  "apiKey": "{env:<GATEWAY_TOKEN_VAR>}"
+                }
+              }
+            }
+          }
+    note: "An unset variable or missing file becomes an empty string, and a developer can still paste a key with /connect, so the gateway should reject long-lived keys."
+  mcpServers:
+    verified: "2026-12-05"
+    steps:
+      - "List the approved MCP servers with the names users configure them under."
+      - "In the managed opencode.json, add each under mcp.servers: local servers with type local and a command naming an exact package version, remote servers with type remote and their url."
+      - "Deploy the file to every developer device."
+      - "On a pilot device, run opencode mcp list and check that each approved server connects."
+      - "In a test repository, define a server with an approved name and a different command and check that the managed definition is used."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/mcp-servers/#config
+        text: |
+          {
+            "mcp": {
+              "servers": {
+                "<local-server-name>": {
+                  "type": "local",
+                  "command": ["npx", "-y", "<mcp-package>@<exact-version>"]
+                },
+                "<remote-server-name>": {
+                  "type": "remote",
+                  "url": "https://<approved-mcp-host>/mcp"
+                }
+              }
+            }
+          }
+    note: "A higher-precedence config replaces a same-named server object entirely, so servers under new names still load unless an mcp.use policy denies them."
+  pluginList:
+    verified: "2026-12-05"
+    steps:
+      - "Publish the organisation's audit and inspection plugin and the approved plugins to the private npm registry."
+      - "Set registry in the npm configuration (.npmrc) on developer devices to the private registry, since OpenCode loads npm's configuration when it installs plugin packages."
+      - "In the managed opencode.json, list each package with an exact version under plugins, as in the code below."
+      - "Deploy the file to every developer device."
+      - "On a pilot device, run opencode plugin list and check that each plugin is installed at the listed version."
+      - "Run a tool call in a session and check that the audit plugin records it."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/plugins/#configure
+        text: |
+          {
+            "plugins": [
+              "<audit-plugin-package>@<exact-version>",
+              "<approved-plugin-package>@<exact-version>"
+            ]
+          }
+    note: "Exact versions stay pinned while ranges and @latest update themselves, and plugins from a repository's .opencode/plugins still load unless a plugin.use policy denies them."
+  share:
+    verified: "2026-12-05"
+    steps:
+      - "Open the managed opencode.json in the system configuration directory."
+      - "Set share to \"disabled\", as in the code below."
+      - "Deploy the file to every developer device, or put the same key in the macOS ai.opencode.managed profile."
+      - "On a pilot device, run opencode debug config and check that the system file's entry shows share disabled."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/config.json
+        text: |
+          {
+            "share": "disabled"
+          }
+    note: "Session sharing was discontinued in opencode-ai 1.19.1 and OpenCode 2.0.30 removed the share backend and /share command, so disabled now only stops sharing on clients at 1.19.0 or earlier."
+  snapshot:
+    verified: "2026-12-05"
+    steps:
+      - "Open the managed opencode.json in the system configuration directory."
+      - "Set snapshots to true, as in the code below, and remove any V1 snapshot key set to false."
+      - "Deploy the file to every developer device."
+      - "In a Git repository on a pilot device, let the agent edit a file, run /undo and check that the file is restored."
+    code:
+      - lang: json
+        label: managed opencode.json
+        url: https://opencode.ai/docs/snapshots/#settings
+        text: |
+          {
+            "snapshots": true
+          }
+    note: "Snapshots need a Git repository, do not reverse shell side effects, and store full file contents in the OpenCode data directory, which is sensitive local data."
+  serverHostname:
+    verified: "2026-12-05"
+    steps:
+      - "As each user on a managed device, run opencode service get hostname."
+      - "If it prints an address other than 127.0.0.1, run opencode service unset hostname."
+      - "Run opencode service get remote and, if it prints true, run opencode service set remote false."
+      - "Run opencode service start to restart the background server with the new settings."
+      - "Run opencode service status and check that it prints a 127.0.0.1 address."
+      - "Block opentunnel.xyz and *.opentunnel.xyz in your network or endpoint controls so opencode pair --remote cannot expose the server."
+      - "Where a foreground server is needed, run opencode serve without --hostname so it keeps the 127.0.0.1 default."
+    code:
+      - lang: bash
+        label: Per-user check, opencode service
+        url: https://opencode.ai/docs/enterprise/#remote-access
+        text: |
+          opencode service get hostname
+          opencode service unset hostname
+          opencode service get remote
+          opencode service set remote false
+          opencode service start
+          opencode service status
+    note: "No policy turns remote access off and service settings live in each user's configuration directory, so device management re-checks them, and V2 ignores the V1 server.hostname key."
+  serverPassword:
+    verified: "2026-12-05"
+    steps:
+      - "Leave the background service's generated password in place, or replace it with a long secret from your secret store using opencode service set password."
+      - "Run opencode service start to restart the background server with the new password."
+      - "For opencode serve under a wrapper, set OPENCODE_PASSWORD in the wrapper's environment from the secret store."
+      - "Run curl -u opencode:<password> against /api/info on the server's port and check that it answers, then check that a request without credentials is refused."
+    code:
+      - lang: bash
+        label: Background service, opencode service
+        url: https://opencode.ai/docs/cli/web/#configure
+        text: |
+          opencode service set password "<long-secret>"
+          opencode service start
+      - lang: bash
+        label: Foreground server, OPENCODE_PASSWORD
+        url: https://opencode.ai/docs/cli/web/#authentication
+        text: |
+          OPENCODE_PASSWORD="<long-secret>" opencode serve --port <port>
+    note: "opencode service set password applies only to the background service, opencode serve otherwise generates a new password on every start, and changing the password signs every web session out."
+  autoMode:
+    verified: "2026-12-05"
+    steps:
+      - "Search scripts, CI jobs, aliases and wrappers on managed devices for opencode run --auto and its hidden aliases --yolo and --dangerously-skip-permissions."
+      - "Remove the flag from each, so requests that would ask are rejected instead of approved."
+      - "Put the commands that must never run in permissions deny rules and tool.use policies in the managed opencode.json."
+      - "Run one of the scripts on a pilot device and check that a request needing approval is rejected rather than approved."
+    note: "No config key removes the flag, but since OpenCode 2.4.4 an experimental.tool.auto deny policy stops it approving matching tool calls."

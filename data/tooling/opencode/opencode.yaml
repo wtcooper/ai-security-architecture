@@ -31,6 +31,13 @@
 # folded into policiesProviderUse. Redirects: docs/server/ -> docs/api, docs/web/ -> docs/cli/web/, docs/rules/ ->
 # docs/instructions/, docs/zen/ -> docs/console/models/, docs/ide/ and docs/github/ -> v1/docs/ (V1 only).
 # OPENCODE_PERMISSION and the TUI auto-approve toggle are not in the V2 docs, so no row relies on them.
+# 2026-12-05: implementation data verified against opencode.ai/docs (enterprise, policies; 200) and the source.
+# Corrections: session sharing was discontinued in opencode-ai 1.19.1 (packages/opencode/src/share/session.ts at
+# v1.19.1 fails every share) and OpenCode 2.0.30 removed the share backend and /share (CHANGELOG), so share
+# "disabled" only matters on 1.19.0 or earlier; OpenCode 2.4.4 added the managed experimental.tool.auto and
+# experimental.permission.save actions (packages/core/src/managed-policy.ts: a tool.auto deny returns a required
+# ask that saved approvals and auto mode cannot settle); --yolo and --dangerously-skip-permissions are hidden
+# aliases of --auto (packages/cli/src/commands/handlers/run.ts). Latest npm opencode-ai is 1.19.6.
 vendor: opencode
 family: opencode
 tools:
@@ -86,7 +93,7 @@ tools:
         (hard denies for providers, tool checks, MCP servers, skills and plugins) cannot be lifted by a user or
         repository. Ordinary settings are not a lock: the config page says they cannot stop users adding
         providers, MCP servers, agents or plugins, opencode run --auto approves every request that is not an
-        explicit deny, and a cloned repository's .opencode/ agents and plugins load without a trust prompt. The
+        explicit deny or held for a person by a managed experimental.tool.auto deny (2.4.4), and a cloned repository's .opencode/ agents and plugins load without a trust prompt. The
         vendor's SECURITY.md says opencode does not sandbox the agent and that the permission system is a UX
         feature, not security isolation.
       - >-
@@ -160,7 +167,7 @@ tools:
             every user and project file.
           - >-
             Outside the managed tier's reach: opencode run --auto, which approves every request that is not an
-            explicit deny; the background service's hostname, port and password, set with opencode service set
+            explicit deny or held for a person by a managed experimental.tool.auto deny (2.4.4); the background service's hostname, port and password, set with opencode service set
             (the server key is ignored in V2); repository agents under .opencode/agents/, whose permissions are
             appended after the global rules; and repository plugins under .opencode/plugins/, which execute on
             load unless a plugin.use policy denies them.
@@ -201,7 +208,8 @@ tools:
         note: >-
           The V2 base policy allows every action, outside-workspace paths included, and asks only for .env reads;
           there is no sandbox, and opencode run --auto approves every request that is not an explicit deny; the
-          organisation cannot remove auto mode.
+          organisation cannot remove auto mode, only hold matching calls for a person with a managed
+          experimental.tool.auto deny (2.4.4).
       - risk: riskSensitiveDataDisclosure
         note: >-
           /share uploads the full conversation to opencode.ai and publishes it at a public link until unshared;
@@ -264,13 +272,14 @@ tools:
           a deny no user or repository can lift, but only denies can be locked. Agent permissions are appended
           after the global rules, so a repository can add an agent under .opencode/agents/ whose rules allow what
           the global block asks for; repository plugins load without a prompt unless a plugin.use policy denies
-          them; opencode run --auto turns every ask into allow. Shell rules match the scanner's command text, and
+          them; opencode run --auto turns every ask into allow except calls a managed experimental.tool.auto deny
+          holds for a person (2.4.4). Shell rules match the scanner's command text, and
           a command it cannot analyse fails rather than runs. The vendor's SECURITY.md calls the permission system
           a UX feature, not isolation. Remote steering: the background service admits any caller holding its
           password to post prompts and answer permission requests, and opencode service set hostname or opencode
           pair --remote, run by the developer, exposes it beyond the device; GitHub comment triggers are
           permission-checked against the commenter (the GitHub page notes scheduled runs have no user to check).
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - mitigation: cap-sensitive-data-redaction
         coverage: partial
         mechanism: >-
@@ -535,7 +544,9 @@ tools:
         coverage: partial
         mechanism: >-
           permissions rules with effect "ask" in the managed opencode.json (once / always, saved for the project /
-          reject); only .env reads ask by default; no key removes opencode run --auto
+          reject); only .env reads ask by default; no key removes opencode run --auto, but from 2.4.4 a managed
+          experimental.tool.auto deny turns matching calls into required asks that auto mode and saved approvals
+          cannot settle, and an experimental.permission.save deny turns off Allow always
         steps:
           - title: Deliver ask rules in the managed tier
             body:
@@ -549,15 +560,24 @@ tools:
                 Use a tool.use policy deny rather than an ask for irreversible actions, because auto mode and
                 saved approvals still yield to it.
             url: https://opencode.ai/docs/policies/
+          - title: Hold chosen calls for a person even in auto mode
+            body:
+              - >-
+                In the managed file add the policies { "action": "experimental.tool.auto", "resource": "shell:*",
+                "effect": "deny" } and { "action": "experimental.permission.save", "resource": "*", "effect":
+                "deny" }; they need OpenCode 2.4.4, and older clients ignore them.
+            url: https://opencode.ai/docs/enterprise/
         note: >-
           Partial on the tier rule (non-overridable approval): a present developer approves each matched call in a
-          once / always / reject prompt, but the organisation cannot stop the switch to auto: opencode run --auto
-          approves every ask that is not an explicit deny, and no config key removes it. "Allow always" saves the
-          proposed pattern as a durable, project-scoped allow; repository agents can turn ask into allow; any
+          once / always / reject prompt, but the organisation cannot remove auto mode: opencode run --auto
+          approves every ask that is not an explicit deny, except calls a managed experimental.tool.auto deny holds
+          for a person (2.4.4, an experimental action older clients ignore). "Allow always" saves the proposed
+          pattern as a durable, project-scoped allow unless experimental.permission.save is denied; repository
+          agents can turn ask into allow outside those holds; any
           client holding the service password can answer a permission request from another device; the base
           policy allows almost everything. Rated below Claude Code and Gemini CLI (native), whose administrators
           can remove the bypass modes.
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - mitigation: cap-agent-tool-registry
         coverage: partial
         mechanism: >-
@@ -903,10 +923,10 @@ tools:
         setVia: [mdm, configFile]
         area: sharing
         recommended: '"disabled"'
-        why: No session is uploaded to opencode.ai and published at a public link; the vendor's enterprise page also recommends disabling the share pages.
+        why: "Sharing was discontinued in opencode-ai 1.19.1 and OpenCode 2.0.30 removed the share backend and /share command, so the key now only stops uploads to a public opencode.ai link from clients at 1.19.0 or earlier."
         mitigations: [cap-agent-egress-control]
         url: https://opencode.ai/config.json
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: snapshot
         name: snapshots
         where: managed opencode.json → snapshots (V1 snapshot)
@@ -948,10 +968,10 @@ tools:
         area: tools
         default: "Off"
         recommended: Not used; the deny rules and tool.use policies above cover what must never run
-        why: Auto mode approves every request that is not an explicit deny, and no config key removes it.
+        why: "Auto mode, also turned on by the hidden --yolo and --dangerously-skip-permissions flags, approves every request that is not an explicit deny; from OpenCode 2.4.4 a managed experimental.tool.auto deny holds matching calls for a person."
         mitigations: [AML.M0029]
         url: https://opencode.ai/docs/cli/commands/
-        verified: "2026-11-21"
+        verified: "2026-12-05"
     advisories:
       - title: >-
           GHSA-632h-h47v-g4x4: cross-site /global/upgrade request on opencode serve installs an arbitrary npm

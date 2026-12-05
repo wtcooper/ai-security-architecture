@@ -18,6 +18,12 @@
 # agents.defaults.timeoutSeconds is now documented as a budget per model attempt (fallbacks get a fresh one);
 # the tools/mcp page no longer documents a bundle-mcp tools.deny entry; askFallback lives in the host exec
 # approvals file (defaults.askFallback), not under tools.exec.
+# 2026-12-05: implementation data verified against docs.openclaw.ai (all 200). Corrections: tools.loopDetection is
+# on by default (a note at the third identical call, tool_repeat_limit at the twentieth); exec approvals live in the
+# state database row openclaw.sqlite#exec_approvals_config (defaults and agents.<id>); tools.allow replaces a
+# profile's list, so extra tools go in tools.alsoAllow; redaction covers log tails, console, diagnostics bundles and
+# OTLP export, not tool arguments, results or transcripts; OTel spans carry identifiers only unless captureContent
+# is on; a stopped Gateway resumes interrupted root sessions at the next start (gateway/restart-recovery).
 vendor: openclaw
 family: OpenClaw
 tools:
@@ -282,10 +288,10 @@ tools:
         note: >-
           Partial by the rule: detection on the reply and tool-call legs is the user's own detector at a hook,
           or AWS's filter on the Bedrock path only. The built-in redaction matches known secret patterns in
-          logs, Control UI tool events, diagnostics exports and approval displays; it does not inspect prompts
-          sent to the provider or replies sent to a channel. workspaceOnly is data minimisation, not
+          log tails, console output, diagnostics bundles and OTLP export, but not tool arguments, tool results
+          or transcripts, and it does not inspect prompts sent to the provider or replies sent to a channel. workspaceOnly is data minimisation, not
           detection.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
         migration:
           from:
             - capabilityAiDlp
@@ -1152,7 +1158,7 @@ tools:
         mechanism: >-
           agents.defaults.timeoutSeconds (elapsed budget per model attempt, default 172800 s; each fallback model
           gets a fresh budget, so a whole run can exceed it),
-          tools.loopDetection (off by default; blocks a repeating tool batch, then ends the run), sub-agent
+          tools.loopDetection (on by default; ends the turn at the twentieth identical call in a row), sub-agent
           maxConcurrent 8, maxChildrenPerAgent 5 and maxSpawnDepth (default 5), tools.exec.timeoutSeconds, and
           cadence for self-waking turns (heartbeat every and activeHours, automation pacing.min / pacing.max,
           cron.enabled). No turn or tool-call count and no token or spend ceiling.
@@ -1164,8 +1170,8 @@ tools:
             url: https://docs.openclaw.ai/concepts/agent-loop
           - title: Break tool loops
             body:
-              - Set tools.loopDetection.enabled true (off by default; the post-compaction guard stays on
-                unless explicitly false) so repeated tool patterns warn, then block the batch and end the run.
+              - Leave tools.loopDetection.enabled at its default true, globally and per agent, so the third
+                identical call in a row gets a note and the twentieth ends the turn with tool_repeat_limit.
             url: https://docs.openclaw.ai/tools/loop-detection
           - title: Cap delegation fan-out
             body:
@@ -1183,7 +1189,7 @@ tools:
           and no token or spend budget; usage and cost are reported, not enforced, so a run under the 48-hour
           default can spend freely. Set hard budgets on the provider account. gateway.auth.rateLimit throttles
           failed logins, which is access protection, not resource control.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
         migration:
           from:
             - capabilityRateLimiting
@@ -1259,13 +1265,13 @@ tools:
                 execution identity and decision receipts (approvals, plugin hook blocks)."
             url: https://docs.openclaw.ai/cli/audit
         note: >-
-          Native: the export is a config switch, carries each run's model calls and tool executions with their
-          parameters, and lands in a collector off the agent's filesystem. Capture is not tamper resistance;
+          Native: the export is a config switch, carries each run's model calls and tool executions as spans of
+          identifiers, and lands in a collector off the agent's filesystem. Capture is not tamper resistance;
           durability belongs to the collector. Gaps: the plugin must be installed and allowed; a sampleRate
           below 1 drops traces; usage spans omit session identifiers (sessions.usage supplies them); prompt
           and result content is absent unless captureContent is on; the local ledger and the JSONL logs under
           /tmp/openclaw are files an unsandboxed agent can modify.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
         migration:
           from:
             - capabilityAuditLogging
@@ -1523,11 +1529,11 @@ tools:
           External (EDR): OpenClaw analyses no process behaviour. Integration points for the sensor: the
           Gateway service (LaunchAgent label ai.openclaw.gateway, or ai.openclaw.<profile>, on macOS; systemd
           user unit openclaw-gateway.service on Linux) and the exec processes it spawns; the daily JSONL logs
-          under /tmp/openclaw/; OpenTelemetry openclaw.tool.execution spans carrying each tool call's
-          parameters for SIEM correlation; and a plugin before_tool_call hook, which fails closed, where a
+          under /tmp/openclaw/; OpenTelemetry openclaw.tool.execution spans, which carry identifiers but no tool
+          inputs unless captureContent is on, for SIEM correlation; and a plugin before_tool_call hook, which fails closed, where a
           sensor's verdict can block a tool call. Run the Gateway as a dedicated OS user so its processes are
           attributable.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
         migration:
           from:
             - capabilityEdr
@@ -1831,7 +1837,7 @@ tools:
         verified: "2026-10-30"
       - id: askFallback
         name: askFallback
-        where: host exec approvals file → defaults.askFallback
+        where: "openclaw.sqlite#exec_approvals_config (state database) → defaults.askFallback and agents.<id>.askFallback"
         setVia: [configFile]
         area: tools
         default: '"deny"'
@@ -1839,7 +1845,7 @@ tools:
         why: A prompt nobody can answer, in a scheduled or unattended turn, blocks the command instead of running it.
         mitigations: [AML.M0029]
         url: https://docs.openclaw.ai/tools/exec-approvals
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: strictInlineEval
         name: tools.exec.strictInlineEval
         where: openclaw.json → tools.exec.strictInlineEval
@@ -1857,11 +1863,11 @@ tools:
         setVia: [configFile]
         area: tools
         default: '"full" (set by local onboarding)'
-        recommended: '"messaging", adding the tools you use through tools.allow'
+        recommended: "\"messaging\", adding the tools you use through tools.alsoAllow"
         why: The full profile pre-approves every tool; a narrower profile omits the runtime, file and openclaw config tools a chat agent does not need.
         mitigations: [AML.M0028]
         url: https://docs.openclaw.ai/gateway/config-tools/tool-policy
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: toolsDeny
         name: tools.deny
         where: openclaw.json → tools.deny
@@ -1950,10 +1956,10 @@ tools:
         default: Unset (the built-in pattern list)
         recommended: "Unset, unless you add internal token formats: then copy in the defaults you still want"
         value: "Unset"
-        why: Logs, Control UI tool events and diagnostics exports are masked for known secret patterns; setting the key replaces the default list.
+        why: "Log tails, console output, diagnostics bundles and OTLP export are masked for known secret patterns, but tool arguments, tool results and transcripts are not; setting the key replaces the default list."
         mitigations: [cap-sensitive-data-redaction]
         url: https://docs.openclaw.ai/gateway/logging
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: memoryExcludeExternalSources
         name: hookExternalContentSources
         where: openclaw.json → plugins.entries.memory-core.config.memoryPolicy.excludeSessions.hookExternalContentSources
@@ -2027,12 +2033,12 @@ tools:
         where: openclaw.json → tools.loopDetection.enabled
         setVia: [configFile]
         area: tools
-        default: "false"
+        default: "true"
         recommended: "true"
-        why: Repeating tool patterns warn, then the batch is blocked and the run ends, instead of spending until the timeout.
+        why: "The third identical call in a row gets a note to change approach, and at the twentieth matching calls are blocked and the turn ends with tool_repeat_limit; a per-agent false overrides it."
         mitigations: [AML.M0036]
         url: https://docs.openclaw.ai/tools/loop-detection
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: otelExport
         name: diagnostics.otel.enabled
         where: openclaw.json → diagnostics.otel (enabled, endpoint, traces, sampleRate), with the diagnostics-otel plugin allowed
@@ -2040,10 +2046,10 @@ tools:
         area: audit
         default: "false"
         recommended: true, traces to your own collector at sampleRate 1.0
-        why: Every run's model calls and tool executions, with parameters, land off the host where an unsandboxed agent cannot edit them.
+        why: "Every run's model calls and tool executions land as spans off the host, where an unsandboxed agent cannot edit them."
         mitigations: [cap-agent-tracing]
         url: https://docs.openclaw.ai/gateway/config-observability
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: otelCaptureContent
         name: diagnostics.otel.captureContent
         where: openclaw.json → diagnostics.otel.captureContent
@@ -2051,10 +2057,10 @@ tools:
         area: data
         default: "Off"
         recommended: "Off"
-        why: Spans carry tool names and parameters without message and tool-result text, so the collector does not become a second copy of every conversation.
+        why: "Spans carry identifiers only, with no prompts, replies or tool inputs and outputs, so the collector does not become a second copy of every conversation."
         mitigations: [cap-agent-tracing]
         url: https://docs.openclaw.ai/gateway/config-observability
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: auditExecutionIdentity
         name: logging.audit.executionIdentity
         where: openclaw.json → logging.audit.executionIdentity (logging.audit.enabled stays true)
@@ -2095,10 +2101,10 @@ tools:
         area: tools
         recommended: The incident stop, followed by uninstall if the service must not return at next login
         value: "The incident stop"
-        why: It drains work, then cancels the Gateway's remaining runs, which also halts heartbeats and automations running inside it.
+        why: "It drains work, then cancels the Gateway's remaining runs, which also halts heartbeats and automations running inside it; interrupted root sessions resume at the next start unless OPENCLAW_GATEWAY_RESTART_RESUME_SCOPE changes."
         mitigations: [cap-agent-kill-switch]
         url: https://docs.openclaw.ai/cli/gateway/service
-        verified: "2026-10-30"
+        verified: "2026-12-05"
     advisories:
       - title: >-
           CVE-2026-25253: Control UI auto-connected to an attacker-supplied gatewayUrl and sent the gateway

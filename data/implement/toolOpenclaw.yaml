@@ -1,0 +1,777 @@
+product: toolOpenclaw
+settings:
+  gatewayBind:
+    verified: "2026-12-05"
+    steps:
+      - "On the Gateway host, run openclaw config set gateway.bind loopback, or set gateway.bind in ~/.openclaw/openclaw.json as in the code below."
+      - "In a container, set the value explicitly as well, because an unset gateway.bind resolves to auto there and listens on 0.0.0.0."
+      - "Run openclaw gateway restart."
+      - "For remote use, set gateway.tailscale.mode to serve or connect through an SSH tunnel instead of binding to the LAN."
+      - "Run openclaw security audit and check that it reports no Gateway network-exposure findings."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/config-gateway#gateway
+        text: |
+          {
+            "gateway": {
+              "bind": "loopback"
+            }
+          }
+    note: "Tailscale Serve and Funnel force a loopback bind, but Funnel publishes the Gateway to the internet and requires gateway auth, so use serve for a private tailnet."
+  gatewayAuthMode:
+    verified: "2026-12-05"
+    steps:
+      - "Generate a long random token in your password manager."
+      - "Set gateway.auth.mode to token and gateway.auth.token to that value in ~/.openclaw/openclaw.json, as in the code below."
+      - "Remove gateway.auth.password from the file if one is set."
+      - "Run openclaw gateway restart, which a change of auth mode needs."
+      - "On each machine that connects remotely, set gateway.remote.token to the same value."
+      - "Run openclaw security audit and check that it reports no missing or weak Gateway auth."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/config-gateway#gateway
+        text: |
+          {
+            "gateway": {
+              "auth": {
+                "mode": "token",
+                "token": "<long-random-token>"
+              }
+            }
+          }
+    note: "gateway.auth.token also accepts a SecretRef, which keeps the token out of openclaw.json; never set the mode to none, which the docs reserve for trusted local loopback setups."
+  controlUiAllowedOrigins:
+    verified: "2026-12-05"
+    steps:
+      - "Note the exact HTTPS origin the Control UI is served from, such as your Tailscale Serve address."
+      - "Set gateway.controlUi.allowedOrigins to that one origin in ~/.openclaw/openclaw.json, as in the code below."
+      - "Leave gateway.controlUi.dangerouslyAllowHostHeaderOriginFallback unset."
+      - "Run openclaw gateway restart."
+      - "Open the Control UI from that origin and check that it connects."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/config-gateway#gateway
+        text: |
+          {
+            "gateway": {
+              "controlUi": {
+                "allowedOrigins": ["https://<control-ui-host>"]
+              }
+            }
+          }
+    note: "An explicit list, even an empty one, replaces the gateway.publicOrigin default, and private same-origin loads from loopback, LAN, .local and .ts.net hosts are still accepted."
+  nodesAutoApproveLocal:
+    verified: "2026-12-05"
+    steps:
+      - "Set gateway.nodes.pairing.autoApproveLocal to false in ~/.openclaw/openclaw.json, as in the code below."
+      - "To approve every node yourself, also set gateway.nodes.pairing.sshVerify to false and leave gateway.nodes.pairing.autoApproveCidrs unset."
+      - "Run openclaw gateway restart."
+      - "When a device asks to pair, run openclaw devices list and openclaw devices approve <deviceRequestId>."
+      - "For a node, then run openclaw nodes pending and openclaw nodes approve <nodeRequestId>."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/pairing#silent-local-pairing
+        text: |
+          {
+            "gateway": {
+              "nodes": {
+                "pairing": {
+                  "autoApproveLocal": false
+                }
+              }
+            }
+          }
+    note: "Metadata-only reconnect refreshes stay automatic, and SSH-verified node pairing from private addresses is a separate path that stays on until sshVerify is false."
+  dmPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "For each connected channel, run openclaw config set channels.<channel>.dmPolicy pairing, or set it in ~/.openclaw/openclaw.json as in the code below."
+      - "Check every channels.<channel>.accounts.<accountId> entry, because an explicit account dmPolicy wins over the channel value."
+      - "Remove any \"*\" entry from allowFrom, which open DMs depend on."
+      - "Follow the restart hint that openclaw config set prints."
+      - "When someone you know receives a code, run openclaw pairing list <channel> and openclaw pairing approve <channel> <code>."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/security/access-control#dm-access-pairing-allowlist-open-disabled
+        text: |
+          {
+            "channels": {
+              "<channel>": {
+                "dmPolicy": "pairing"
+              }
+            }
+          }
+    note: "Pairing codes expire after an hour, at most three requests wait per channel account, and approved senders are kept in the state database until removed."
+  allowFrom:
+    verified: "2026-12-05"
+    steps:
+      - "Find your own sender id on each channel in the form it uses, such as a phone number for WhatsApp or tg:<user-id> for Telegram."
+      - "Set channels.<channel>.allowFrom to your ids only in ~/.openclaw/openclaw.json, as in the code below."
+      - "Where a channel's groupPolicy is allowlist, set groupAllowFrom to your ids only as well."
+      - "Remove every \"*\" entry from allowFrom and groupAllowFrom."
+      - "Run openclaw security audit and check that it reports no open DM or group access."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/config-channels/personal-messaging#telegram
+        text: |
+          {
+            "channels": {
+              "telegram": {
+                "dmPolicy": "pairing",
+                "allowFrom": ["tg:<your-user-id>"]
+              }
+            }
+          }
+    note: "Senders approved through pairing are stored in the state database and combined with these config lists, so the config list alone does not show everyone who has access."
+  commandsAllowFrom:
+    verified: "2026-12-05"
+    steps:
+      - "Find your own sender id on each channel you send commands from."
+      - "Set commands.allowFrom in ~/.openclaw/openclaw.json to a per-provider list of your ids, as in the code below."
+      - "Save the file and follow the restart hint, or run openclaw gateway restart."
+      - "From an account that is not listed, send /exec in a shared room and check that the directive is ignored."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/config-channels/commands#commands-chat-command-handling
+        text: |
+          {
+            "commands": {
+              "allowFrom": {
+                "discord": ["user:<your-discord-user-id>"]
+              }
+            }
+          }
+    note: "Once set, this list is the only command authority for that provider, though Gateway clients with operator.admin still pass because they can edit it."
+  commandsBash:
+    verified: "2026-12-05"
+    steps:
+      - "Run openclaw config get commands.bash and check that it prints false or reports the key unset."
+      - "If it prints true, set commands.bash to false in ~/.openclaw/openclaw.json, as in the code below."
+      - "Keep tools.elevated.enabled false as well, because the ! command also needs elevated mode."
+      - "From a chat, send ! followed by a harmless command and check that it does not run."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/config-channels/commands#commands-chat-command-handling
+        text: |
+          {
+            "commands": {
+              "bash": false
+            }
+          }
+    note: "The Elevated mode page calls this gate tools.bash.enabled, but the config schema and the Chat commands page name it commands.bash."
+  sandboxMode:
+    verified: "2026-12-05"
+    steps:
+      - "Install Docker on the Gateway host."
+      - "Stop any active agent runs, then set agents.defaults.sandbox.mode to all in ~/.openclaw/openclaw.json, as in the code below."
+      - "Run openclaw doctor --fix and accept the sandbox image build."
+      - "Run openclaw sandbox recreate --all so no container keeps the old settings."
+      - "Run openclaw sandbox explain and check that the effective sandbox mode is all."
+      - "Check that no agents.entries.<id>.sandbox.mode overrides the default with off."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/config-agents/sandbox#agents-defaults-sandbox
+        text: |
+          {
+            "agents": {
+              "defaults": {
+                "sandbox": {
+                  "mode": "all"
+                }
+              }
+            }
+          }
+    note: "The operator terminal is refused for agents in all mode, and tools.elevated, when enabled, is the escape hatch that runs exec outside the sandbox."
+  sandboxScope:
+    verified: "2026-12-05"
+    steps:
+      - "Set agents.defaults.sandbox.scope to agent in ~/.openclaw/openclaw.json, as in the code below, or remove the key, since agent is the default."
+      - "Check that no agents.entries.<id>.sandbox.scope is set to shared."
+      - "Run openclaw sandbox recreate --all."
+      - "Run openclaw sandbox list and check that each agent has its own container."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/config-agents/sandbox#agents-defaults-sandbox
+        text: |
+          {
+            "agents": {
+              "defaults": {
+                "sandbox": {
+                  "scope": "agent"
+                }
+              }
+            }
+          }
+    note: "Use session instead of agent for one container per session, which is stricter still."
+  sandboxDockerNetwork:
+    verified: "2026-12-05"
+    steps:
+      - "Set agents.defaults.sandbox.docker.network to none in ~/.openclaw/openclaw.json, as in the code below, or leave it unset, since none is the default."
+      - "For an agent whose task needs outbound access, set agents.entries.<id>.sandbox.docker.network to bridge on that agent only."
+      - "Run openclaw sandbox recreate --all so running containers pick up the network setting."
+      - "Run openclaw security audit and check that it reports no dangerous sandbox Docker network mode."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/config-agents/sandbox#agents-defaults-sandbox
+        text: |
+          {
+            "agents": {
+              "defaults": {
+                "sandbox": {
+                  "docker": {
+                    "network": "none"
+                  }
+                }
+              }
+            }
+          }
+    note: "The host network mode is blocked, joining another container's namespace needs a break-glass flag, and setupCommand needs network egress, so preinstall packages in the image instead."
+  elevatedEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Set tools.elevated.enabled to false in ~/.openclaw/openclaw.json, as in the code below."
+      - "Remove tools.elevated.allowFrom and every agents.entries.<id>.tools.elevated block."
+      - "Run openclaw sandbox explain and check that the elevated gate is shown as disabled."
+      - "In a sandboxed session, send /elevated on and check that it is refused."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/tools/elevated#availability-and-allowlists
+        text: |
+          {
+            "tools": {
+              "elevated": {
+                "enabled": false
+              }
+            }
+          }
+    note: "Disabling elevated mode also locks out the bash chat command, and it only matters for sandboxed agents, since unsandboxed exec already runs on the host."
+  execMode:
+    verified: "2026-12-05"
+    steps:
+      - "On the Gateway host, run openclaw config set tools.exec.mode ask, or set it in ~/.openclaw/openclaw.json as in the code below."
+      - "Remove legacy tools.exec.security and tools.exec.ask keys from the same exec object and from any agents.entries.<id>.tools.exec override."
+      - "Run openclaw gateway restart."
+      - "Add each command you trust with openclaw approvals allowlist add \"<path-glob>\"."
+      - "Run openclaw exec-policy show and check that host exec asks on allowlist misses."
+      - "Ask the agent to run a command that is not on the allowlist and check that it waits for your approval."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/tools/exec-approvals#tools-exec-mode
+        text: |
+          {
+            "tools": {
+              "exec": {
+                "mode": "ask"
+              }
+            }
+          }
+    note: "Host exec runs without prompts only when both this setting and the host approvals document allow it, so ask here keeps prompts on whatever the host document says."
+  askFallback:
+    verified: "2026-12-05"
+    steps:
+      - "On the Gateway host, run openclaw approvals get --gateway and read askFallback in the defaults and in each agent entry."
+      - "If any value is allowlist or full, stop the Gateway through its service owner."
+      - "Run openclaw exec-policy set --ask-fallback deny, which sets askFallback in the local approvals document's defaults only."
+      - "Start the Gateway again."
+      - "For each agent entry that still sets allowlist or full, open Control UI → Devices → Command approvals, pick that agent's scope, set askFallback to deny and Save."
+      - "Run openclaw approvals get --gateway and check that askFallback is deny in the defaults and in every agent entry."
+    code:
+      - lang: bash
+        label: Gateway host shell
+        url: https://docs.openclaw.ai/cli/approvals#openclaw-exec-policy
+        text: |
+          openclaw exec-policy set --ask-fallback deny
+          openclaw exec-policy show
+    note: "An omitted askFallback already means deny, and the approvals policy now lives in the state database row exec_approvals_config rather than an exec-approvals.json file."
+  strictInlineEval:
+    verified: "2026-12-05"
+    steps:
+      - "Run openclaw config set tools.exec.strictInlineEval true, or set it in ~/.openclaw/openclaw.json as in the code below."
+      - "Run openclaw gateway restart."
+      - "With python on the allowlist, ask the agent to run python -c with a short print statement and check that it asks for approval."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/tools/exec-approvals#tools-exec-strictinlineeval
+        text: |
+          {
+            "tools": {
+              "exec": {
+                "strictInlineEval": true
+              }
+            }
+          }
+    note: "A Gateway session with effective security full and ask off skips this check, and allow-always never adds inline-eval commands to the allowlist."
+  toolsProfile:
+    verified: "2026-12-05"
+    steps:
+      - "Set tools.profile to messaging in ~/.openclaw/openclaw.json, as in the code below."
+      - "Add each extra tool an agent needs to tools.alsoAllow; tools.allow would replace the profile's list, and the two cannot be set in the same scope."
+      - "Check agents.entries.<id>.tools.profile for agents that override the global profile."
+      - "Run openclaw gateway restart."
+      - "In the Control UI, open Agents → Tools and check that the runtime, file and openclaw tools have no switch."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/config-tools/tool-policy#tool-profiles
+        text: |
+          {
+            "tools": {
+              "profile": "messaging",
+              "alsoAllow": ["<tool-name>"]
+            }
+          }
+    note: "Local onboarding writes full when no profile is set, and messaging still includes the sessions tools and gateway maintenance actions, which tools.deny can remove."
+  toolsDeny:
+    verified: "2026-12-05"
+    steps:
+      - "Add group:automation to tools.deny in ~/.openclaw/openclaw.json, as in the first block below; the group covers automations (cron), gateway, plugins and openclaw."
+      - "For each agent that reads mail, webhooks or web pages, add sessions_spawn and sessions_send to agents.entries.<agent-id>.tools.deny, as in the second block."
+      - "Run openclaw gateway restart."
+      - "Ask the agent to change its own sandbox setting and check that it has no tool to do so."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json (global)
+        url: https://docs.openclaw.ai/gateway/config-tools/tool-policy#tool-groups
+        text: |
+          {
+            "tools": {
+              "deny": ["group:automation"]
+            }
+          }
+      - lang: json
+        label: ~/.openclaw/openclaw.json (per agent)
+        url: https://docs.openclaw.ai/tools/multi-agent-sandbox-tools#configuration-examples
+        text: |
+          {
+            "agents": {
+              "entries": {
+                "<agent-id>": {
+                  "tools": {
+                    "deny": ["sessions_spawn", "sessions_send"]
+                  }
+                }
+              }
+            }
+          }
+    note: "Every restrictive layer intersects and deny always wins, so a group deny also overrides an explicit allow of the same tool."
+  fsWorkspaceOnly:
+    verified: "2026-12-05"
+    steps:
+      - "Set tools.fs.workspaceOnly to true in ~/.openclaw/openclaw.json, as in the code below."
+      - "Leave tools.exec.applyPatch.workspaceOnly at its default of true."
+      - "Keep agent workspaces narrow, never your home directory."
+      - "Run openclaw gateway restart."
+      - "Ask the agent to read a file under ~/.ssh and check that the read tool refuses the path."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/security/tool-permissions#read-only-mode
+        text: |
+          {
+            "tools": {
+              "fs": {
+                "workspaceOnly": true
+              }
+            }
+          }
+    note: "exec is still a shell that can read any file the host or sandbox allows, so pair this with a sandbox or a deny on exec and process."
+  mcpApproval:
+    verified: "2026-12-05"
+    steps:
+      - "Run openclaw mcp list and note each saved server whose tools can write or send."
+      - "For each one, run openclaw mcp configure <server-name> --approval prompt."
+      - "Call one of that server's tools from a chat and check that it asks for approval even after an earlier Allow Always."
+    code:
+      - lang: bash
+        label: Gateway host shell
+        url: https://docs.openclaw.ai/cli/mcp/registry#codex-tool-approvals
+        text: |
+          openclaw mcp configure <server-name> --approval prompt
+    note: "The flag writes codex.defaultToolsApprovalMode and governs Codex MCP tool approvals, which otherwise follow the session permission posture and do not prompt under full access."
+  pluginsAllow:
+    verified: "2026-12-05"
+    steps:
+      - "Run openclaw plugins list --enabled --verbose and note the ids of the plugins you trust."
+      - "Set plugins.allow to those ids in ~/.openclaw/openclaw.json, as in the code below, and list any plugin to block outright in plugins.deny."
+      - "Run openclaw gateway restart."
+      - "Check that the Gateway log no longer prints plugins.allow is empty; discovered non-bundled plugins may auto-load."
+      - "Run openclaw security audit and check that it no longer reports plugins loading without an allowlist."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/tools/plugin#configure-plugin-policy
+        text: |
+          {
+            "plugins": {
+              "allow": ["<trusted-plugin-id>"]
+            }
+          }
+    note: "The selected memory plugin, a context-engine plugin matching the selected engine and explicitly enabled bundled chat channels can still activate outside the list, so use plugins.deny to block one of them."
+  installPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "Install your scanner on the Gateway host as a regular file, not a symlink, with trusted ownership and restricted permissions."
+      - "Wrap it so it reads the JSON request on stdin and writes one JSON object with protocolVersion 1 and a decision of allow, warn or block."
+      - "Set security.installPolicy in ~/.openclaw/openclaw.json as in the code below, with exec.command as the scanner's absolute path."
+      - "Run openclaw doctor --deep, which runs a synthetic install check against the command."
+      - "Install a test skill your scanner blocks and check that the install stops."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/tools/skills-config#operator-install-policy-security-installpolicy
+        text: |
+          {
+            "security": {
+              "installPolicy": {
+                "enabled": true,
+                "targets": ["skill", "plugin"],
+                "exec": {
+                  "source": "exec",
+                  "command": "/usr/local/bin/<install-scanner>",
+                  "args": ["--json"],
+                  "timeoutMs": 10000,
+                  "trustedDirs": ["/usr/local/bin"]
+                }
+              }
+            }
+          }
+    note: "When the policy is enabled but its command is missing or fails, every install is blocked, and --force never approves a warn or overrides a block."
+  allowUnsafeExternalContent:
+    verified: "2026-12-05"
+    steps:
+      - "Search ~/.openclaw/openclaw.json for allowUnsafeExternalContent."
+      - "Where hooks.gmail sets it, run openclaw config unset hooks.gmail.allowUnsafeExternalContent."
+      - "For each hooks.mappings entry that sets it, run openclaw config unset 'hooks.mappings[<index>].allowUnsafeExternalContent'."
+      - "Run openclaw security audit and check that it reports no config.insecure_or_dangerous_flags finding for either key."
+    note: "No code block: the recommended state is the key's absence, and the docs allow it only for brief, scoped debugging on an isolated, sandboxed agent."
+  bedrockGuardrail:
+    verified: "2026-12-05"
+    steps:
+      - "In Amazon Bedrock, create and publish a guardrail with the content and sensitive-information filters you need, and note its ID and version number."
+      - "Grant the IAM principal the Gateway uses bedrock:ApplyGuardrail in addition to its invoke permissions."
+      - "Add the guardrail object to plugins.entries.amazon-bedrock.config in ~/.openclaw/openclaw.json, as in the code below."
+      - "Use a published version number rather than DRAFT, and leave trace unset in production."
+      - "Save the file; the Gateway reloads the plugin entry in its default reload mode."
+      - "Send a prompt your guardrail blocks and check that the model call is refused."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/providers/bedrock#advanced-configuration
+        text: |
+          {
+            "plugins": {
+              "entries": {
+                "amazon-bedrock": {
+                  "config": {
+                    "guardrail": {
+                      "guardrailIdentifier": "<guardrail-id-or-arn>",
+                      "guardrailVersion": "<published-version>"
+                    }
+                  }
+                }
+              }
+            }
+          }
+    note: "The guardrail applies only to Bedrock model invocations, so an agent routed to another provider gets no equivalent screening."
+  redactPatterns:
+    verified: "2026-12-05"
+    steps:
+      - "Run openclaw config get logging.redactPatterns and check that it reports the key unset, so the built-in pattern list applies."
+      - "If it is set and holds no internal token formats, run openclaw config unset logging.redactPatterns."
+      - "To mask an internal token format, set the key to your pattern plus every default you still want, because setting it replaces the default string list; the defaults are in src/logging/redact-patterns.ts."
+      - "Protect the raw log files under the state directory's logs folder, because direct file reads bypass redaction."
+    note: "No code block: the recommended state is the key's absence, and redaction covers only logs leaving the file, never tool arguments, tool results or transcripts."
+  memoryExcludeExternalSources:
+    verified: "2026-12-05"
+    steps:
+      - "List the external-content hook sources you run: email for IMAP, gmail for Gmail hooks and webhook for generic webhooks."
+      - "Set them under plugins.entries.memory-core.config.memoryPolicy.excludeSessions.hookExternalContentSources in ~/.openclaw/openclaw.json, as in the code below."
+      - "Save the file; the Gateway reloads the plugin entry in its default reload mode."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/reference/memory-config#memory-admission-policy
+        text: |
+          {
+            "plugins": {
+              "entries": {
+                "memory-core": {
+                  "config": {
+                    "memoryPolicy": {
+                      "excludeSessions": {
+                        "hookExternalContentSources": ["email", "gmail", "webhook"]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+    note: "The rule stops dreaming ingestion and session backfill only, and it neither disables transcript search nor erases memories already promoted."
+  secretRefs:
+    verified: "2026-12-05"
+    steps:
+      - "Install your password manager's resolver on the Gateway host at an absolute path that is not a symlink, is owned by the Gateway user and is not group- or world-writable."
+      - "Make it read the JSON request on stdin and print a JSON object with protocolVersion 1 and the requested values on stdout."
+      - "Add it under secrets.providers as an exec provider, as in the first block below, then run openclaw config validate."
+      - "Run openclaw secrets configure to map every provider key and channel token to a SecretRef on that provider, and apply the plan with --allow-exec, as in the second block."
+      - "Run openclaw secrets audit --check and check that it reports no plaintext findings."
+      - "Remove any plaintext key the audit still reports from openclaw.json and .env files."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/secrets/secretref-contract#provider-config
+        text: |
+          {
+            "secrets": {
+              "providers": {
+                "<provider-alias>": {
+                  "source": "exec",
+                  "command": "/usr/local/bin/<secret-resolver>",
+                  "args": ["--profile", "<profile>"],
+                  "passEnv": ["PATH"],
+                  "jsonOnly": true
+                }
+              },
+              "defaults": {
+                "exec": "<provider-alias>"
+              }
+            }
+          }
+      - lang: bash
+        label: Gateway host shell
+        url: https://docs.openclaw.ai/cli/secrets
+        text: |
+          openclaw secrets audit --check
+          openclaw secrets configure --plan-out <plan-file>
+          openclaw secrets apply --from <plan-file> --dry-run --allow-exec
+          openclaw secrets apply --from <plan-file> --allow-exec
+          openclaw secrets audit --check
+          openclaw secrets reload
+    note: "OpenClaw also offers 1Password and Vault plugins as ready-made exec providers, and the built-in shared store keeps values unencrypted in the state database."
+  secretEgressProxy:
+    verified: "2026-12-05"
+    steps:
+      - "Store each API key that agent commands use in the shared store as kind secret, for example by piping it from your password manager into openclaw secrets store set <SECRET_NAME> --kind secret."
+      - "Bind each secret to its API host with openclaw secrets store set <SECRET_NAME> --allow-host <api-host>."
+      - "Run openclaw config set secrets.egressProxy.enabled true --strict-json, then openclaw gateway restart, as in the code below."
+      - "In a Gateway-hosted exec, check that the variable holds an oc-sent-v2 sentinel instead of the key."
+      - "Run openclaw status and check that it reports no proxy certificate failures."
+    code:
+      - lang: bash
+        label: Gateway host shell
+        url: https://docs.openclaw.ai/gateway/secrets/secret-store-and-egress#secret-egress-proxy
+        text: |
+          openclaw secrets store set <SECRET_NAME> --allow-host <api-host>
+          openclaw config set secrets.egressProxy.enabled true --strict-json
+          openclaw gateway restart
+    note: "Only Gateway-hosted exec gets sentinels; sandbox exec, remote node exec and provider-native harness subprocesses receive neither the proxy nor the stored secrets."
+  egressAllowedHosts:
+    verified: "2026-12-05"
+    steps:
+      - "Turn on secrets.egressProxy.enabled first, as in the secretEgressProxy row."
+      - "List the hosts your host-exec work needs as exact lowercase hostnames, with no wildcards or ports."
+      - "Run openclaw config set secrets.egressProxy.allowedHosts with that list, then restart the Gateway, as in the code below."
+      - "From a Gateway-hosted exec, request a host that is not listed and check that it is refused as not in the secret egress proxy traffic allowlist."
+    code:
+      - lang: bash
+        label: Gateway host shell
+        url: https://docs.openclaw.ai/gateway/secrets/secret-store-and-egress#traffic-allowlist
+        text: |
+          openclaw config set secrets.egressProxy.allowedHosts '["<api-host>"]' --strict-json
+          openclaw gateway restart
+    note: "Hosts bound to a secret and bypassHosts stay reachable without listing, an empty list is lockdown mode, and a process that ignores the proxy variables can still open raw sockets."
+  ssrfPrivateNetwork:
+    verified: "2026-12-05"
+    steps:
+      - "Run openclaw config get tools.web.fetch.ssrfPolicy.dangerouslyAllowPrivateNetwork and check that it prints false or reports the key unset."
+      - "If it prints true, set it to false in ~/.openclaw/openclaw.json, as in the code below."
+      - "Name each internal host web_fetch must reach in tools.web.fetch.ssrfPolicy.allowedHostnames, one exact hostname per entry."
+      - "Check browser.ssrfPolicy.dangerouslyAllowPrivateNetwork too, which governs the browser tool separately."
+      - "Ask the agent to fetch a loopback or private address and check that web_fetch blocks it."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/tools/web-fetch#config
+        text: |
+          {
+            "tools": {
+              "web": {
+                "fetch": {
+                  "ssrfPolicy": {
+                    "dangerouslyAllowPrivateNetwork": false
+                  }
+                }
+              }
+            }
+          }
+    note: "allowRfc2544BenchmarkRange and allowIpv6UniqueLocalRange are narrow opt-ins for fake-IP proxy stacks, so leave them unset unless your proxy owns those ranges."
+  runTimeout:
+    verified: "2026-12-05"
+    steps:
+      - "Decide the longest single model attempt you accept, for example 7200 seconds."
+      - "Run openclaw config set agents.defaults.timeoutSeconds 7200, or set it in ~/.openclaw/openclaw.json as in the code below; never use 0, which means unlimited."
+      - "Follow the restart hint that openclaw config set prints."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/concepts/agent-loop#timeouts
+        text: |
+          {
+            "agents": {
+              "defaults": {
+                "timeoutSeconds": 7200
+              }
+            }
+          }
+    note: "The budget applies to each model attempt and every configured fallback gets a fresh one, so a whole run can last longer than this value."
+  loopDetection:
+    verified: "2026-12-05"
+    steps:
+      - "Run openclaw config get tools.loopDetection.enabled and check that it prints true or reports the key unset, since the guard is on by default."
+      - "If it prints false, set it to true in ~/.openclaw/openclaw.json, as in the code below."
+      - "Check that no agents.entries.<id>.tools.loopDetection sets enabled to false, because the per-agent value overrides the global one."
+      - "Run openclaw doctor --fix to remove retired keys such as warningThreshold and criticalThreshold."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/tools/loop-detection#configuration
+        text: |
+          {
+            "tools": {
+              "loopDetection": {
+                "enabled": true
+              }
+            }
+          }
+    note: "The guard adds a note on the third identical call in a row and ends the turn with tool_repeat_limit at the twentieth, skipping polling tools that declare repeatable."
+  otelExport:
+    verified: "2026-12-05"
+    steps:
+      - "On the Gateway host, run openclaw plugins install @openclaw/diagnostics-otel."
+      - "Add diagnostics-otel to plugins.allow, enable its entry and set diagnostics.otel in ~/.openclaw/openclaw.json as in the second block below, with endpoint pointing at your own collector."
+      - "Keep the collector on a host the agent cannot write to."
+      - "Run openclaw doctor and check that the exporter health snapshot shows traces exporting to your endpoint."
+    code:
+      - lang: bash
+        label: Gateway host shell
+        url: https://docs.openclaw.ai/gateway/opentelemetry/setup#quick-start
+        text: |
+          openclaw plugins install @openclaw/diagnostics-otel
+          openclaw plugins enable diagnostics-otel
+      - lang: json
+        label: ~/.openclaw/openclaw.json
+        url: https://docs.openclaw.ai/gateway/opentelemetry/setup#quick-start
+        text: |
+          {
+            "plugins": {
+              "allow": ["diagnostics-otel"],
+              "entries": {
+                "diagnostics-otel": { "enabled": true }
+              }
+            },
+            "diagnostics": {
+              "enabled": true,
+              "otel": {
+                "enabled": true,
+                "endpoint": "https://<collector-host>:4318",
+                "protocol": "http/protobuf",
+                "serviceName": "openclaw-gateway",
+                "traces": true,
+                "sampleRate": 1.0
+              }
+            }
+          }
+    note: "Spans carry model, tool and skill identifiers but no prompts, tool inputs or tool outputs while captureContent is off, and openclaw agent exec runs export nothing."
+  otelCaptureContent:
+    verified: "2026-12-05"
+    steps:
+      - "Run openclaw config get diagnostics.otel.captureContent and check that it prints false or reports the key unset."
+      - "If it prints true, run openclaw config unset diagnostics.otel.captureContent."
+      - "In your collector, check that new spans carry no gen_ai.conversation.id attribute, which is added only when content capture is on."
+    note: "No code block: the recommended state is the key's absence, and turning it on exports prompt, response, tool and tool-definition text plus OTLP log bodies."
+  auditExecutionIdentity:
+    verified: "2026-12-05"
+    steps:
+      - "Run openclaw config set logging.audit.executionIdentity true; audit settings apply without a restart."
+      - "Check that logging.audit.enabled is not set to false, because collection needs both keys true."
+      - "After the next agent run, run openclaw audit --run <run-id> --explain and check that it shows who triggered the execution."
+      - "Copy openclaw audit --json output to your own store on a schedule, because records expire after 30 days."
+    code:
+      - lang: bash
+        label: Gateway host shell
+        url: https://docs.openclaw.ai/cli/audit
+        text: |
+          openclaw config set logging.audit.executionIdentity true
+          openclaw audit --kind tool_action --limit 50 --json
+          openclaw audit --run <run-id> --explain
+    note: "Only runs admitted after the change get identity context, and the ledger is a best-effort metadata record capped at 100,000 rows, not a lossless compliance archive."
+  telemetryEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Run openclaw telemetry off, which sets telemetry.enabled to false and records your decision."
+      - "Run openclaw telemetry show and check what the daily update check would send."
+      - "Set DO_NOT_TRACK=1 in the Gateway service environment to keep feature statistics off whatever the config says."
+      - "To stop the daily update check as well, set update.checkOnStart to false."
+    code:
+      - lang: bash
+        label: Gateway host shell
+        url: https://docs.openclaw.ai/gateway/config-observability#telemetry
+        text: |
+          openclaw telemetry off
+          openclaw telemetry show
+    note: "When enabled, the update check also carries plugin inventory names and count and a session-creation count, not only channel and provider names."
+  cronEnabled:
+    verified: "2026-12-05"
+    steps:
+      - "Leave cron.enabled at its default of true in normal operation."
+      - "In an incident, stop the Gateway first, then set cron.enabled to false in ~/.openclaw/openclaw.json, as in the code below, before anything restarts it."
+      - "Set cron.triggers.enabled to false in the same edit to stop event-driven triggers too."
+      - "Start the Gateway again, which keeps every job paused, and run openclaw automations list --all to review every stored job, since automation commands need a running Gateway."
+      - "Set cron.enabled back to true only after you have removed or fixed the suspect jobs."
+    code:
+      - lang: json
+        label: ~/.openclaw/openclaw.json (incident)
+        url: https://docs.openclaw.ai/gateway/config-automation#automations-cron
+        text: |
+          {
+            "cron": {
+              "enabled": false,
+              "triggers": {
+                "enabled": false
+              }
+            }
+          }
+    note: "false pauses execution without deleting any job, so every stored schedule resumes as soon as the value returns to true."
+  gatewayStop:
+    verified: "2026-12-05"
+    steps:
+      - "On the Gateway host, run openclaw gateway stop, adding --force in a non-interactive shell."
+      - "On macOS, add --disable so launchd does not respawn the Gateway at the next login."
+      - "If the macOS app supervises the Gateway, quit the app as well."
+      - "Run openclaw gateway status --deep and check that the Gateway is no longer serving."
+      - "If the service must not return at the next login or boot, run openclaw gateway uninstall."
+      - "Continue with the Contain, Rotate and Audit steps on the incident response page."
+    code:
+      - lang: bash
+        label: Gateway host shell
+        url: https://docs.openclaw.ai/cli/gateway/service#manage-the-gateway-service
+        text: |
+          openclaw gateway stop --force
+          openclaw gateway status --deep
+          openclaw gateway uninstall
+    note: "Stop aborts running work, but each interrupted root session gets a resume input at the next start unless OPENCLAW_GATEWAY_RESTART_RESUME_SCOPE then has a new value, and on Linux stop does not prevent startup at the next login or boot."
