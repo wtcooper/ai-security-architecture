@@ -1116,7 +1116,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Claude Managed Agents | anthropic | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 38 | 2026-11-26 |  |
 | Claude Ship (Code Review, PR Steward, Claude Approvals) | anthropic | Agentic software factory | 2026-11 | 21/21 | _none_ | 16 | 2026-11-26 |  |
 | Claude Tag (Claude in Slack) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 22 | 2026-10-30 |  |
-| Amazon Bedrock AgentCore | aws | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 40 | 2026-11-25 |  |
+| Amazon Bedrock AgentCore | aws | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 40 | 2026-12-03 |  |
 | Amazon Quick Automate (automation groups, UI agents, custom agents, human-in-the-loop tasks, scheduled and API triggers) | aws | UI/low-code managed agent runtime | 2026-10 | 12/12 | _none_ | 22 | 2026-11-26 |  |
 | Strands Agents | aws | Single agent workflow | 2026-11 | 20/20 | _none_ | 28 | 2026-11-21 |  |
 | Cline | cline | First-party coding & desktop agents | 2026-09 | 17/18 | Multi-factor Authentication | 28 | 2026-10-30 |  |
@@ -1134,7 +1134,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | GitHub Copilot SDK | github | Multi-agent workflow | 2026-09 | 23/23 | _none_ | 24 | 2026-11-21 |  |
 | GitHub MCP server | github | Remote MCP server you publish | 2026-09 | 13/13 | _none_ | 23 | 2026-10-30 |  |
 | Google Agent Development Kit (ADK) | google | Agent-to-agent federation across platforms | 2026-11 | 8/13 | Access Policy Administration, AI Vendor Risk Assessment, Agent Kill Switch and Quarantine, Memory Hardening, Tool and MCP Server Integrity | 13 | 2026-11-25 |  |
-| Gemini Enterprise Agent Platform Agent Runtime (Vertex AI Agent Engine) | google | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 34 | 2026-11-25 |  |
+| Gemini Enterprise Agent Platform Agent Runtime (Vertex AI Agent Engine) | google | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 34 | 2026-12-03 |  |
 | Gemini in Chrome (with Chrome auto browse) | google | Browser AI agents & extensions | 2026-10 | 16/16 | _none_ | 17 | 2026-10-30 |  |
 | Gemini CLI | google | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 35 | 2026-11-21 |  |
 | Gemini Enterprise app (assistant, search and connected-data actions) | google | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 25 | 2026-11-25 |  |
@@ -1147,7 +1147,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Apps in Copilot Studio and Copilot Cowork | microsoft | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 21 | 2026-11-25 |  |
 | Microsoft Copilot in Edge (Microsoft 365 Copilot Chat in the Edge for Business side pane, Cowork browser use) | microsoft | Browser AI agents & extensions | 2026-10 | 16/16 | _none_ | 18 | 2026-11-21 |  |
 | Microsoft Copilot Studio (agents, knowledge, tools and connectors, autonomous triggers, computer use) | microsoft | UI/low-code managed agent runtime | 2026-09 | 12/12 | _none_ | 33 | 2026-11-21 |  |
-| Microsoft Foundry Agent Service (prompt agents, hosted agents, Responses API) | microsoft | Managed agent service in your cloud | 2026-11 | 21/21 | _none_ | 49 | 2026-11-25 |  |
+| Microsoft Foundry Agent Service (prompt agents, hosted agents, Responses API) | microsoft | Managed agent service in your cloud | 2026-11 | 21/21 | _none_ | 49 | 2026-12-03 |  |
 | Microsoft 365 Copilot (Microsoft Copilot app, Copilot Chat, in-app Copilot, agents and connectors) | microsoft | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 16 | 2026-12-02 |  |
 | MLflow Tracking Server and Model Registry | mlflow | Model training & release pipeline | 2026-09 | 12/13 | AI Telemetry Logging and Monitoring | 29 | 2026-10-30 |  |
 | Hermes Agent | nous | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 38 | 2026-10-30 |  |
@@ -1155,7 +1155,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | OpenAI Agents API | openai | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 27 | 2026-11-25 |  |
 | OpenAI Agents SDK | openai | Single agent workflow | 2026-09 | 20/20 | _none_ | 24 | 2026-10-30 |  |
 | ChatGPT Sites | openai | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 20 | 2026-11-25 |  |
-| ChatGPT Enterprise (chatgpt.com) | openai | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 27 | 2026-11-25 |  |
+| ChatGPT Enterprise (chatgpt.com) | openai | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 28 | 2026-12-04 |  |
 | ChatGPT desktop app and Work Local | openai | Third-party coding & desktop agents | 2026-10 | 19/19 | _none_ | 23 | 2026-11-21 |  |
 | Codex | openai | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 35 | 2026-11-25 |  |
 | Codex cloud | openai | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 19 | 2026-10-30 |  |
