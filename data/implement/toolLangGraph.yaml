@@ -1,0 +1,1612 @@
+product: toolLangGraph
+settings:
+  agentServerAuth:
+    verified: "2026-12-05"
+    steps:
+      - Register the agent's client application with the firm's identity provider and have the client send the user's access token as Authorization Bearer on every request to the Agent Server.
+      - Create auth.py with an Auth() instance and an @auth.authenticate handler that takes the authorization parameter and validates the token with the IdP, as in the Python block.
+      - Raise Auth.exceptions.HTTPException with status_code 401 when the header is missing, is not a bearer token, or the IdP rejects it.
+      - Return identity set to the IdP's subject and permissions from the IdP's claims.
+      - In langgraph.json add auth with path pointing at the Auth instance, for example ./auth.py:auth, and leave allow_langsmith_api_keys false.
+      - For a JS server, export new Auth().authenticate(...) from @langchain/langgraph-sdk/auth in src/auth.ts and point the same auth path at it.
+      - Deploy, then send a request without a token and confirm a 401, and one with a valid token and confirm it succeeds.
+    code:
+      - lang: python
+        label: Python, auth.py with an IdP-validated @auth.authenticate
+        url: https://docs.langchain.com/langsmith/add-auth-server
+        text: |
+          import httpx
+          from langgraph_sdk import Auth
+
+          USERINFO_URL = "https://<idp-host>/userinfo"
+
+          auth = Auth()
+
+
+          @auth.authenticate
+          async def authenticate(authorization: str | None) -> Auth.types.MinimalUserDict:
+              if not authorization or not authorization.lower().startswith("bearer "):
+                  raise Auth.exceptions.HTTPException(status_code=401, detail="Missing bearer token")
+              async with httpx.AsyncClient(timeout=10) as client:
+                  response = await client.get(USERINFO_URL, headers={"Authorization": authorization})
+              if response.status_code != 200:
+                  raise Auth.exceptions.HTTPException(status_code=401, detail="Invalid token")
+              user = response.json()
+              return {
+                  "identity": user["sub"],
+                  "is_authenticated": True,
+                  "permissions": user.get("<permissions-claim>", []),
+              }
+      - lang: json
+        label: langgraph.json auth key
+        url: https://docs.langchain.com/langsmith/cli
+        text: |
+          {
+            "dependencies": ["."],
+            "graphs": {
+              "agent": "./agent.py:graph"
+            },
+            "auth": {
+              "path": "./auth.py:auth",
+              "allow_langsmith_api_keys": false
+            }
+          }
+      - lang: typescript
+        label: TypeScript, src/auth.ts with @langchain/langgraph-sdk/auth
+        url: https://github.com/langchain-ai/langgraphjs/blob/main/libs/sdk/src/auth/index.ts
+        text: |
+          import { Auth, HTTPException } from "@langchain/langgraph-sdk/auth";
+
+          const USERINFO_URL = "https://<idp-host>/userinfo";
+
+          export const auth = new Auth().authenticate(async (request: Request) => {
+            const authorization = request.headers.get("authorization");
+            if (!authorization || !authorization.toLowerCase().startsWith("bearer ")) {
+              throw new HTTPException(401, { message: "Missing bearer token" });
+            }
+            const response = await fetch(USERINFO_URL, { headers: { Authorization: authorization } });
+            if (!response.ok) {
+              throw new HTTPException(401, { message: "Invalid token" });
+            }
+            const user = (await response.json()) as Record<string, unknown>;
+            const permissions = user["<permissions-claim>"];
+            return {
+              identity: String(user.sub),
+              permissions: Array.isArray(permissions) ? permissions.map(String) : [],
+            };
+          });
+    note: "A self-hosted Agent Server has no authentication until auth.path is set, and the handler's returned fields reach the graph as config[\"configurable\"][\"langgraph_auth_user\"]."
+  authorizationHandlers:
+    verified: "2026-12-05"
+    steps:
+      - In the module that holds the Auth instance, register a global @auth.on handler that raises Auth.exceptions.HTTPException with status_code 403, so any action without a more specific handler is refused.
+      - Register @auth.on.threads.create and @auth.on.threads.create_run handlers that set value["metadata"]["owner"] to ctx.user.identity and return an owner filter on ctx.user.identity.
+      - Register @auth.on.threads.read, .search, .update and .delete handlers that return the same owner filter.
+      - Register an @auth.on.assistants resource handler that tags owner metadata and returns the owner filter, and leave crons to the global handler, which refuses them; a deployment that schedules runs registers @auth.on.crons the same way, since langgraph-api 0.19.3 stores the tagged cron metadata.
+      - Call owner_scoped(auth) after the @auth.authenticate handler is defined, as in the block; in JS chain auth.on("*", ...), auth.on("threads:create", ...) and the others the same way.
+      - Run as two users and confirm that each sees only their own threads and that reading, resuming or starting a run on the other user's thread is refused.
+    code:
+      - lang: python
+        label: Python, default-deny global handler and owner filters
+        url: https://docs.langchain.com/langsmith/auth
+        text: |
+          from langgraph_sdk import Auth
+
+
+          def owner_scoped(auth: Auth) -> Auth:
+              def tag_owner(ctx: Auth.types.AuthContext, value: dict) -> dict:
+                  metadata = value.setdefault("metadata", {})
+                  metadata["owner"] = ctx.user.identity
+                  return {"owner": ctx.user.identity}
+
+              @auth.on
+              async def reject_unhandled(ctx: Auth.types.AuthContext, value: dict):
+                  raise Auth.exceptions.HTTPException(status_code=403, detail="Forbidden")
+
+              @auth.on.threads.create
+              async def on_thread_create(ctx: Auth.types.AuthContext, value: Auth.types.on.threads.create.value):
+                  return tag_owner(ctx, value)
+
+              @auth.on.threads.create_run
+              async def on_run_create(ctx: Auth.types.AuthContext, value: Auth.types.on.threads.create_run.value):
+                  return tag_owner(ctx, value)
+
+              @auth.on.threads.read
+              @auth.on.threads.search
+              @auth.on.threads.update
+              @auth.on.threads.delete
+              async def on_thread_access(ctx: Auth.types.AuthContext, value: dict):
+                  return {"owner": ctx.user.identity}
+
+              @auth.on.assistants
+              async def on_assistants(ctx: Auth.types.AuthContext, value: dict):
+                  return tag_owner(ctx, value)
+
+              return auth
+      - lang: typescript
+        label: TypeScript, default-deny and owner filters
+        url: https://github.com/langchain-ai/langgraphjs/blob/main/libs/sdk/src/auth/types.ts
+        text: |
+          import { Auth, HTTPException } from "@langchain/langgraph-sdk/auth";
+
+          export function ownerScoped<T extends Auth<any, any, any>>(auth: T): T {
+            auth.on("*", () => {
+              throw new HTTPException(403, { message: "Forbidden" });
+            });
+            auth.on(["threads:create", "threads:create_run", "assistants:create"], ({ value, user }) => {
+              value.metadata = { ...(value.metadata ?? {}), owner: user.identity };
+              return { owner: user.identity };
+            });
+            auth.on(
+              ["threads:read", "threads:search", "threads:update", "threads:delete", "assistants"],
+              ({ user }) => ({ owner: user.identity }),
+            );
+            return auth;
+          }
+    note: "Runs are scoped to their parent thread, so every run operation except creation is decided by the thread handlers."
+  storeAuth:
+    verified: "2026-12-05"
+    steps:
+      - In the module that holds the Auth instance, register one @auth.on.store handler, which covers put, get, search, delete and list_namespaces.
+      - In the handler, prepend ctx.user.identity to value["namespace"] when its first segment is not the caller's identity, treating an empty namespace as the caller's own root, as in the block.
+      - In graph code, use logical namespaces such as ("memories", "preferences") without a user prefix, so the namespace is not scoped twice.
+      - Keep the handler registered explicitly, since a global @auth.on that denies by default would otherwise refuse every store operation.
+      - For a JS server, register auth.on("store", ...) that rewrites value.namespace the same way, on langgraph-api 0.15.0 or later.
+      - Run as two users writing the same logical namespace and key, and confirm that each reads back only their own item.
+    code:
+      - lang: python
+        label: Python, @auth.on.store namespace prefix
+        url: https://docs.langchain.com/langsmith/store-auth
+        text: |
+          from langgraph_sdk import Auth
+
+
+          def store_scoped(auth: Auth) -> Auth:
+              @auth.on.store
+              async def scope_store(ctx: Auth.types.AuthContext, value: Auth.types.on.store.value):
+                  namespace = tuple(value["namespace"]) if value.get("namespace") else ()
+                  if not namespace or namespace[0] != ctx.user.identity:
+                      namespace = (ctx.user.identity, *namespace)
+                  value["namespace"] = namespace
+
+              return auth
+      - lang: typescript
+        label: TypeScript, auth.on("store") namespace prefix
+        url: https://github.com/langchain-ai/langgraphjs/blob/main/libs/sdk/src/auth/types.ts
+        text: |
+          import { Auth } from "@langchain/langgraph-sdk/auth";
+
+          export function storeScoped<T extends Auth<any, any, any>>(auth: T): T {
+            auth.on("store", ({ value, user }) => {
+              const namespace = value.namespace ?? [];
+              value.namespace = namespace[0] === user.identity ? namespace : [user.identity, ...namespace];
+            });
+            return auth;
+          }
+    note: "Store handlers change value[\"namespace\"] in place rather than returning a metadata filter, and graph code that also prefixes the user scopes data twice and breaks reads."
+  disableRoutes:
+    verified: "2026-12-05"
+    steps:
+      - List which route groups the deployment's clients call, among meta, assistants, runs, threads, store, ui, MCP and A2A.
+      - In langgraph.json under http, set disable_meta, disable_store and disable_ui to true for each group no client uses.
+      - Set disable_mcp to true unless an MCP client calls the deployment's /mcp endpoint.
+      - Set disable_a2a to true unless an A2A peer calls the deployment's /a2a endpoint.
+      - Redeploy and confirm that /docs, /openapi.json, /mcp and /a2a return not found while /ok still answers.
+    code:
+      - lang: json
+        label: langgraph.json http route disable flags
+        url: https://docs.langchain.com/langsmith/cli
+        text: |
+          {
+            "dependencies": ["."],
+            "graphs": {
+              "agent": "./agent.py:graph"
+            },
+            "http": {
+              "disable_meta": true,
+              "disable_store": true,
+              "disable_ui": true,
+              "disable_mcp": true,
+              "disable_a2a": true
+            }
+          }
+    note: "The /ok health check stays available with disable_meta set, so liveness and readiness probes keep working."
+  agentAuth:
+    verified: "2026-12-05"
+    steps:
+      - In each downstream system's developer console, create one OAuth application per system with only the scopes the agent needs, and set its callback URL to https://smith.langchain.com/host-oauth-callback/<provider-id>, or https://<langsmith-host>/host-oauth-callback/<provider-id> when self-hosted.
+      - Register each application once with client.create_oauth_provider(provider_id, name, client_id, client_secret, auth_url, token_url), reading the client secret from the firm's secret manager.
+      - Set LANGSMITH_API_KEY in the agent's environment from the secret manager, and LANGSMITH_API_URL to the /api-host path when self-hosted.
+      - In the tool or node that calls the downstream system, call client.authenticate with that system's provider, the narrowest scopes and user_id set to config["configurable"]["langgraph_auth_user_id"], as in the block.
+      - For a subagent that needs its own token, pass agent_id with that subagent's identifier.
+      - Use auth_result.token only for the downstream call and never write it into graph state.
+      - Run as a new user and confirm the run pauses with the OAuth URL, then resumes after consent.
+    code:
+      - lang: python
+        label: Python, per-user token in a graph node
+        url: https://docs.langchain.com/langsmith/agent-auth
+        text: |
+          import httpx
+          from langchain_auth import Client
+          from langchain_core.runnables import RunnableConfig
+
+          auth_client = Client()
+
+
+          async def list_tickets(state: dict, config: RunnableConfig) -> dict:
+              auth_result = await auth_client.authenticate(
+                  provider="<provider-id>",
+                  scopes=["<narrow-scope>"],
+                  user_id=config["configurable"]["langgraph_auth_user_id"],
+                  agent_id="<subagent-id>",
+              )
+              async with httpx.AsyncClient(timeout=30) as http:
+                  response = await http.get(
+                      "https://<downstream-api-host>/<resource>",
+                      headers={"Authorization": f"Bearer {auth_result.token}"},
+                  )
+              response.raise_for_status()
+              return {"tickets": response.json()}
+      - lang: typescript
+        label: TypeScript, @langchain/auth per-user token
+        url: https://docs.langchain.com/langsmith/agent-auth
+        text: |
+          import { Client } from "@langchain/auth";
+
+          const authClient = new Client();
+
+          export async function tokenForUser(userId: string, agentId?: string): Promise<string> {
+            const result = await authClient.authenticate({
+              provider: "<provider-id>",
+              scopes: ["<narrow-scope>"],
+              userId,
+              agentId,
+            });
+            if (result.status === "pending" && result.authId) {
+              const completed = await authClient.waitForCompletion(result.authId);
+              if (completed.token) return completed.token;
+            }
+            if (!result.token) throw new Error(`Authorize access at ${result.authUrl}`);
+            return result.token;
+          }
+    note: "Agent Auth is in beta, and without agent_id a token is scoped to the calling assistant's ID rather than to a named subagent."
+  perUserMcpAuth:
+    verified: "2026-12-05"
+    steps:
+      - In the @auth.authenticate handler, obtain a short-lived token per MCP server for the caller from the firm's token exchange and return each as a field of the user, such as tickets_token; Agent Server stores the returned user with each run's config.
+      - Point the graphs entry in langgraph.json at a graph factory that takes a ServerRuntime, as in the Python block.
+      - In the factory, read the authenticated caller from the runtime and build one fastmcp Client per server with BearerAuth carrying that server's token for that user.
+      - Put the clients in a ClientGroup keyed by server name and wrap it in MCPAdapter, so each server authenticates independently.
+      - Call list_tools(cache_mode="bypass") so no tool list is served from a cache shared between users.
+      - In JS, create one single-server MCPAdapter per server and pass a per-user authProvider object, reused for that user, to listTools([name], { authProvider }), as in the TypeScript block.
+      - Run as two users and confirm in each MCP server's logs that calls carry only that user's token.
+    code:
+      - lang: python
+        label: Python, graph factory with per-user MCP clients
+        url: https://docs.langchain.com/oss/python/langchain/mcp/auth
+        text: |
+          from fastmcp.client import Client
+          from fastmcp.client.auth import BearerAuth
+          from fastmcp.client.group import ClientGroup
+          from langchain.agents import create_agent
+          from langchain.mcp import MCPAdapter
+          from langgraph_sdk.runtime import ServerRuntime
+
+          SERVERS = {
+              "tickets": "https://<tickets-mcp-host>/mcp",
+              "docs": "https://<docs-mcp-host>/mcp",
+          }
+
+
+          async def make_graph(runtime: ServerRuntime):
+              user = runtime.ensure_user()
+              group = ClientGroup(
+                  {
+                      name: Client(url, auth=BearerAuth(user[f"{name}_token"]))
+                      for name, url in SERVERS.items()
+                  }
+              )
+              async with MCPAdapter(group) as adapter:
+                  tools = await adapter.list_tools(cache_mode="bypass")
+              return create_agent("<model>", tools)
+      - lang: typescript
+        label: TypeScript, one single-server adapter per server
+        url: https://docs.langchain.com/oss/javascript/langchain/mcp/auth
+        text: |
+          import { MCPAdapter, type AuthProvider } from "@langchain/mcp-adapters";
+
+          const SERVERS = {
+            tickets: "https://<tickets-mcp-host>/mcp",
+            docs: "https://<docs-mcp-host>/mcp",
+          };
+          type ServerName = keyof typeof SERVERS;
+          type TokenFor = (server: ServerName, userId: string) => Promise<string>;
+
+          const adapters = {
+            tickets: new MCPAdapter({ servers: { tickets: { url: SERVERS.tickets } } }),
+            docs: new MCPAdapter({ servers: { docs: { url: SERVERS.docs } } }),
+          };
+          const providers = new Map<string, AuthProvider>();
+
+          function providerFor(server: ServerName, userId: string, tokenFor: TokenFor): AuthProvider {
+            const key = `${server}:${userId}`;
+            let provider = providers.get(key);
+            if (!provider) {
+              provider = { token: async () => tokenFor(server, userId) };
+              providers.set(key, provider);
+            }
+            return provider;
+          }
+
+          export async function toolsForUser(userId: string, tokenFor: TokenFor) {
+            const names = Object.keys(SERVERS) as ServerName[];
+            const lists = await Promise.all(
+              names.map((name) =>
+                adapters[name].listTools([name], { authProvider: providerFor(name, userId, tokenFor) }),
+              ),
+            );
+            return lists.flat();
+          }
+    note: "The Python langchain.mcp namespace is beta and needs langchain[mcp] 1.4.0 or later, and in JS a method-level authProvider applies to every server the adapter holds, hence one adapter per server."
+  checkpointer:
+    verified: "2026-12-05"
+    steps:
+      - Provision a Postgres database for checkpoints, reachable only from the agent workers, with TLS required.
+      - Install langgraph-checkpoint-postgres (in JS @langchain/langgraph-checkpoint-postgres) and run checkpointer.setup() once to create the tables, as in migrate() below.
+      - Compile the graph with checkpointer set to the PostgresSaver instead of InMemorySaver or MemorySaver.
+      - Generate a new UUID thread_id for each case and pass it under configurable on every invoke or stream for that case.
+      - Pass durability="sync" (in JS durability "sync") on runs whose nodes have side effects.
+      - On Agent Server, leave checkpointer backend at its default Postgres and pass durability "sync" when creating runs with side effects.
+      - Restart a worker during a run paused on an interrupt and confirm the run resumes from its thread without repeating committed steps.
+    code:
+      - lang: python
+        label: Python, PostgresSaver with a UUID thread and sync durability
+        url: https://docs.langchain.com/oss/python/langgraph/checkpointers
+        text: |
+          import uuid
+
+          from langgraph.checkpoint.postgres import PostgresSaver
+          from langgraph.graph import StateGraph
+
+          DB_URI = "postgresql://<db-user>@<db-host>:5432/<db-name>?sslmode=verify-full"
+
+
+          def migrate() -> None:
+              with PostgresSaver.from_conn_string(DB_URI) as checkpointer:
+                  checkpointer.setup()
+
+
+          def start_case(builder: StateGraph, inputs: dict) -> str:
+              thread_id = str(uuid.uuid4())
+              with PostgresSaver.from_conn_string(DB_URI) as checkpointer:
+                  graph = builder.compile(checkpointer=checkpointer)
+                  graph.invoke(inputs, {"configurable": {"thread_id": thread_id}}, durability="sync")
+              return thread_id
+      - lang: typescript
+        label: TypeScript, PostgresSaver with a UUID thread
+        url: https://docs.langchain.com/oss/javascript/langgraph/checkpointers
+        text: |
+          import { randomUUID } from "node:crypto";
+          import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
+
+          export const checkpointer = PostgresSaver.fromConnString(
+            "postgresql://<db-user>@<db-host>:5432/<db-name>?sslmode=verify-full",
+          );
+
+          export async function migrate(): Promise<void> {
+            await checkpointer.setup();
+          }
+
+          export function newCaseConfig() {
+            return { configurable: { thread_id: randomUUID() }, durability: "sync" as const };
+          }
+    note: "In @langchain/langgraph 1.7.7, sync durability awaits each step's checkpoint writes before the next step, as in Python, so the older JS behaviour of waiting only at the end of the run no longer applies."
+  aesEncryption:
+    verified: "2026-12-05"
+    steps:
+      - Generate a 32-byte key (32 characters, since the variable's text is used as the key bytes) in the firm's secret manager, for example from openssl rand -base64 24.
+      - On Agent Server, add pycryptodome to dependencies in langgraph.json.
+      - Set LANGGRAPH_AES_KEY on the deployment from the secret manager, never in langgraph.json or the repository.
+      - Set LANGGRAPH_AES_JSON_KEYS to the comma-separated names of fields that carry credentials, such as api_key, secret_token and user_credentials.
+      - In a self-run Python process, build the checkpointer with serde=EncryptedSerializer.from_pycryptodome_aes(), which reads LANGGRAPH_AES_KEY, as in the Python block.
+      - Inspect a checkpoint row in the database and confirm the blob and the named JSON fields are not readable.
+    code:
+      - lang: json
+        label: langgraph.json, pycryptodome dependency
+        url: https://docs.langchain.com/langsmith/aes-encryption
+        text: |
+          {
+            "dependencies": [".", "pycryptodome"],
+            "graphs": {
+              "agent": "./agent.py:graph"
+            }
+          }
+      - lang: bash
+        label: Agent Server environment
+        url: https://docs.langchain.com/langsmith/aes-encryption
+        text: |
+          # LANGGRAPH_AES_KEY comes from the secret manager as a deployment secret, not from this file.
+          export LANGGRAPH_AES_JSON_KEYS="api_key,secret_token,user_credentials"
+      - lang: python
+        label: Python, EncryptedSerializer on PostgresSaver
+        url: https://docs.langchain.com/oss/python/langgraph/checkpointers
+        text: |
+          from langgraph.checkpoint.postgres import PostgresSaver
+          from langgraph.checkpoint.serde.encrypted import EncryptedSerializer
+          from langgraph.graph import StateGraph
+          from psycopg import Connection
+          from psycopg.rows import dict_row
+
+          DB_URI = "postgresql://<db-user>@<db-host>:5432/<db-name>?sslmode=verify-full"
+
+
+          def compile_encrypted(builder: StateGraph):
+              serde = EncryptedSerializer.from_pycryptodome_aes()
+              conn = Connection.connect(DB_URI, autocommit=True, prepare_threshold=0, row_factory=dict_row)
+              checkpointer = PostgresSaver(conn, serde=serde)
+              checkpointer.setup()
+              return builder.compile(checkpointer=checkpointer)
+    note: "Encrypted JSON fields cannot be searched or filtered, and PostgresSaver.from_conn_string takes no serde argument in langgraph-checkpoint-postgres 3.2.1, so the saver is built from a connection."
+  checkpointerSerde:
+    verified: "2026-12-05"
+    steps:
+      - In the project's pyproject.toml or requirements.txt, pin langgraph-checkpoint>=4.1.1 and rebuild the image.
+      - Open langgraph.json at the project root and add a checkpointer object with a serde object inside it.
+      - Set checkpointer.serde.pickle_fallback to false; Agent Server falls back to pickle unless this key is false.
+      - Set LANGGRAPH_STRICT_MSGPACK=true as an environment variable on the deployment, so msgpack rebuilds only its built-in safe types instead of any type with a warning.
+      - Leave allowed_json_modules out of serde, so only the LangChain-safe defaults are deserialized.
+      - For each of your own state classes that a resumed run must rebuild, add one [<package>, <module>, <ClassName>] entry to allowed_json_modules, and never set it to true.
+      - In a Python process you run yourself, pass JsonPlusSerializer(pickle_fallback=False) as serde to the checkpoint saver and run it with LANGGRAPH_STRICT_MSGPACK=true.
+      - Redeploy, then resume one existing thread and read its state to confirm its checkpoints still load.
+    code:
+      - lang: json
+        label: langgraph.json, checkpointer.serde
+        url: https://docs.langchain.com/langsmith/cli
+        text: |
+          {
+            "dependencies": ["."],
+            "graphs": {
+              "agent": "./agent.py:graph"
+            },
+            "checkpointer": {
+              "serde": {
+                "pickle_fallback": false
+              }
+            }
+          }
+      - lang: python
+        label: Python, JsonPlusSerializer without pickle
+        url: https://docs.langchain.com/oss/python/langgraph/checkpointers
+        text: |
+          from langgraph.checkpoint.postgres import PostgresSaver
+          from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+          from langgraph.graph import StateGraph
+          from psycopg import Connection
+          from psycopg.rows import dict_row
+
+          DB_URI = "postgresql://<db-user>@<db-host>:5432/<db-name>?sslmode=verify-full"
+
+
+          def compile_without_pickle(builder: StateGraph):
+              serde = JsonPlusSerializer(pickle_fallback=False)
+              conn = Connection.connect(DB_URI, autocommit=True, prepare_threshold=0, row_factory=dict_row)
+              checkpointer = PostgresSaver(conn, serde=serde)
+              checkpointer.setup()
+              return builder.compile(checkpointer=checkpointer)
+    note: "langgraph-checkpoint 4.3.2 still rebuilds unregistered msgpack types with only a logged warning unless LANGGRAPH_STRICT_MSGPACK=true is set, and the JS JsonPlusSerializer takes no options, so there is no TypeScript block."
+  dataTtl:
+    verified: "2026-12-05"
+    steps:
+      - Open langgraph.json at the project root.
+      - Add a checkpointer.ttl object with strategy set to "delete".
+      - Set checkpointer.ttl.default_ttl to 43200 (30 days in minutes).
+      - Add a store.ttl object and set refresh_on_read to false, so a get or search does not extend an item's life.
+      - Set store.ttl.default_ttl to the memory's retention period in minutes, for example 10080 for seven days, and set store.ttl.sweep_interval_minutes, for example 120, since the CLI reference says store items are not swept by default.
+      - Deploy the new revision, or restart with langgraph up, so the TTLs take effect.
+      - For threads created before the change, call client.threads.update(<thread_id>, metadata={}, ttl=43200) from langgraph-sdk, or delete them, because the delete strategy is not applied retroactively.
+      - For store items written before the change, remove them with client.store.delete_item(<namespace>, key=<key>), because default_ttl applies only to new items.
+    code:
+      - lang: json
+        label: langgraph.json, checkpointer.ttl and store.ttl
+        url: https://docs.langchain.com/langsmith/configure-ttl
+        text: |
+          {
+            "dependencies": ["."],
+            "graphs": {
+              "agent": "./agent.py:graph"
+            },
+            "checkpointer": {
+              "ttl": {
+                "strategy": "delete",
+                "default_ttl": 43200
+              }
+            },
+            "store": {
+              "ttl": {
+                "refresh_on_read": false,
+                "sweep_interval_minutes": 120,
+                "default_ttl": 10080
+              }
+            }
+          }
+    note: The delete window starts when the TTL is applied and does not refresh with activity, and a per-thread ttl passed to client.threads.create overrides the default for that thread.
+  humanInTheLoop:
+    verified: "2026-12-05"
+    steps:
+      - Pin langchain>=1.4.6 in Python or langchain>=1.5.18 in JS, and give the agent a persistent checkpointer (Agent Server supplies one).
+      - List every tool that changes records, moves money or sends data out.
+      - Add HumanInTheLoopMiddleware (JS humanInTheLoopMiddleware) to the agent's middleware list.
+      - In interrupt_on (JS interruptOn), map each listed tool name to allowed_decisions ["approve", "reject"].
+      - Set interrupt_mode="per_call" (JS interruptMode "per_call").
+      - Leave out the when predicate, or use only one that returns the same answer for the same tool name and arguments on every call.
+      - In the reviewer's screen, read each interrupt's tool name and args from result.interrupts (JS __interrupt__) and answer it by interrupt ID with {"type":"approve"} or {"type":"reject","message":"<reason>"}.
+      - Resume with Command(resume={<interrupt_id>:<decision>}) on the same thread_id, and never answer a denial with the respond decision.
+    code:
+      - lang: python
+        label: Python, per_call approval
+        url: https://docs.langchain.com/oss/python/langchain/human-in-the-loop
+        text: |
+          from langchain.agents import create_agent
+          from langchain.agents.middleware import HumanInTheLoopMiddleware
+          from langchain.tools import BaseTool
+          from langchain_core.runnables import RunnableConfig
+          from langgraph.checkpoint.base import BaseCheckpointSaver
+          from langgraph.types import Command
+
+
+          def build_agent(tools: list[BaseTool], consequential: list[str], checkpointer: BaseCheckpointSaver):
+              return create_agent(
+                  model="<provider:model>",
+                  tools=tools,
+                  middleware=[
+                      HumanInTheLoopMiddleware(
+                          interrupt_on={name: {"allowed_decisions": ["approve", "reject"]} for name in consequential},
+                          interrupt_mode="per_call",
+                      )
+                  ],
+                  checkpointer=checkpointer,
+              )
+
+
+          def answer(agent, config: RunnableConfig, interrupt_id: str, approved: bool, reason: str):
+              decision = {"type": "approve"} if approved else {"type": "reject", "message": reason}
+              return agent.invoke(Command(resume={interrupt_id: decision}), config=config, version="v2")
+      - lang: typescript
+        label: TypeScript, per_call approval
+        url: https://docs.langchain.com/oss/javascript/langchain/human-in-the-loop
+        text: |
+          import { Command, type BaseCheckpointSaver } from "@langchain/langgraph";
+          import type { StructuredToolInterface } from "@langchain/core/tools";
+          import { createAgent, humanInTheLoopMiddleware } from "langchain";
+
+          export function buildAgent(
+            tools: StructuredToolInterface[],
+            consequential: string[],
+            checkpointer: BaseCheckpointSaver,
+          ) {
+            return createAgent({
+              model: "<provider:model>",
+              tools,
+              middleware: [
+                humanInTheLoopMiddleware({
+                  interruptOn: Object.fromEntries(
+                    consequential.map((name) => [name, { allowedDecisions: ["approve", "reject"] as const }]),
+                  ),
+                  interruptMode: "per_call",
+                }),
+              ],
+              checkpointer,
+            });
+          }
+
+          export async function answer(
+            agent: ReturnType<typeof buildAgent>,
+            threadId: string,
+            interruptId: string,
+            approved: boolean,
+            reason: string,
+          ) {
+            const decision = approved ? { type: "approve" } : { type: "reject", message: reason };
+            return agent.invoke(new Command({ resume: { [interruptId]: decision } }), {
+              configurable: { thread_id: threadId },
+            });
+          }
+    note: The when predicate runs again on resume, so one that returns False the second time runs the tool and ignores the reviewer's reject.
+  toolPolicyMiddleware:
+    verified: "2026-12-05"
+    steps:
+      - List each consequential tool with the permission a caller must hold and the argument values it may take, and list the read-only tools that need no rule.
+      - Return those permissions from the @auth.authenticate handler (JS authenticate), so Agent Server attaches them to every run.
+      - Add an AgentMiddleware subclass that implements both wrap_tool_call and awrap_tool_call (JS createMiddleware with wrapToolCall); Agent Server runs the agent on the async path.
+      - In the hook, read the tool name and args from request.tool_call (JS request.toolCall).
+      - Read the caller from request.runtime.server_info.user (JS request.runtime.configurable.langgraph_auth_permissions) and refuse when no caller is present.
+      - When the tool has no rule, or the caller lacks the permission, or the args fail the check, return a ToolMessage with status "error" and the call's tool_call_id without calling handler.
+      - Call handler(request) only when the rule passes or the tool is on the read-only list.
+      - Pass the middleware in create_agent(middleware=[...]) (JS createAgent({ middleware })).
+      - In a hand-built Python StateGraph, pass the same check as ToolNode(tools, wrap_tool_call=..., awrap_tool_call=...).
+      - Call a forbidden tool as a caller without the permission and confirm the thread holds the refusal ToolMessage and the tool had no effect.
+    code:
+      - lang: python
+        label: Python, AgentMiddleware tool policy
+        url: https://github.com/langchain-ai/langchain/blob/master/libs/langchain_v1/langchain/agents/middleware/types.py
+        text: |
+          from collections.abc import Awaitable, Callable
+          from typing import Any
+
+          from langchain.agents.middleware import AgentMiddleware
+          from langchain.messages import ToolMessage
+          from langchain.tools.tool_node import ToolCallRequest
+          from langgraph.types import Command
+
+          READ_ONLY = {"<read-tool-name>"}
+          # Tool name -> (permission the caller must hold, check on the call's arguments).
+          RULES: dict[str, tuple[str, Callable[[dict[str, Any]], bool]]] = {
+              "<write-tool-name>": ("<permission>", lambda args: args.get("<arg-name>") in {"<allowed-value>"}),
+          }
+
+
+          class ToolPolicyMiddleware(AgentMiddleware):
+              def _refusal(self, request: ToolCallRequest) -> ToolMessage | None:
+                  name = request.tool_call["name"]
+                  if name in READ_ONLY:
+                      return None
+                  server_info = request.runtime.server_info if request.runtime else None
+                  user = server_info.user if server_info else None
+                  rule = RULES.get(name)
+                  if user is not None and rule is not None:
+                      permission, args_ok = rule
+                      if permission in user.permissions and args_ok(request.tool_call["args"]):
+                          return None
+                  return ToolMessage(
+                      content=f"Refused by policy: {name} is not permitted for this caller.",
+                      tool_call_id=request.tool_call["id"],
+                      name=name,
+                      status="error",
+                  )
+
+              def wrap_tool_call(
+                  self,
+                  request: ToolCallRequest,
+                  handler: Callable[[ToolCallRequest], ToolMessage | Command],
+              ) -> ToolMessage | Command:
+                  refusal = self._refusal(request)
+                  return refusal if refusal is not None else handler(request)
+
+              async def awrap_tool_call(
+                  self,
+                  request: ToolCallRequest,
+                  handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
+              ) -> ToolMessage | Command:
+                  refusal = self._refusal(request)
+                  return refusal if refusal is not None else await handler(request)
+      - lang: typescript
+        label: TypeScript, createMiddleware wrapToolCall
+        url: https://docs.langchain.com/oss/javascript/langchain/middleware/custom
+        text: |
+          import { createMiddleware, ToolMessage } from "langchain";
+
+          const READ_ONLY = new Set(["<read-tool-name>"]);
+          // Tool name -> permission the caller must hold and a check on the call's arguments.
+          const RULES = new Map<string, { permission: string; argsOk: (args: Record<string, unknown>) => boolean }>([
+            ["<write-tool-name>", { permission: "<permission>", argsOk: (args) => args["<arg-name>"] === "<allowed-value>" }],
+          ]);
+
+          export const toolPolicy = createMiddleware({
+            name: "ToolPolicyMiddleware",
+            wrapToolCall: async (request, handler) => {
+              const name = request.toolCall.name;
+              if (READ_ONLY.has(name)) return handler(request);
+              const held = request.runtime.configurable?.langgraph_auth_permissions;
+              const permissions = Array.isArray(held) ? held.map(String) : [];
+              const rule = RULES.get(name);
+              if (rule && permissions.includes(rule.permission) && rule.argsOk(request.toolCall.args)) {
+                return handler(request);
+              }
+              return new ToolMessage({
+                content: `Refused by policy: ${name} is not permitted for this caller.`,
+                tool_call_id: request.toolCall.id ?? "",
+                name,
+                status: "error",
+              });
+            },
+          });
+    note: "A wrap_tool_call defined without awrap_tool_call raises NotImplementedError on the async path Agent Server uses, and the JS server puts the authenticate handler's permissions on config.configurable.langgraph_auth_permissions (langgraph-api src/utils/run-auth.mts)."
+  perAgentTools:
+    verified: "2026-12-05"
+    steps:
+      - For each specialist, list the tools its task needs and nothing more.
+      - Build each specialist with create_agent(model=..., tools=[...]) (JS createAgent({ model, tools })) holding only its own list.
+      - Wrap each specialist as a tool with @tool (JS tool()) whose one argument is the task description, and pass only that text as the specialist's user message.
+      - Give the supervisor only the wrapped specialist tools, not the specialists' own tools.
+      - Map each specialist tool that writes to the permission a caller must hold.
+      - Add an AgentMiddleware with wrap_model_call and awrap_model_call (JS createMiddleware with wrapModelCall) to the supervisor that drops tools whose permission the caller does not hold, with request.override(tools=...) (JS handler({ ...request, tools })).
+      - Read the caller's permissions from request.runtime.server_info.user (JS request.runtime.configurable.langgraph_auth_permissions).
+      - Run the supervisor as a caller without the write permission and confirm the trace shows the write specialist absent from the model's tool list.
+    code:
+      - lang: python
+        label: Python, specialists and a grant filter
+        url: https://docs.langchain.com/oss/python/langchain/multi-agent/subagents
+        text: |
+          from collections.abc import Awaitable, Callable
+
+          from langchain.agents import create_agent
+          from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
+          from langchain.tools import BaseTool, tool
+
+          # Specialist tool name -> permission the caller must hold to be offered it.
+          GRANTS = {"update_records": "<write-permission>"}
+
+
+          class GrantFilter(AgentMiddleware):
+              def _filter(self, request: ModelRequest) -> ModelRequest:
+                  server_info = request.runtime.server_info if request.runtime else None
+                  held = set(server_info.user.permissions) if server_info and server_info.user else set()
+
+                  def allowed(t) -> bool:
+                      needed = GRANTS.get(getattr(t, "name", ""))
+                      return needed is None or needed in held
+
+                  return request.override(tools=[t for t in request.tools if allowed(t)])
+
+              def wrap_model_call(self, request: ModelRequest, handler: Callable[[ModelRequest], ModelResponse]):
+                  return handler(self._filter(request))
+
+              async def awrap_model_call(
+                  self, request: ModelRequest, handler: Callable[[ModelRequest], Awaitable[ModelResponse]]
+              ):
+                  return await handler(self._filter(request))
+
+
+          def build_supervisor(read_tools: list[BaseTool], write_tools: list[BaseTool]):
+              researcher = create_agent(model="<provider:model>", tools=read_tools)
+              writer = create_agent(model="<provider:model>", tools=write_tools)
+
+              @tool("research", description="Research a topic and return findings")
+              def research(task: str) -> str:
+                  result = researcher.invoke({"messages": [{"role": "user", "content": task}]})
+                  return result["messages"][-1].content
+
+              @tool("update_records", description="Make one described change to the records")
+              def update_records(task: str) -> str:
+                  result = writer.invoke({"messages": [{"role": "user", "content": task}]})
+                  return result["messages"][-1].content
+
+              return create_agent(
+                  model="<provider:model>",
+                  tools=[research, update_records],
+                  middleware=[GrantFilter()],
+              )
+      - lang: typescript
+        label: TypeScript, specialists and a grant filter
+        url: https://docs.langchain.com/oss/javascript/langchain/multi-agent/subagents
+        text: |
+          import type { StructuredToolInterface } from "@langchain/core/tools";
+          import { createAgent, createMiddleware, tool } from "langchain";
+          import { z } from "zod";
+
+          // Specialist tool name -> permission the caller must hold to be offered it.
+          const GRANTS = new Map<string, string>([["update_records", "<write-permission>"]]);
+
+          const grantFilter = createMiddleware({
+            name: "GrantFilter",
+            wrapModelCall: (request, handler) => {
+              const held = request.runtime.configurable?.langgraph_auth_permissions;
+              const permissions = new Set(Array.isArray(held) ? held.map(String) : []);
+              const tools = request.tools.filter((t) => {
+                const name = "name" in t && typeof t.name === "string" ? t.name : "";
+                const needed = GRANTS.get(name);
+                return needed === undefined || permissions.has(needed);
+              });
+              return handler({ ...request, tools });
+            },
+          });
+
+          function asTool(agent: ReturnType<typeof createAgent>, name: string, description: string) {
+            return tool(
+              async ({ task }) => {
+                const result = await agent.invoke({ messages: [{ role: "user", content: task }] });
+                return String(result.messages.at(-1)?.content ?? "");
+              },
+              { name, description, schema: z.object({ task: z.string() }) },
+            );
+          }
+
+          export function buildSupervisor(readTools: StructuredToolInterface[], writeTools: StructuredToolInterface[]) {
+            const researcher = createAgent({ model: "<provider:model>", tools: readTools });
+            const writer = createAgent({ model: "<provider:model>", tools: writeTools });
+            return createAgent({
+              model: "<provider:model>",
+              tools: [
+                asTool(researcher, "research", "Research a topic and return findings"),
+                asTool(writer, "update_records", "Make one described change to the records"),
+              ],
+              middleware: [grantFilter],
+            });
+          }
+    note: The grant filter only changes what the model is offered, so keep the tool policy check on the write specialist's own tools as well.
+  mcpToolList:
+    verified: "2026-12-05"
+    steps:
+      - Pin langchain[mcp]>=1.4.0 in Python or @langchain/mcp-adapters>=2.0 in JS.
+      - Write the approved MCP tool names for each server; in JS and with a Python ClientGroup or MCPConfig, use the server-prefixed names such as <server>_<tool>.
+      - Fix each MCPAdapter target in code as an https URL string or a pathlib.Path (JS a url entry under servers).
+      - Never build a target or a servers entry from state, a user-editable setting or model output.
+      - In JS, leave prefixToolNameWithServerName unset, which defaults to true, so the approved names keep their server prefix.
+      - Call list_tools() (JS listTools()) and keep only the tools whose name is on the approved list.
+      - Pass only the filtered tools to create_agent (JS createAgent), and in JS close the adapter with await adapter.close() when the agent is done.
+      - Add a new server tool to the agent only by adding its name to the approved list in a reviewed change.
+    code:
+      - lang: python
+        label: Python, MCPAdapter with an approved list
+        url: https://docs.langchain.com/oss/python/langchain/mcp/tools
+        text: |
+          from langchain.agents import create_agent
+          from langchain.mcp import MCPAdapter
+
+          SERVER_URL = "https://<mcp-host>/mcp"
+          APPROVED = {"<tool-name>", "<other-tool-name>"}
+
+
+          async def build_agent():
+              async with MCPAdapter(SERVER_URL) as adapter:
+                  listed = await adapter.list_tools()
+              tools = [t for t in listed if t.name in APPROVED]
+              return create_agent("<provider:model>", tools)
+      - lang: typescript
+        label: TypeScript, MCPAdapter with an approved list
+        url: https://docs.langchain.com/oss/javascript/langchain/mcp/tools
+        text: |
+          import { MCPAdapter } from "@langchain/mcp-adapters";
+          import { createAgent } from "langchain";
+
+          const APPROVED = new Set(["crm_<tool-name>", "crm_<other-tool-name>"]);
+
+          export async function buildAgent() {
+            const adapter = new MCPAdapter({
+              servers: { crm: { url: "https://<mcp-host>/mcp" } },
+            });
+            const tools = (await adapter.listTools()).filter((tool) => APPROVED.has(tool.name));
+            const agent = createAgent({ model: "<provider:model>", tools });
+            return { agent, adapter };
+          }
+    note: The first listTools argument in JS selects server names, not tool names, so the approved list is applied by filtering tool.name after discovery.
+  guardrailHooks:
+    verified: "2026-12-05"
+    steps:
+      - Expose your injection classifier as one screening call the agent process can reach, returning whether a text is flagged.
+      - List the tools whose results carry external content, such as web fetches, MCP tools and subagent tools.
+      - Add an AgentMiddleware with a before_agent hook decorated @hook_config(can_jump_to=["end"]) (JS beforeAgent with canJumpTo ["end"]).
+      - In before_agent, send the newest human message to the classifier and, on a hit, return an assistant message with jump_to "end" (JS jumpTo "end").
+      - In the same middleware, implement wrap_tool_call and awrap_tool_call (JS wrapToolCall) that call handler, then send the result of each listed tool to the classifier.
+      - On a hit or a classifier error, return a replacement ToolMessage with status "error" and the same tool_call_id in place of the result.
+      - Pass the middleware first in create_agent(middleware=[...]) (JS createAgent({ middleware })), and add it to every subagent.
+      - Send a request with a known injection string and a tool result containing one, and confirm the run ends and the result is replaced.
+    code:
+      - lang: python
+        label: Python, before_agent and tool-result screen
+        url: https://docs.langchain.com/oss/python/langchain/guardrails
+        text: |
+          import asyncio
+          import json
+          import urllib.request
+          from collections.abc import Awaitable, Callable
+          from typing import Any
+
+          from langchain.agents.middleware import AgentMiddleware, AgentState, hook_config
+          from langchain.messages import ToolMessage
+          from langchain.tools.tool_node import ToolCallRequest
+          from langgraph.runtime import Runtime
+          from langgraph.types import Command
+
+          EXTERNAL_CONTENT_TOOLS = {"<web-fetch-tool>", "<mcp-tool-name>", "<subagent-tool>"}
+          SCREEN_URL = "https://<classifier-host>/v1/screen"
+          WITHHELD = "[content withheld: flagged by the injection screen]"
+
+
+          def flagged(text: str) -> bool:
+              request = urllib.request.Request(
+                  SCREEN_URL,
+                  data=json.dumps({"text": text}).encode(),
+                  headers={"Content-Type": "application/json"},
+              )
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  return bool(json.load(response)["flagged"])
+
+
+          class InjectionGuard(AgentMiddleware):
+              @hook_config(can_jump_to=["end"])
+              def before_agent(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
+                  humans = [m for m in state["messages"] if m.type == "human"]
+                  if humans and flagged(str(humans[-1].content)):
+                      return {
+                          "messages": [{"role": "assistant", "content": "This request was blocked by the injection screen."}],
+                          "jump_to": "end",
+                      }
+                  return None
+
+              def _screen(self, request: ToolCallRequest, result: ToolMessage | Command) -> ToolMessage | Command:
+                  if request.tool_call["name"] not in EXTERNAL_CONTENT_TOOLS or not isinstance(result, ToolMessage):
+                      return result
+                  try:
+                      hit = flagged(str(result.content))
+                  except Exception:
+                      hit = True
+                  if not hit:
+                      return result
+                  return ToolMessage(content=WITHHELD, tool_call_id=result.tool_call_id, name=result.name, status="error")
+
+              def wrap_tool_call(
+                  self,
+                  request: ToolCallRequest,
+                  handler: Callable[[ToolCallRequest], ToolMessage | Command],
+              ) -> ToolMessage | Command:
+                  return self._screen(request, handler(request))
+
+              async def awrap_tool_call(
+                  self,
+                  request: ToolCallRequest,
+                  handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command]],
+              ) -> ToolMessage | Command:
+                  result = await handler(request)
+                  return await asyncio.to_thread(self._screen, request, result)
+      - lang: typescript
+        label: TypeScript, beforeAgent and tool-result screen
+        url: https://docs.langchain.com/oss/javascript/langchain/guardrails
+        text: |
+          import { AIMessage, createMiddleware, ToolMessage } from "langchain";
+
+          const EXTERNAL_CONTENT_TOOLS = new Set(["<web-fetch-tool>", "<mcp-tool-name>", "<subagent-tool>"]);
+          const SCREEN_URL = "https://<classifier-host>/v1/screen";
+          const WITHHELD = "[content withheld: flagged by the injection screen]";
+
+          const asText = (content: unknown) => (typeof content === "string" ? content : JSON.stringify(content));
+
+          async function flagged(text: string): Promise<boolean> {
+            const response = await fetch(SCREEN_URL, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text }),
+              signal: AbortSignal.timeout(10_000),
+            });
+            if (!response.ok) throw new Error(`screen returned ${response.status}`);
+            const body = (await response.json()) as { flagged?: boolean };
+            return body.flagged === true;
+          }
+
+          export const injectionGuard = createMiddleware({
+            name: "InjectionGuard",
+            beforeAgent: {
+              canJumpTo: ["end"],
+              hook: async (state) => {
+                const humans = state.messages.filter((m) => m.type === "human");
+                const last = humans.at(-1);
+                if (last && (await flagged(asText(last.content)))) {
+                  return {
+                    messages: [new AIMessage("This request was blocked by the injection screen.")],
+                    jumpTo: "end",
+                  };
+                }
+                return;
+              },
+            },
+            wrapToolCall: async (request, handler) => {
+              const result = await handler(request);
+              if (!EXTERNAL_CONTENT_TOOLS.has(request.toolCall.name) || !ToolMessage.isInstance(result)) return result;
+              let hit = true;
+              try {
+                hit = await flagged(asText(result.content));
+              } catch {
+                hit = true;
+              }
+              if (!hit) return result;
+              return new ToolMessage({
+                content: WITHHELD,
+                tool_call_id: result.tool_call_id,
+                name: result.name,
+                status: "error",
+              });
+            },
+          });
+    note: LangChain ships no injection classifier, so the screen is only as good as the classifier behind SCREEN_URL, and a tool that returns a Command instead of a ToolMessage passes unscreened.
+  piiMiddleware:
+    verified: "2026-12-05"
+    steps:
+      - Pin langchain>=1.3.2 in Python, so apply_to_output also redacts the streamed output.
+      - Add PIIMiddleware("email"), PIIMiddleware("credit_card") and PIIMiddleware("ip") (JS piiMiddleware("email") and so on) to the agent's middleware list.
+      - Add one PIIMiddleware per national identifier you handle, with a custom type name and a detector regex string for its format.
+      - Add one PIIMiddleware("api_key") with a detector regex string for each API key format your systems issue.
+      - On every instance, set apply_to_input=True, apply_to_output=True and apply_to_tool_results=True (JS applyToInput, applyToOutput, applyToToolResults).
+      - Leave strategy at "redact", so matches become [REDACTED_<TYPE>].
+      - Pass the same list to every subagent's create_agent (JS createAgent).
+      - Send a request whose tool result and reply both carry a test email address and a test key, and confirm the trace and the client show only the redaction markers.
+    code:
+      - lang: python
+        label: Python, PIIMiddleware on input, output and tools
+        url: https://docs.langchain.com/oss/python/langchain/middleware/built-in
+        text: |
+          from langchain.agents import create_agent
+          from langchain.agents.middleware import PIIMiddleware
+          from langchain.tools import BaseTool
+
+          SCOPE = {"apply_to_input": True, "apply_to_output": True, "apply_to_tool_results": True}
+
+
+          def pii_middleware() -> list[PIIMiddleware]:
+              return [
+                  PIIMiddleware("email", strategy="redact", **SCOPE),
+                  PIIMiddleware("credit_card", strategy="redact", **SCOPE),
+                  PIIMiddleware("ip", strategy="redact", **SCOPE),
+                  PIIMiddleware("<national-id-type>", detector=r"<national-id-regex>", strategy="redact", **SCOPE),
+                  PIIMiddleware("api_key", detector=r"<api-key-regex>", strategy="redact", **SCOPE),
+              ]
+
+
+          def build_agent(tools: list[BaseTool]):
+              return create_agent(model="<provider:model>", tools=tools, middleware=pii_middleware())
+      - lang: typescript
+        label: TypeScript, piiMiddleware on input, output and tools
+        url: https://docs.langchain.com/oss/javascript/langchain/middleware/built-in
+        text: |
+          import type { StructuredToolInterface } from "@langchain/core/tools";
+          import { createAgent, piiMiddleware } from "langchain";
+
+          const scope = { strategy: "redact", applyToInput: true, applyToOutput: true, applyToToolResults: true } as const;
+
+          export function piiMiddlewares() {
+            return [
+              piiMiddleware("email", scope),
+              piiMiddleware("credit_card", scope),
+              piiMiddleware("ip", scope),
+              piiMiddleware("<national-id-type>", { ...scope, detector: "<national-id-regex>" }),
+              piiMiddleware("api_key", { ...scope, detector: "<api-key-regex>" }),
+            ];
+          }
+
+          export function buildAgent(tools: StructuredToolInterface[]) {
+            return createAgent({ model: "<provider:model>", tools, middleware: piiMiddlewares() });
+          }
+    note: "In Python, apply_to_output also redacts streamed text, tool-call args and state snapshots from langchain 1.3.2, while the JS page documents applyToOutput only as a check on AI messages after the model call."
+  recursionLimit:
+    verified: "2026-12-05"
+    steps:
+      - Find the longest legitimate run of each graph and read its last langgraph_step from the run metadata in its trace.
+      - Set the limit a small margin above that step count.
+      - Pass it as recursion_limit at the top level of every run's config, not under configurable (JS recursionLimit).
+      - For runs on Agent Server, pass config={"recursion_limit":<n>} on client.runs.create, client.runs.wait or client.runs.stream.
+      - On a Python Agent Server, also set LANGGRAPH_DEFAULT_RECURSION_LIMIT to the same value as an environment variable on the deployment, or in the env mapping of langgraph.json.
+      - Catch GraphRecursionError where the run is started, and record it as a failed run rather than retrying it.
+      - Run a test input that loops and confirm it stops with GraphRecursionError at the limit.
+    code:
+      - lang: json
+        label: langgraph.json, server-wide default
+        url: https://docs.langchain.com/langsmith/env-var-cloud
+        text: |
+          {
+            "dependencies": ["."],
+            "graphs": {
+              "agent": "./agent.py:graph"
+            },
+            "env": {
+              "LANGGRAPH_DEFAULT_RECURSION_LIMIT": "50"
+            }
+          }
+      - lang: python
+        label: Python, recursion_limit on every run
+        url: https://docs.langchain.com/oss/python/langgraph/graph-api-control-flow
+        text: |
+          from langgraph.errors import GraphRecursionError
+          from langgraph.graph.state import CompiledStateGraph
+          from langgraph_sdk import get_client
+
+          RECURSION_LIMIT = 50  # replace with the longest legitimate run's step count plus a small margin
+
+
+          def run_local(graph: CompiledStateGraph, inputs: dict, thread_id: str):
+              config = {"recursion_limit": RECURSION_LIMIT, "configurable": {"thread_id": thread_id}}
+              try:
+                  return graph.invoke(inputs, config)
+              except GraphRecursionError:
+                  raise RuntimeError(f"Run on thread {thread_id} stopped at the recursion limit") from None
+
+
+          async def run_on_server(thread_id: str, inputs: dict):
+              client = get_client(url="https://<deployment-host>")
+              return await client.runs.wait(
+                  thread_id,
+                  "<assistant-id>",
+                  input=inputs,
+                  config={"recursion_limit": RECURSION_LIMIT},
+              )
+      - lang: typescript
+        label: TypeScript, recursionLimit on every run
+        url: https://docs.langchain.com/oss/javascript/langgraph/graph-api-control-flow
+        text: |
+          import { GraphRecursionError } from "@langchain/langgraph";
+          import { Client } from "@langchain/langgraph-sdk";
+
+          const RECURSION_LIMIT = 50; // replace with the longest legitimate run's step count plus a small margin
+
+          export async function runLocal(
+            graph: { invoke: (input: unknown, config: object) => Promise<unknown> },
+            input: unknown,
+            threadId: string,
+          ) {
+            try {
+              return await graph.invoke(input, { recursionLimit: RECURSION_LIMIT, configurable: { thread_id: threadId } });
+            } catch (error) {
+              if (error instanceof GraphRecursionError) {
+                throw new Error(`Run on thread ${threadId} stopped at the recursion limit`);
+              }
+              throw error;
+            }
+          }
+
+          export async function runOnServer(threadId: string, input: Record<string, unknown>) {
+            const client = new Client({ apiUrl: "https://<deployment-host>" });
+            return client.runs.wait(threadId, "<assistant-id>", {
+              input,
+              config: { recursion_limit: RECURSION_LIMIT },
+            });
+          }
+    note: "The JS library and JS Agent Server (@langchain/langgraph-api 1.9.0) do not read LANGGRAPH_DEFAULT_RECURSION_LIMIT, so a JS graph keeps the default of 25 unless each run passes recursionLimit or the exported graph is bound with withConfig({ recursionLimit })."
+  callLimits:
+    verified: "2026-12-05"
+    steps:
+      - For each agent and subagent, read the model call count of its longest legitimate run from its trace and set run_limit a small margin above it.
+      - Add ModelCallLimitMiddleware(run_limit=<n>, exit_behavior="end") (JS modelCallLimitMiddleware({ runLimit, exitBehavior "end" })) to every agent and subagent.
+      - List the expensive or external tools and the most calls each needs in one run.
+      - Add one ToolCallLimitMiddleware(tool_name=<tool>, run_limit=<n>, exit_behavior="error") per listed tool (JS toolCallLimitMiddleware({ toolName, runLimit, exitBehavior "error" })).
+      - Use "error" rather than "end" for tool limits, because in JS "end" throws a plain Error when other tool calls are pending (Python langchain 1.5.2 no longer raises there, despite the docs).
+      - Build fresh middleware instances for each agent rather than sharing one instance between agents.
+      - Run a test that calls a limited tool more often than allowed and confirm the run stops with ToolCallLimitExceededError.
+    code:
+      - lang: python
+        label: Python, model and tool call limits
+        url: https://docs.langchain.com/oss/python/langchain/middleware/built-in
+        text: |
+          from langchain.agents import create_agent
+          from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
+          from langchain.tools import BaseTool
+
+          MODEL_RUN_LIMIT = 15  # replace with the longest legitimate run's model calls plus a small margin
+          # Expensive or external tool name -> calls allowed in one run.
+          TOOL_RUN_LIMITS = {"<web-fetch-tool>": 5, "<send-email-tool>": 1}
+
+
+          def call_limits() -> list:
+              return [
+                  ModelCallLimitMiddleware(run_limit=MODEL_RUN_LIMIT, exit_behavior="end"),
+                  *(
+                      ToolCallLimitMiddleware(tool_name=name, run_limit=limit, exit_behavior="error")
+                      for name, limit in TOOL_RUN_LIMITS.items()
+                  ),
+              ]
+
+
+          def build_agent(tools: list[BaseTool]):
+              return create_agent(model="<provider:model>", tools=tools, middleware=call_limits())
+      - lang: typescript
+        label: TypeScript, model and tool call limits
+        url: https://docs.langchain.com/oss/javascript/langchain/middleware/built-in
+        text: |
+          import type { StructuredToolInterface } from "@langchain/core/tools";
+          import { createAgent, modelCallLimitMiddleware, toolCallLimitMiddleware } from "langchain";
+
+          const MODEL_RUN_LIMIT = 15; // replace with the longest legitimate run's model calls plus a small margin
+          // Expensive or external tool name -> calls allowed in one run.
+          const TOOL_RUN_LIMITS: Record<string, number> = { "<web-fetch-tool>": 5, "<send-email-tool>": 1 };
+
+          export function callLimits() {
+            return [
+              modelCallLimitMiddleware({ runLimit: MODEL_RUN_LIMIT, exitBehavior: "end" }),
+              ...Object.entries(TOOL_RUN_LIMITS).map(([toolName, runLimit]) =>
+                toolCallLimitMiddleware({ toolName, runLimit, exitBehavior: "error" }),
+              ),
+            ];
+          }
+
+          export function buildAgent(tools: StructuredToolInterface[]) {
+            return createAgent({ model: "<provider:model>", tools, middleware: callLimits() });
+          }
+    note: Model call limits default to exit_behavior "end" but tool call limits default to "continue", which only returns an error message to the model and lets the run go on.
+  bgJobTimeout:
+    verified: "2026-12-05"
+    steps:
+      - Read the duration of the longest legitimate background run of each graph on the deployment and add a small margin.
+      - Set BG_JOB_TIMEOUT_SECS to that number of seconds as an environment variable on the deployment, or in the env mapping of langgraph.json.
+      - List every node that writes to another system and check whether running it twice repeats the effect.
+      - If every such node is idempotent, leave BG_JOB_MAX_RETRIES at 3; otherwise set it to 1, since the count includes the first attempt.
+      - Redeploy the revision so the new values take effect.
+      - Start a test run that sleeps past the timeout and confirm it ends with status timeout.
+    code:
+      - lang: json
+        label: langgraph.json, background run timeout and attempts
+        url: https://docs.langchain.com/langsmith/env-var-cloud
+        text: |
+          {
+            "dependencies": ["."],
+            "graphs": {
+              "agent": "./agent.py:graph"
+            },
+            "env": {
+              "BG_JOB_TIMEOUT_SECS": "1800",
+              "BG_JOB_MAX_RETRIES": "1"
+            }
+          }
+    note: "On Cloud the client connection still ends after one hour, so a client of a longer run must rejoin it through POST /threads/{thread_id}/runs/{run_id}/stream to read its output."
+  shellExecutionPolicy:
+    verified: "2026-12-05"
+    steps:
+      - Run Docker on the agent host in rootless mode with AppArmor or SELinux, since the policy's guarantees depend on the daemon's configuration.
+      - Pass execution_policy=DockerExecutionPolicy(...) to ShellToolMiddleware instead of the default HostExecutionPolicy.
+      - Set network_enabled=False, which adds --network none to the container.
+      - Set read_only_rootfs=True, which adds --read-only.
+      - Set user to a non-root UID and GID, such as "<uid>:<gid>".
+      - Leave extra_run_args empty, so no volume or capability is added.
+      - Leave workspace_root unset, so the session uses a temporary directory that is not mounted into the container.
+      - Ask the agent to run id and to write a file under /etc, and confirm a non-zero UID and a read-only file system error.
+    code:
+      - lang: python
+        label: Python, DockerExecutionPolicy hardened
+        url: https://reference.langchain.com/python/langchain/agents/middleware/shell_tool/DockerExecutionPolicy
+        text: |
+          from langchain.agents import create_agent
+          from langchain.agents.middleware import DockerExecutionPolicy, ShellToolMiddleware
+
+          shell = ShellToolMiddleware(
+              execution_policy=DockerExecutionPolicy(
+                  network_enabled=False,
+                  read_only_rootfs=True,
+                  user="<uid>:<gid>",
+              ),
+          )
+
+          agent = create_agent(model="<provider:model>", tools=[], middleware=[shell])
+    note: The JS langchain package has no ShellToolMiddleware, and persistent shell sessions do not work with human-in-the-loop interrupts.
+  webhookUrlPolicy:
+    verified: "2026-12-05"
+    steps:
+      - Run Agent Server with langgraph-api 0.10.0 or later, so webhooks.url is available and disable_loopback defaults to true.
+      - Open langgraph.json at the project root and add a webhooks object with a url object inside it.
+      - Set webhooks.url.allowed_domains to the exact hostnames of the firm's webhook receivers.
+      - Set webhooks.url.require_https to true.
+      - Set webhooks.url.disable_loopback to true.
+      - Redeploy the revision.
+      - Create a run whose webhook points at an unlisted host and one that uses http://, and confirm the server rejects both.
+    code:
+      - lang: json
+        label: langgraph.json, webhooks.url
+        url: https://docs.langchain.com/langsmith/use-webhooks
+        text: |
+          {
+            "dependencies": ["."],
+            "graphs": {
+              "agent": "./agent.py:graph"
+            },
+            "webhooks": {
+              "url": {
+                "allowed_domains": ["<webhook-receiver-host>"],
+                "require_https": true,
+                "disable_loopback": true
+              }
+            }
+          }
+    note: Hosts that match an allowed_domains entry skip the server's SSRF checks, so list exact receiver hostnames and no wildcard that also covers internal hosts.
+  langsmithTracing:
+    verified: "2026-12-05"
+    steps:
+      - Register the agent in LangSmith Agent Registry and copy its identifier, not the UUID from the ID badge.
+      - In the process environment, set LANGSMITH_TRACING=true; on Agent Server it defaults to true, so leave it unset or true there.
+      - Load LANGSMITH_API_KEY from the secret manager into the process environment.
+      - Set LANGSMITH_ENDPOINT to the API URL of the firm's approved region, for example https://eu.api.smith.langchain.com, or to the API URL of the firm's BYOC or self-hosted LangSmith.
+      - Set LANGSMITH_AGENT_ID to the agent's identifier.
+      - Set LANGSMITH_AGENT_ENVIRONMENT to the environment the process runs in, such as production.
+      - Where the API key reaches several workspaces, set LANGSMITH_WORKSPACE_ID to the approved workspace.
+      - Run one request and confirm its trace appears under that agent and environment in the approved region.
+    code:
+      - lang: bash
+        label: Process environment
+        url: https://docs.langchain.com/langsmith/trace-with-langgraph
+        text: |
+          # LANGSMITH_API_KEY comes from the secret manager, not from this file.
+          export LANGSMITH_TRACING=true
+          export LANGSMITH_ENDPOINT="https://eu.api.smith.langchain.com"  # the firm's approved region or its own LangSmith API URL
+          export LANGSMITH_AGENT_ID="<agent-identifier>"
+          export LANGSMITH_AGENT_ENVIRONMENT="production"
+    note: Without LANGSMITH_ENDPOINT outside the US region, the API key is not recognized and traces fail to upload.
+  hideInputsOutputs:
+    verified: "2026-12-05"
+    steps:
+      - Decide per workspace whether the trace store is approved for prompts and tool results.
+      - Where it is not approved, set LANGSMITH_HIDE_INPUTS=true and LANGSMITH_HIDE_OUTPUTS=true in the process or Agent Server environment.
+      - Where it is approved, write create_anonymizer rules (JS createAnonymizer) with a regex and replacement for each kind of client data.
+      - Build one Client(anonymizer=...) (JS new Client({ anonymizer })) from those rules.
+      - In Python, run each invocation inside ls.tracing_context(client=client).
+      - In JS, pass new LangChainTracer({ client }) in callbacks on each invocation.
+      - Run a request carrying a test email address and confirm the trace shows only the replacement text.
+    code:
+      - lang: bash
+        label: Hide inputs and outputs entirely
+        url: https://docs.langchain.com/langsmith/mask-inputs-outputs
+        text: |
+          export LANGSMITH_HIDE_INPUTS=true
+          export LANGSMITH_HIDE_OUTPUTS=true
+      - lang: python
+        label: Python, anonymizer on the tracing client
+        url: https://docs.langchain.com/langsmith/mask-inputs-outputs
+        text: |
+          import langsmith as ls
+          from langsmith.anonymizer import create_anonymizer
+
+          anonymizer = create_anonymizer([
+              {"pattern": r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", "replace": "<email-address>"},
+              {"pattern": r"<client-reference-regex>", "replace": "<client-reference>"},
+          ])
+          client = ls.Client(anonymizer=anonymizer)
+
+
+          def invoke_masked(graph, inputs: dict, config: dict):
+              with ls.tracing_context(client=client):
+                  return graph.invoke(inputs, config)
+      - lang: typescript
+        label: TypeScript, anonymizer on the tracing client
+        url: https://docs.langchain.com/langsmith/mask-inputs-outputs
+        text: |
+          import { LangChainTracer } from "@langchain/core/tracers/tracer_langchain";
+          import { Client } from "langsmith";
+          import { createAnonymizer } from "langsmith/anonymizer";
+
+          const anonymizer = createAnonymizer([
+            { pattern: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, replace: "<email-address>" },
+            { pattern: /<client-reference-regex>/g, replace: "<client-reference>" },
+          ]);
+          const client = new Client({ anonymizer });
+          const tracer = new LangChainTracer({ client });
+
+          export async function invokeMasked(
+            graph: { invoke: (input: unknown, config: object) => Promise<unknown> },
+            input: unknown,
+            threadId: string,
+          ) {
+            return graph.invoke(input, { callbacks: [tracer], configurable: { thread_id: threadId } });
+          }
+    note: The anonymizer is skipped when LANGSMITH_HIDE_INPUTS or LANGSMITH_HIDE_OUTPUTS is true, and by default it only looks ten nesting levels deep (max_depth).
+  otelExport:
+    verified: "2026-12-05"
+    steps:
+      - Install langsmith[otel] in the agent's Python environment.
+      - Run an OpenTelemetry Collector beside the agent with an OTLP receiver and two exporters, otlphttp/langsmith and one for the SIEM, as in the YAML below.
+      - Give the collector LANGSMITH_API_KEY and the SIEM's ingest key from the secret manager, and set the LangSmith exporter's traces_endpoint to the approved region's /otel/v1/traces URL.
+      - In the agent process, set LANGSMITH_TRACING=true and LANGSMITH_OTEL_ENABLED=true.
+      - Set LANGSMITH_OTEL_ONLY=true, so spans go only to the collector and reach LangSmith once, through it.
+      - Set OTEL_EXPORTER_OTLP_ENDPOINT to the collector's base URL without /v1/traces.
+      - Leave LANGSMITH_API_KEY out of the agent process, or, where the process must hold it, set OTEL_EXPORTER_OTLP_HEADERS to the collector's own header, since otherwise the SDK sends LANGSMITH_API_KEY to the collector as x-api-key.
+      - Where the collector cannot run beside the agent, as on Cloud Agent Server, give its OTLP receiver a TLS certificate and set OTEL_EXPORTER_OTLP_ENDPOINT to https://<collector-host>:4318.
+      - On Agent Server, also set LS_APM_OTEL_ENABLED=true to export the server's own spans.
+      - Run one request and confirm its spans arrive in both the SIEM and LangSmith.
+    code:
+      - lang: yaml
+        label: OpenTelemetry Collector, fan-out
+        url: https://docs.langchain.com/langsmith/trace-with-opentelemetry
+        text: |
+          receivers:
+            otlp:
+              protocols:
+                http:
+                  endpoint: localhost:4318
+
+          processors:
+            batch:
+
+          exporters:
+            otlphttp/langsmith:
+              traces_endpoint: https://eu.api.smith.langchain.com/otel/v1/traces
+              headers:
+                x-api-key: ${env:LANGSMITH_API_KEY}
+                Langsmith-Agent-Id: "<agent-identifier>"
+                Langsmith-Agent-Environment: production
+            otlphttp/siem:
+              traces_endpoint: https://<siem-otlp-host>/v1/traces
+              headers:
+                api-key: ${env:SIEM_API_KEY}
+
+          service:
+            pipelines:
+              traces:
+                receivers: [otlp]
+                processors: [batch]
+                exporters: [otlphttp/langsmith, otlphttp/siem]
+      - lang: bash
+        label: Agent process environment
+        url: https://docs.langchain.com/langsmith/trace-with-opentelemetry
+        text: |
+          export LANGSMITH_TRACING=true
+          export LANGSMITH_OTEL_ENABLED=true
+          export LANGSMITH_OTEL_ONLY=true
+          export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"
+          # On Agent Server only: export the server's own spans as well.
+          export LS_APM_OTEL_ENABLED=true
+    note: The documented LANGSMITH_OTEL_ENABLED integration is for the Python SDK, so a JS agent needs its own OpenTelemetry exporter pointed at the same collector.
+  cancelRun:
+    verified: "2026-12-05"
+    steps:
+      - Write an operator stop script that calls client.runs.cancel_many(status="all", action=<action>) (JS client.runs.cancelMany({ status "all", action })).
+      - Use action "rollback" where partial state must not be resumed, which deletes the runs and their checkpoints, and "interrupt" where the runs must be kept for review.
+      - Give the stop script a credential that your authorization handlers allow on every thread, and test it against a thread it did not create.
+      - Put the script in the incident runbook with the deployment URL and who may run it.
+      - On every interactive client, pass on_disconnect="cancel" (JS onDisconnect "cancel") to runs.stream and runs.wait, and cancel_on_disconnect=True (JS cancelOnDisconnect true) to runs.join_stream (JS joinStream).
+      - Start two test runs, run the stop with rollback, and confirm both runs are gone and cannot be resumed.
+    code:
+      - lang: python
+        label: Python, operator stop and cancel on disconnect
+        url: https://docs.langchain.com/langsmith/cancel-run
+        text: |
+          import asyncio
+          import sys
+
+          from langgraph_sdk import get_client
+
+          DEPLOYMENT_URL = "https://<deployment-host>"
+
+
+          async def stop_all(action: str) -> None:
+              if action not in ("interrupt", "rollback"):
+                  raise ValueError("action must be interrupt or rollback")
+              client = get_client(url=DEPLOYMENT_URL)
+              await client.runs.cancel_many(status="all", action=action)
+
+
+          async def ask(thread_id: str, text: str):
+              client = get_client(url=DEPLOYMENT_URL)
+              return await client.runs.wait(
+                  thread_id,
+                  "<assistant-id>",
+                  input={"messages": [{"role": "user", "content": text}]},
+                  on_disconnect="cancel",
+              )
+
+
+          if __name__ == "__main__":
+              asyncio.run(stop_all(sys.argv[1] if len(sys.argv) > 1 else "interrupt"))
+      - lang: typescript
+        label: TypeScript, operator stop and cancel on disconnect
+        url: https://github.com/langchain-ai/langgraphjs/blob/main/libs/sdk/src/client/runs/index.ts
+        text: |
+          import { Client } from "@langchain/langgraph-sdk";
+
+          const client = new Client({ apiUrl: "https://<deployment-host>" });
+
+          export async function stopAll(action: "interrupt" | "rollback") {
+            await client.runs.cancelMany({ status: "all", action });
+          }
+
+          export async function ask(threadId: string, text: string) {
+            return client.runs.wait(threadId, "<assistant-id>", {
+              input: { messages: [{ role: "user", content: text }] },
+              onDisconnect: "cancel",
+            });
+          }
+    note: Cancelling stops the worker but does not undo tool calls the run already made, and the docs page's JS tab still says bulk cancel is unsupported although @langchain/langgraph-sdk 1.17.0 has cancelMany.
+  agentRegistry:
+    verified: "2026-12-05"
+    steps:
+      - In LangSmith, open Agent Registry and create each agent once, with the Connect an agent dialog for agents that run outside LangSmith.
+      - Choose a stable identifier when you create the agent, since it cannot be edited afterwards.
+      - Copy the identifier from the agent's header, not the UUID from the ID badge on its Overview.
+      - Install langgraph-cli 0.4.32 or later.
+      - Deploy each Agent Server with langgraph deploy --agent-id <identifier> --agent-environment development, staging or production.
+      - For agents traced from outside LangSmith, set LANGSMITH_AGENT_ID and LANGSMITH_AGENT_ENVIRONMENT in the process environment.
+      - Open Audit logs and confirm the agent's creation and each environment added to it are recorded.
+    code:
+      - lang: bash
+        label: langgraph deploy to an agent environment
+        url: https://docs.langchain.com/langsmith/cli
+        text: |
+          # LANGSMITH_API_KEY comes from the secret manager, not from this file.
+          pip install "langgraph-cli>=0.4.32"
+          langgraph deploy --agent-id "<agent-identifier>" --agent-environment staging
+          langgraph deploy --agent-id "<agent-identifier>" --agent-environment production
+    note: "--agent-id and --agent-environment must be passed together and cannot be combined with --name or --agent-server-id."
+  releaseControl:
+    verified: "2026-12-05"
+    steps:
+      - Tag each release in the repository, for example v1.4.0, after the staging evaluation passes.
+      - In LangSmith, open Agent Servers and select the production Agent Server.
+      - Select the gear icon (Agent Server Settings) in the top-right corner.
+      - In Git Ref (Branch or Tag), enter the full tag ref, such as refs/tags/v1.4.0.
+      - Leave Deploy on push off, since it is unavailable for tags and applies only to branches.
+      - Before each assistant configuration change, record the assistant's current version number.
+      - Change the assistant with client.assistants.update, passing the entire configuration, since updates do not merge.
+      - To roll back, call client.assistants.set_latest(<assistant-id>, <recorded-version>) (JS setLatest).
+    code:
+      - lang: python
+        label: Python, assistant version promote and rollback
+        url: https://docs.langchain.com/langsmith/configuration-cloud
+        text: |
+          from langgraph_sdk import get_client
+
+          client = get_client(url="https://<deployment-host>")
+
+
+          async def promote(assistant_id: str, context: dict) -> tuple[int, int]:
+              previous = await client.assistants.get(assistant_id)
+              updated = await client.assistants.update(assistant_id, context=context)
+              return previous["version"], updated["version"]
+
+
+          async def roll_back(assistant_id: str, previous_version: int) -> None:
+              await client.assistants.set_latest(assistant_id, previous_version)
+      - lang: typescript
+        label: TypeScript, assistant version promote and rollback
+        url: https://docs.langchain.com/langsmith/configuration-cloud
+        text: |
+          import { Client } from "@langchain/langgraph-sdk";
+
+          const client = new Client({ apiUrl: "https://<deployment-host>" });
+
+          export async function promote(assistantId: string, context: Record<string, unknown>) {
+            const previous = await client.assistants.get(assistantId);
+            const updated = await client.assistants.update(assistantId, { context });
+            return { previousVersion: previous.version, newVersion: updated.version };
+          }
+
+          export async function rollBack(assistantId: string, previousVersion: number) {
+            await client.assistants.setLatest(assistantId, previousVersion);
+          }
+    note: Branch and tag creation events do not trigger revisions, so a new tag reaches production only when Git Ref is changed to it.
+  a2aToolResults:
+    verified: "2026-12-05"
+    steps:
+      - Run Agent Server with langgraph-api 0.15.0 or later, which has both the allowlist (0.12.4) and historyScope (0.15.0).
+      - List the tool names whose results a peer agent needs to receive.
+      - Set A2A_ALLOWED_TOOL_CALL_RESULTS to those names, comma-separated, on the deployment or in the env mapping of langgraph.json; an empty value publishes none.
+      - In every A2A client, send configuration.historyScope "task" on SendMessage, and historyScope "task" in params on GetTask and ListTasks.
+      - Where a client cannot add body fields, send the header LangGraph-A2A-History-Scope with value task.
+      - Spell historyScope exactly, because a mis-cased key is ignored and returns the whole context's history.
+      - Use SendMessage, not SendStreamingMessage, for peers that must get task-only history, because streaming ignores historyScope.
+      - Send two tasks in one context and confirm the second response holds only its own messages and no unlisted tool results.
+    code:
+      - lang: json
+        label: langgraph.json, tool result allowlist
+        url: https://docs.langchain.com/langsmith/server-a2a
+        text: |
+          {
+            "dependencies": ["."],
+            "graphs": {
+              "agent": "./agent.py:graph"
+            },
+            "env": {
+              "A2A_ALLOWED_TOOL_CALL_RESULTS": "<tool-name>,<other-tool-name>"
+            }
+          }
+      - lang: python
+        label: Python, A2A client with task history scope
+        url: https://docs.langchain.com/langsmith/server-a2a
+        text: |
+          import os
+          import uuid
+
+          import httpx
+
+          A2A_URL = "https://<deployment-host>/a2a/<assistant-id>"
+
+
+          def send_message(text: str, context_id: str | None = None) -> dict:
+              message = {"role": "ROLE_USER", "parts": [{"text": text}], "messageId": str(uuid.uuid4())}
+              if context_id:
+                  message["contextId"] = context_id
+              payload = {
+                  "jsonrpc": "2.0",
+                  "id": str(uuid.uuid4()),
+                  "method": "SendMessage",
+                  "params": {"message": message, "configuration": {"historyScope": "task"}},
+              }
+              headers = {
+                  "Accept": "application/json",
+                  "LangGraph-A2A-History-Scope": "task",
+                  "Authorization": f"Bearer {os.environ['PEER_A2A_TOKEN']}",
+              }
+              response = httpx.post(A2A_URL, json=payload, headers=headers, timeout=60)
+              response.raise_for_status()
+              return response.json()
+    note: Unset A2A_ALLOWED_TOOL_CALL_RESULTS publishes every correlated tool result, and the allowlist applies to both task history and streaming.

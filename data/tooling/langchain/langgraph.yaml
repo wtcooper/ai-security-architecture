@@ -34,6 +34,13 @@
 # auth is an Auth from @langchain/langgraph-sdk/auth (auth.authenticate, auth.on), served by langgraph-api.
 # 2026-11-21 (new pins): AML.M0037 (partial) and AML.M0012 (native, EncryptedSerializer) rows after the multi-agent
 # pattern pinned them, from docs.langchain.com langsmith/aes-encryption (200).
+# 2026-12-05: implementation data added (data/implement/toolLangGraph.yaml). Checked as released: langgraph-api
+# 0.19.3 defaults checkpointer.serde pickle_fallback to true and pickles values msgpack cannot encode;
+# langgraph-checkpoint 4.3.2 rebuilds unregistered msgpack types with a warning unless LANGGRAPH_STRICT_MSGPACK=true
+# (JS @langchain/langgraph-checkpoint 1.2.3 has neither option); @langchain/langgraph-sdk 1.17.0 has
+# runs.cancelMany and joinStream cancelOnDisconnect; @langchain/mcp-adapters 2.0.3 listTools takes server names;
+# @langchain/langgraph-api 1.9.0 does not read LANGGRAPH_DEFAULT_RECURSION_LIMIT; @langchain/langgraph 1.7.7 sync
+# durability awaits each step's checkpoint writes.
 vendor: langchain
 family: LangChain
 tools:
@@ -158,8 +165,9 @@ tools:
           - >-
             Four 2025-26 advisories were code execution when a run loaded a checkpoint or cache entry that an
             attacker could write. Keep langgraph at 1.0.10 or later and langgraph-checkpoint at 4.1.1 or later,
-            leave checkpointer.serde allowed_json_modules at its LangChain-safe default, keep pickle_fallback off,
-            and let only the server's own principal write to the checkpoint database.
+            leave checkpointer.serde allowed_json_modules at its LangChain-safe default, set pickle_fallback to false
+            (Agent Server defaults it on), set LANGGRAPH_STRICT_MSGPACK=true, and let only the server's own
+            principal write to the checkpoint database.
         links:
           - title: Checkpointers (serializer and encryption)
             url: https://docs.langchain.com/oss/python/langgraph/checkpointers
@@ -514,7 +522,7 @@ tools:
             body:
               - >-
                 Pass recursion_limit as a top-level config key on each run, or set LANGGRAPH_DEFAULT_RECURSION_LIMIT
-                on Agent Server.
+                on a Python Agent Server (the JS server does not read it).
             url: https://docs.langchain.com/oss/python/langgraph/graph-api
           - title: Cap model and tool calls
             body:
@@ -534,7 +542,7 @@ tools:
           recursion limit is high enough to be no cost bound; call limits default to none, and "continue" lets the
           run go on; the docs do not say a parent's limit counts its subagents' calls; sync nodes reject timeouts;
           RetryPolicy re-runs a node up to 3 attempts by default. Spend ceilings belong to the gateway.
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - mitigation: cap-input-guardrails
         coverage: partial
         mechanism: >-
@@ -982,10 +990,10 @@ tools:
         default: No checkpointer (examples use InMemorySaver, JS MemorySaver, lost on restart)
         recommended: A persistent checkpointer, a new UUID thread_id per case, and durability="sync" on runs with side effects
         value: "Postgres, one thread per case, sync durability"
-        why: Interrupts survive a restart, a resumed run does not redo committed steps, and one case's state never seeds another's run; in JS, sync awaits pending writes only when the run ends, so a crash mid-run can lose recent checkpoints.
+        why: "Interrupts survive a restart, a resumed run does not redo committed steps, and one case's state never seeds another's run; with sync durability each step's checkpoint is written before the next step starts."
         mitigations: [AML.M0031, AML.M0029]
         url: https://docs.langchain.com/oss/python/langgraph/checkpointers
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: aesEncryption
         name: EncryptedSerializer with LANGGRAPH_AES_KEY and LANGGRAPH_AES_JSON_KEYS
         where: serde=EncryptedSerializer.from_pycryptodome_aes() on the checkpointer; on Agent Server the LANGGRAPH_AES_KEY and LANGGRAPH_AES_JSON_KEYS environment variables
@@ -1000,18 +1008,18 @@ tools:
         url: https://docs.langchain.com/langsmith/aes-encryption
         verified: "2026-11-21"
       - id: checkpointerSerde
-        name: checkpointer.serde (allowed_json_modules, pickle_fallback)
-        where: 'Python: langgraph.json › checkpointer › serde; JsonPlusSerializer(pickle_fallback=...) in a self-run process · JS: the same langgraph.json key (listed for JS servers); the JS JsonPlusSerializer takes no options'
+        name: "checkpointer.serde (allowed_json_modules, pickle_fallback) and LANGGRAPH_STRICT_MSGPACK"
+        where: "Python: langgraph.json › checkpointer › serde; JsonPlusSerializer(pickle_fallback=...) in a self-run process; LANGGRAPH_STRICT_MSGPACK environment variable · JS: the same langgraph.json key (listed for JS servers); the JS JsonPlusSerializer takes no options"
         setVia: [configFile, code]
         area: data
-        default: allowed_json_modules limited to LangChain-safe defaults
-        requires: Agent Server 0.5+ for the langgraph.json keys; pickle_fallback is Python only, the JS library has no pickle_fallback as of 2026-11
-        recommended: Leave allowed_json_modules at the default (list only your own state classes, never true), leave pickle_fallback off, and keep langgraph-checkpoint at 4.1.1 or later
-        value: "Default allowlist, no pickle fallback"
+        default: "allowed_json_modules limited to LangChain-safe defaults; Agent Server pickle_fallback on; msgpack rebuilds any type with a logged warning"
+        requires: "Agent Server 0.5+ for the langgraph.json keys; pickle_fallback and LANGGRAPH_STRICT_MSGPACK are Python only (JS @langchain/langgraph-checkpoint 1.2.3 has neither)"
+        recommended: "Leave allowed_json_modules at the default (list only your own state classes, never true), set pickle_fallback to false, set LANGGRAPH_STRICT_MSGPACK=true, and keep langgraph-checkpoint at 4.1.1 or later"
+        value: "Default allowlist, pickle fallback off, strict msgpack"
         why: Whoever can write to the checkpoint store cannot make a resumed run rebuild arbitrary Python objects; four 2025-26 advisories were code execution on checkpoint or cache load.
         mitigations: [AML.M0031]
         url: https://docs.langchain.com/langsmith/cli
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: dataTtl
         name: checkpointer.ttl and store.ttl
         where: langgraph.json › checkpointer › ttl (strategy, default_ttl, sweep_interval_minutes) and store › ttl (default_ttl, refresh_on_read)
@@ -1063,7 +1071,7 @@ tools:
         verified: "2026-11-21"
       - id: mcpToolList
         name: MCPAdapter.list_tools
-        where: 'Python: MCPAdapter(target).list_tools(cache_mode=...), then the tools passed to create_agent · JS: new MCPAdapter({ servers }).listTools(names, { cacheMode }), names prefixed with the server name by default, then passed to createAgent'
+        where: "Python: MCPAdapter(target).list_tools(cache_mode=...), then the tools passed to create_agent · JS: new MCPAdapter({ servers }).listTools(serverNames, { cacheMode }), tool names prefixed with the server name by default, then filtered and passed to createAgent"
         setVia: [code]
         area: tools
         default: Every tool the server advertises; cache_mode (JS cacheMode) "use"
@@ -1073,7 +1081,7 @@ tools:
         why: Tools a server adds or renames are never offered, and a string from config or a model cannot launch a local file as an MCP subprocess (Python rejects non-URL strings; in JS only a servers entry with command starts a process).
         mitigations: [cap-mcp-tool-integrity, cap-agent-tool-registry, AML.M0028]
         url: https://docs.langchain.com/oss/python/langchain/mcp/tools
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: guardrailHooks
         name: before_agent and wrap_tool_call guardrail middleware
         where: 'Python: AgentMiddleware.before_agent (or @before_agent) and wrap_tool_call on create_agent, calling your classifier · JS: createMiddleware({ beforeAgent: { hook, canJumpTo: ["end"] }, wrapToolCall }) on createAgent'
@@ -1100,16 +1108,16 @@ tools:
         verified: "2026-11-21"
       - id: recursionLimit
         name: recursion_limit
-        where: 'Python: run config › recursion_limit (top level, not under configurable), or LANGGRAPH_DEFAULT_RECURSION_LIMIT · JS: run config › recursionLimit (top level), with no environment variable in the library'
+        where: "Python: run config › recursion_limit (top level, not under configurable), or LANGGRAPH_DEFAULT_RECURSION_LIMIT on Agent Server · JS: run config › recursionLimit (top level) or withConfig({ recursionLimit }); neither the library nor the JS Agent Server reads an environment variable"
         setVia: [code, configFile]
         area: tools
         default: "Python: 10,007 super-steps (create_agent 9,999; Agent Server env var 10,011); JS: 25, and createAgent sets none of its own"
-        recommended: An explicit limit sized to the workflow on every run, and server-wide with LANGGRAPH_DEFAULT_RECURSION_LIMIT on Agent Server
+        recommended: "An explicit limit sized to the workflow on every run, and server-wide with LANGGRAPH_DEFAULT_RECURSION_LIMIT on a Python Agent Server"
         value: "Explicit, sized to the workflow"
         why: A looping graph ends with GraphRecursionError after a bounded number of steps instead of running for thousands of model and tool calls.
         mitigations: [AML.M0036]
         url: https://docs.langchain.com/oss/python/langgraph/graph-api
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: callLimits
         name: ModelCallLimitMiddleware and ToolCallLimitMiddleware
         where: 'Python: ModelCallLimitMiddleware(run_limit, thread_limit, exit_behavior) and ToolCallLimitMiddleware(tool_name, run_limit) on create_agent · JS: modelCallLimitMiddleware({ runLimit, threadLimit, exitBehavior }) and toolCallLimitMiddleware({ toolName, runLimit })'
@@ -1199,17 +1207,17 @@ tools:
         verified: "2026-11-21"
       - id: cancelRun
         name: runs.cancel and cancel_many (action interrupt or rollback)
-        where: 'Python: Agent Server API › POST /threads/{thread_id}/runs/{run_id}/cancel; client.runs.cancel_many(status=...); on_disconnect="cancel" · JS: client.runs.cancel(threadId, runId, wait, action), onDisconnect: "cancel"; no cancelMany, so POST /runs/cancel for bulk'
+        where: "Python: Agent Server API › POST /threads/{thread_id}/runs/{run_id}/cancel; client.runs.cancel_many(status=...); on_disconnect=\"cancel\" · JS: client.runs.cancel(threadId, runId, wait, action), client.runs.cancelMany({ status, action }), onDisconnect: \"cancel\""
         setVia: [apiCli]
         area: tools
         default: action interrupt (run and checkpoints kept)
         requires: Agent Server
-        recommended: Wired to an operator stop that calls cancel_many (from JS, POST /runs/cancel) with status "all", rollback where the partial state must not be resumed, and on_disconnect (JS onDisconnect) "cancel" on interactive runs
+        recommended: "Wired to an operator stop that calls cancel_many (JS cancelMany) with status \"all\", rollback where the partial state must not be resumed, and on_disconnect (JS onDisconnect) \"cancel\" on interactive runs"
         value: "Operator stop wired to cancel_many"
         why: Running work stops at the worker, and with rollback its checkpoints are deleted so nobody can resume it; tool calls already made are not undone.
         mitigations: [cap-agent-kill-switch]
         url: https://docs.langchain.com/langsmith/cancel-run
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: agentRegistry
         name: Agent Registry (--agent-id, --agent-environment)
         where: LangSmith › Agent Registry; langgraph deploy --agent-id <id> --agent-environment <env>, or LANGSMITH_AGENT_ID and LANGSMITH_AGENT_ENVIRONMENT
@@ -1446,7 +1454,7 @@ tools:
         url: https://github.com/langchain-ai/langgraphjs/blob/main/libs/checkpoint/src/serde/jsonplus.ts
       - title: "@langchain/auth 0.1.0 types (authenticate options userId and agentId)"
         url: https://cdn.jsdelivr.net/npm/@langchain/auth@0.1.0/dist/types.d.ts
-      - title: Cancel runs (JavaScript tab; no cancelMany in the JavaScript SDK)
+      - title: Cancel runs (its JavaScript tab predates cancelMany in @langchain/langgraph-sdk 1.17.0)
         url: https://docs.langchain.com/langsmith/cancel-run
       - title: Set up Agent Auth (JavaScript tab, @langchain/auth)
         url: https://docs.langchain.com/langsmith/agent-auth

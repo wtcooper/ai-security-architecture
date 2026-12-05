@@ -1118,9 +1118,9 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Claude Tag (Claude in Slack) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 22 | 2026-12-05 |  |
 | Amazon Bedrock AgentCore | aws | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 40 | 2026-12-03 |  |
 | Amazon Quick Automate (automation groups, UI agents, custom agents, human-in-the-loop tasks, scheduled and API triggers) | aws | UI/low-code managed agent runtime | 2026-10 | 12/12 | _none_ | 22 | 2026-11-26 |  |
-| Strands Agents | aws | Single agent workflow | 2026-11 | 20/20 | _none_ | 28 | 2026-11-21 |  |
+| Strands Agents | aws | Single agent workflow | 2026-11 | 20/20 | _none_ | 28 | 2026-12-05 |  |
 | Cline | cline | First-party coding & desktop agents | 2026-09 | 17/18 | Multi-factor Authentication | 26 | 2026-12-05 |  |
-| CrewAI | crewai | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-11-21 |  |
+| CrewAI | crewai | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-12-05 |  |
 | Grok Build Cloud Agents | cursor | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 26 | 2026-12-05 |  |
 | Grok Build (formerly Cursor) | cursor | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 33 | 2026-12-05 |  |
 | Grok Bot | cursor | Persistent managed agents | 2026-10 | 16/16 | _none_ | 26 | 2026-12-05 |  |
@@ -1139,7 +1139,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Gemini CLI | google | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 35 | 2026-12-05 |  |
 | Gemini Enterprise app (assistant, search and connected-data actions) | google | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 25 | 2026-12-05 |  |
 | Gemini Enterprise Workflow Builder (chat agents and workflows) | google | UI/low-code managed agent runtime | 2026-10 | 12/12 | _none_ | 13 | 2026-12-05 |  |
-| LangChain and LangGraph | langchain | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-11-21 |  |
+| LangChain and LangGraph | langchain | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-12-05 |  |
 | LM Studio | lmstudio | Local model runtime | 2026-09 | 12/12 | _none_ | 13 | 2026-10-30 |  |
 | Lovable (builder agent, built-in backend and publishing) | lovable | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 42 | 2026-12-05 |  |
 | Meta Muse | meta | Persistent managed agents | 2026-10 | 16/16 | _none_ | 6 | 2026-12-05 |  |

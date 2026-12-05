@@ -20,6 +20,12 @@
 # pre-release). www.npmjs.com answered 403; download counts came from api.npmjs.org and pypistats.org.
 # 2026-11-21 (new pins): AML.M0004 row (external) after the single-agent pattern pinned per-requester rate limits,
 # from strandsagents.com user-guide/concepts/agents/retry-strategies (200).
+# 2026-12-05: implementation data added (data/implement/toolStrandsAgents.yaml). Checked against strands-agents
+# 1.69.0 (PyPI, 2026-12-03), @strands-agents/sdk 1.28.0 (npm, 2026-12-03), strands-harness 0.7.0 and
+# strands-agents-evals 1.13.2 as released: after_tool_call ignores a Deny, so after-call handlers use on_error
+# "throw"; A2AExpressServer's userBuilder only labels the caller; CedarAuthorization takes MCP-format tool
+# definitions and needs two Cedar WASM peer dependencies in TypeScript; tracer.py redacts span content only when
+# OTEL_SEMCONV_STABILITY_OPT_IN carries gen_ai_unredacted_attributes=.
 vendor: aws
 family: Strands Agents
 tools:
@@ -88,8 +94,8 @@ tools:
         through a session manager on storage the deployer names (local files, S3 or a custom backend);
         long-term memory goes to the stores attached to a MemoryManager. What leaves the process is the model
         request (prompt, history and tool results), whatever each tool and MCP server sends, and OpenTelemetry
-        spans to the collector the deployer configures, prompts and tool results included, with no redaction
-        by the SDK. Strands agents can be deployed to Amazon Bedrock AgentCore Runtime, Lambda, Fargate, EKS or
+        spans to the collector the deployer configures, prompts and tool results included, unredacted unless
+        the deployer opts into redaction (Python 1.69.0). Strands agents can be deployed to Amazon Bedrock AgentCore Runtime, Lambda, Fargate, EKS or
         any container host; AgentCore is catalogued separately.
       - >-
         Most controls are vended classes and parameters the deployer wires in code: HumanInTheLoop and
@@ -147,7 +153,8 @@ tools:
           - >-
             Register CedarAuthorization before HumanInTheLoop in interventions. Handlers run in registration
             order and a deny short-circuits, so a call no policy permits never reaches the approver or the risk
-            classifier; give every security handler on_error "deny".
+            classifier; give every before-call security handler on_error "deny" and every after_tool_call handler
+            on_error "throw", since a Deny after the call has no effect.
         links:
           - title: Approve before your agent acts
             url: https://strandsagents.com/docs/user-guide/sdk/agents/approve-before-acting/
@@ -179,7 +186,8 @@ tools:
           life. Strands harness ships shell, write and edit on the host with no interventions.
       - risk: riskSensitiveDataDisclosure
         note: >-
-          Spans carry the prompt, system prompt, responses and tool results, and Strands does not redact them.
+          Spans carry the prompt, system prompt, responses and tool results, unredacted unless redaction is opted
+          into (Python 1.69.0).
           The A2A server shared history across context IDs before strands-agents 1.43.0 (@strands-agents/sdk
           1.5.0), and FileSessionManager's default /tmp storage was readable by other local users before 1.48.0.
       - risk: riskRunawayAgentToolLoops
@@ -225,7 +233,8 @@ tools:
             body:
               - >-
                 Put the endpoint that invokes or resumes the agent behind your IdP or API gateway; for an A2A
-                server set userBuilder (TypeScript) or add middleware on to_fastapi_app (Python).
+                server put authentication middleware in front of A2AExpressServer.createMiddleware() (TypeScript;
+                userBuilder only labels the caller) or on to_fastapi_app (Python).
             url: https://strandsagents.com/docs/user-guide/sdk/multi-agent/a2a-server-configuration/
         note: >-
           Partial on this drawing's rule for D3-APA, as for the OpenAI Agents SDK: the SDK carries the caller's
@@ -234,7 +243,7 @@ tools:
           invocation_state, a TypeScript A2A server has no authentication by default, context_id is not an
           authentication boundary, and whether the person answering an interrupt is an authorised approver is the
           application's check.
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - mitigation: cap-agent-tool-registry
         coverage: partial
         mechanism: >-
@@ -376,8 +385,9 @@ tools:
           - title: Fail closed on callback errors
             body:
               - >-
-                Set on_error "deny" on CedarAuthorization and on every custom security handler; never "proceed",
-                which lets the guarded call run unchecked.
+                Set on_error "deny" on CedarAuthorization and every custom before-call security handler, and "throw" on
+                after_tool_call handlers, where a Deny has no effect; never "proceed", which lets the guarded call
+                run unchecked.
             url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/
           - title: Cap delegation as well as tools
             body:
@@ -393,7 +403,7 @@ tools:
           body (a shell command is one call to the shell tool; Strands Box decides each command), direct
           agent.tool calls, and children built by a custom builder that drops interventions; the resource is
           static and the namespace option is TypeScript only.
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - mitigation: D3-AA
         coverage: partial
         mechanism: >-
@@ -626,8 +636,8 @@ tools:
           - title: Mask at the collector
             body:
               - >-
-                Add a masking processor at the OpenTelemetry Collector, because Strands does not redact its own
-                telemetry.
+                Add a masking processor at the OpenTelemetry Collector, because Strands redacts its own telemetry only
+                when opted in (Python 1.69.0, gen_ai_unredacted_attributes= in OTEL_SEMCONV_STABILITY_OPT_IN).
             url: https://strandsagents.com/docs/user-guide/sdk/safety-security/pii-redaction/
         note: >-
           Native on the rule applied to the OpenAI Agents SDK and Claude Agent SDK: every model call and tool call
@@ -637,7 +647,7 @@ tools:
           writes have no span of their own; identity is whatever the
           application stamps; a processor is an in-process observer, so retention and tamper resistance are the
           collector's. Box adds its own decision log for what it governs.
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - mitigation: cap-agent-kill-switch
         coverage: partial
         mechanism: >-
@@ -833,17 +843,17 @@ tools:
         verified: "2026-11-21"
       - id: cedarAuthorization
         name: "CedarAuthorization"
-        where: "strands.vended_interventions.cedar.CedarAuthorization(policies=\"./policies/agent.cedar\", tools=[...]); registered first in interventions"
+        where: "strands.vended_interventions.cedar.CedarAuthorization(policies=\"./policies/agent.cedar\", tools=[MCP-format tool definitions with name and inputSchema]); registered first in interventions"
         setVia: [code, configFile]
         area: tools
         default: "Not attached; no policy decides tool calls"
-        requires: "strands-agents[cedar] in Python"
+        requires: "strands-agents[cedar] in Python; in TypeScript the peer dependencies @cedar-policy/cedar-wasm and @cedar-policy/mcp-schema-generator-wasm"
         recommended: "A reviewed .cedar file permitting each tool per role and argument bound, validated against the tool definitions, registered before HumanInTheLoop"
         value: "Default-deny Cedar file, before approval"
         why: "A call no policy permits is denied outside the model before it runs and before any approver or classifier sees it; reload() swaps policies atomically."
         mitigations: [cap-agent-action-policy-enforcement, D3-APA, AML.M0028]
         url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/cedar-authorization/
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: cedarPrincipalResolver
         name: "principal_resolver, context_enricher and on_error"
         where: "CedarAuthorization(principal_resolver=..., context_enricher=..., on_error=\"deny\") (TypeScript principalResolver, contextEnricher, onError)"
@@ -979,16 +989,16 @@ tools:
         verified: "2026-11-21"
       - id: toolResultScreening
         name: "after_tool_call (InterventionHandler)"
-        where: "A custom InterventionHandler whose after_tool_call returns Transform(apply=...), registered in interventions with on_error \"deny\""
+        where: "A custom InterventionHandler whose after_tool_call returns Transform(apply=...), registered in interventions with on_error \"throw\""
         setVia: [code]
         area: tools
         default: "None"
         recommended: "Your injection classifier on every tool that returns external content, replacing flagged results before the next model call"
         value: "Classifier on every external-content tool"
-        why: "A web page, email or file carrying injected instructions is replaced before the model reasons over it, the path a Bedrock guardrail does not screen."
+        why: "A web page, email or file carrying injected instructions is replaced before the model reasons over it, the path a Bedrock guardrail does not screen; a Deny returned after the call has no effect, so on_error \"deny\" lets the result through when the handler fails."
         mitigations: [cap-input-guardrails]
         url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: agentSandbox
         name: "sandbox"
         where: "Agent(sandbox=DockerSandbox(\"<container>\", user=\"1000:1000\", working_dir=...)) or SshSandbox(...); TypeScript sandbox"
@@ -1034,12 +1044,12 @@ tools:
         area: audit
         default: "No exporter unless one is set up or a global tracer provider exists"
         requires: "strands-agents[otel] in Python"
-        recommended: "OTLP export to the firm's collector, which masks prompt and tool-result attributes before storage, because Strands does not redact them"
+        recommended: "OTLP export to the firm's collector, which masks prompt and tool-result attributes before storage, because Strands records them unredacted unless redaction is opted into (Python 1.69.0: gen_ai_unredacted_attributes= in OTEL_SEMCONV_STABILITY_OPT_IN)"
         value: "OTLP to the firm's collector, masked there"
         why: "Every model call and tool call is kept as a span in your own store; without masking, prompts and tool results land there in full."
         mitigations: [cap-agent-tracing, cap-sensitive-data-redaction]
         url: https://strandsagents.com/docs/user-guide/sdk/observability-evaluation/traces/
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: traceAttributes
         name: "trace_attributes and setup_baggage_processor"
         where: "Agent(trace_attributes={\"session.id\": ..., \"user.id\": ...}); StrandsTelemetry().setup_baggage_processor(predicate) (TypeScript traceAttributes, baggageProcessor)"
@@ -1089,8 +1099,8 @@ tools:
         url: https://strandsagents.com/docs/user-guide/sdk/multi-agent/agent-to-agent/
         verified: "2026-11-21"
       - id: a2aServerAuth
-        name: "userBuilder / to_fastapi_app middleware, host"
-        where: "TypeScript A2AExpressServer({ userBuilder, host }); Python A2AServer(host=...).to_fastapi_app() with authentication middleware"
+        name: "Authentication middleware in front of the A2A server, host"
+        where: "TypeScript: an Express app with authentication middleware in front of A2AExpressServer.createMiddleware() (userBuilder only labels the caller); Python: A2AServer(host=...).to_fastapi_app() with authentication middleware"
         setVia: [code]
         area: identity
         default: "No authentication; host 127.0.0.1"
@@ -1099,7 +1109,7 @@ tools:
         why: "Only identified peers can start tasks or answer interrupts, so knowing a context_id or the URL is not enough to reach the agent."
         mitigations: [D3-AA, D3-APA]
         url: https://strandsagents.com/docs/user-guide/sdk/multi-agent/a2a-server-configuration/
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: a2aClientEndpoints
         name: "allowed_endpoints / client_config"
         where: "make_a2a_client(allowed_endpoints=[url, (url, ClientConfig(...))]) (TypeScript makeA2AClient({ allowedEndpoints })); A2AAgent(client_config=...)"

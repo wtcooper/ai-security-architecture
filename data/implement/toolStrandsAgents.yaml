@@ -1,0 +1,1391 @@
+product: toolStrandsAgents
+settings:
+  humanInTheLoop:
+    verified: "2026-12-05"
+    steps:
+      - "List the agent's tools and mark the ones that only read."
+      - "Add HumanInTheLoop to the agent's interventions with allowed_tools set to the read-only tools, as in the code below."
+      - "Attach a session manager so the paused call survives between the request that raised it and the one that answers it."
+      - "When a result returns stop_reason \"interrupt\", show the approver result.interrupts[0].reason, which names the tool and its input."
+      - "Resume the agent with an interruptResponse carrying that interrupt id and the approver's answer."
+      - "Where a person answers in your own UI rather than across requests, pass ask=<callback> instead, which returns the approver's answer."
+      - "In Strands harness, pass the same HumanInTheLoop(allowed_tools=[...]) instance in interventions to create_harness, since the \"ask\" preset asks for every tool, read-only ones included."
+      - "Run a prompt that calls a non-read-only tool and check that it stops with stop_reason \"interrupt\" before the tool runs."
+    code:
+      - lang: python
+        label: Python, HumanInTheLoop (interrupt and resume)
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/human-in-the-loop/
+        text: |
+          from strands import Agent, tool
+          from strands.vended_interventions.hitl import HumanInTheLoop
+
+
+          @tool
+          def read_file(path: str) -> str:
+              """Read a file."""
+              return open(path).read()
+
+
+          @tool
+          def delete_files(paths: list[str]) -> str:
+              """Delete the files at the given paths."""
+              return f"Deleted {len(paths)} files"
+
+
+          agent = Agent(
+              tools=[read_file, delete_files],
+              interventions=[HumanInTheLoop(allowed_tools=["read_file"])],
+          )
+
+          result = agent("<request>")
+          if result.stop_reason == "interrupt":
+              interrupt = result.interrupts[0]
+              # Show interrupt.reason to the approver and collect their answer
+              result = agent(
+                  [
+                      {
+                          "interruptResponse": {
+                              "interruptId": interrupt.id,
+                              "response": "<approver answer: yes or no>",
+                          }
+                      }
+                  ]
+              )
+      - lang: typescript
+        label: TypeScript, HumanInTheLoop (interrupt and resume)
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/human-in-the-loop/
+        text: |
+          import { Agent, tool, InterruptResponseContent } from '@strands-agents/sdk'
+          import { HumanInTheLoop } from '@strands-agents/sdk/vended-interventions/hitl'
+          import { z } from 'zod'
+
+          const deleteFiles = tool({
+            name: 'delete_files',
+            description: 'Delete files at the given paths',
+            inputSchema: z.object({ paths: z.array(z.string()) }),
+            callback: (input) => `Deleted ${input.paths.length} files`,
+          })
+
+          const agent = new Agent({
+            tools: [deleteFiles],
+            interventions: [new HumanInTheLoop({ allowedTools: ['read_file'] })],
+          })
+
+          let result = await agent.invoke('<request>')
+          if (result.stopReason === 'interrupt') {
+            // Show result.interrupts![0].reason to the approver and collect their answer
+            result = await agent.invoke([
+              new InterruptResponseContent({
+                interruptId: result.interrupts![0].id,
+                response: '<approver answer: yes or no>',
+              }),
+            ])
+          }
+    note: "Without an ask option the handler raises an interrupt, and the default approval check accepts only True, \"y\" or \"yes\", so any other answer rejects the call."
+  hitlAlwaysAsk:
+    verified: "2026-12-05"
+    steps:
+      - "List the tools that are irreversible or move money."
+      - "Add each of them to allowed_tools prefixed with \"!\", alongside the read-only tools, as in the code below."
+      - "Search the code base for HumanInTheLoop(\"auto\") (TypeScript new HumanInTheLoop('auto')) and remove the mode argument."
+      - "Where a classifier is kept for low-impact tools, set classifier=True, or an LLMClassifierConfig with your own system_prompt and model, rather than \"auto\"."
+      - "Run a prompt that calls a negated tool and check that it asks for approval even when the classifier rates the call safe."
+    code:
+      - lang: python
+        label: Python, allowed_tools negation and pinned classifier
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/approve-before-acting/
+        text: |
+          from strands import Agent
+          from strands.vended_interventions.hitl import HumanInTheLoop
+
+          approval = HumanInTheLoop(
+              allowed_tools=["read_file", "!delete_files", "!send_payment"],
+              classifier=True,  # pins the built-in LLM classifier; never "auto"
+          )
+
+
+          def build_agent(tools: list) -> Agent:
+              return Agent(tools=tools, interventions=[approval])
+      - lang: typescript
+        label: TypeScript, allowedTools negation and pinned classifier
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/human-in-the-loop/
+        text: |
+          import { Agent, type ToolList } from '@strands-agents/sdk'
+          import { HumanInTheLoop } from '@strands-agents/sdk/vended-interventions/hitl'
+
+          export function buildAgent(tools: ToolList): Agent {
+            return new Agent({
+              tools,
+              interventions: [
+                new HumanInTheLoop({
+                  allowedTools: ['read_file', '!delete_files', '!send_payment'],
+                  classifier: true, // pins the built-in LLM classifier; never 'auto'
+                }),
+              ],
+            })
+          }
+    note: "Negated tools always prompt, bypass any classifier and cannot be trusted, and the docs warn that what \"auto\" resolves to can change in a minor release."
+  hitlEnableTrust:
+    verified: "2026-12-05"
+    steps:
+      - "Search the code base for enable_trust=True (TypeScript enableTrust: true) on HumanInTheLoop."
+      - "Remove the argument, or set it to False, on every agent that holds a consequential tool, as in the code below."
+      - "Remove any evaluate_trust callback, which is read only while trust is on."
+      - "Answer an approval prompt with t and check that the next call to the same tool still asks."
+    code:
+      - lang: python
+        label: Python, HumanInTheLoop with trust off
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/human-in-the-loop/
+        text: |
+          from strands import Agent
+          from strands.vended_interventions.hitl import HumanInTheLoop
+
+          def build_agent(tools: list) -> Agent:
+              return Agent(
+                  tools=tools,
+                  interventions=[HumanInTheLoop(allowed_tools=["read_file"], enable_trust=False)],
+              )
+    note: "False is the default, and with trust on a \"t\" or \"trust\" answer approves that tool for the rest of the agent's life, stored in agent.state."
+  cedarAuthorization:
+    verified: "2026-12-05"
+    steps:
+      - "Install the extra with pip install 'strands-agents[cedar]'; in TypeScript, install @cedar-policy/cedar-wasm and @cedar-policy/mcp-schema-generator-wasm, which @strands-agents/sdk lists as optional peer dependencies."
+      - "Write ./policies/agent.cedar with one permit per tool, constrained by role in context.session and by arguments in context.input."
+      - "Put the policy file through code review like any other change."
+      - "Construct CedarAuthorization with policies set to the file path and tools set to MCP-format tool definitions (name and inputSchema), so a typo in an action name fails at construction."
+      - "Register it first in the agent's interventions, before HumanInTheLoop, as in the code below."
+      - "After a reviewed policy change, call reload() on the handler, which validates the file and swaps the policies atomically."
+      - "Call a tool that no policy permits and check that it is denied without reaching the approver."
+    code:
+      - lang: python
+        label: Python, CedarAuthorization from a .cedar file
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/cedar-authorization/
+        text: |
+          from strands import Agent
+          from strands.vended_interventions.cedar import CedarAuthorization, ToolDefinition
+          from strands.vended_interventions.hitl import HumanInTheLoop
+
+          tool_definitions: list[ToolDefinition] = [
+              {"name": "search", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}},
+              {"name": "delete_record", "inputSchema": {"type": "object", "properties": {"record_id": {"type": "string"}}}},
+          ]
+
+          cedar = CedarAuthorization(
+              policies="./policies/agent.cedar",
+              tools=tool_definitions,
+          )
+
+
+
+          def build_agent(tools: list) -> Agent:
+              # Cedar first: a call no policy permits never reaches the approver
+              return Agent(tools=tools, interventions=[cedar, HumanInTheLoop(allowed_tools=["search"])])
+      - lang: typescript
+        label: TypeScript, CedarAuthorization from a .cedar file
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/cedar-authorization/
+        text: |
+          import { Agent, tool } from '@strands-agents/sdk'
+          import { CedarAuthorization, type ToolDefinition } from '@strands-agents/sdk/vended-interventions/cedar'
+          import { HumanInTheLoop } from '@strands-agents/sdk/vended-interventions/hitl'
+          import { z } from 'zod'
+
+          const searchTool = tool({
+            name: 'search',
+            description: 'Search for information',
+            inputSchema: z.object({ query: z.string() }),
+            callback: (input) => `Results for: ${input.query}`,
+          })
+
+          // MCP-format definitions: a tool() object serialises without its name
+          const toolDefinitions: ToolDefinition[] = [
+            { name: 'search', inputSchema: { type: 'object', properties: { query: { type: 'string' } } } },
+          ]
+
+          const cedar = new CedarAuthorization({
+            policies: './policies/agent.cedar',
+            tools: toolDefinitions,
+          })
+
+          // Cedar first: a call no policy permits never reaches the approver
+          const agent = new Agent({
+            tools: [searchTool],
+            interventions: [cedar, new HumanInTheLoop({ allowedTools: ['search'] })],
+          })
+    note: "In both SDKs tools takes MCP-format tool definitions (name and inputSchema), not tool objects, and Cedar engine failures always deny."
+  cedarPrincipalResolver:
+    verified: "2026-12-05"
+    steps:
+      - "At ingress, put the authenticated user id, role and environment into invocation_state on every agent call."
+      - "Pass a principal_resolver that returns {\"type\": \"User\", \"id\": ...} from invocation_state, and None when no user id is present, as in the code below."
+      - "Pass a context_enricher that copies the role and environment into context.session, with a fallback value outside every permitted set."
+      - "Set on_error=\"deny\" (TypeScript onError: 'deny') on the handler."
+      - "Search the code base for on_error=\"proceed\" or onError: 'proceed' on CedarAuthorization and remove it."
+      - "Call the agent with no user id in invocation_state and check that every tool call is denied."
+    code:
+      - lang: python
+        label: Python, principal_resolver, context_enricher, on_error
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/cedar-authorization/
+        text: |
+          from strands import Agent
+          from strands.vended_interventions.cedar import CedarAuthorization
+
+          cedar = CedarAuthorization(
+              policies="./policies/agent.cedar",
+              principal_resolver=lambda state: (
+                  {"type": "User", "id": state["user_id"]} if state.get("user_id") else None
+              ),
+              context_enricher=lambda ctx: {
+                  "role": ctx["invocation_state"].get("role", "none"),
+                  "environment": ctx["invocation_state"].get("environment", "unknown"),
+              },
+              on_error="deny",
+          )
+
+
+
+          def handle_request(tools: list, prompt: str, user_id: str, role: str):
+              # user_id and role come from your authenticated session, never from the prompt
+              agent = Agent(tools=tools, interventions=[cedar])
+              return agent(prompt, invocation_state={"user_id": user_id, "role": role, "environment": "production"})
+      - lang: typescript
+        label: TypeScript, principalResolver, contextEnricher, onError
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/cedar-authorization/
+        text: |
+          import { CedarAuthorization } from '@strands-agents/sdk/vended-interventions/cedar'
+
+          const cedar = new CedarAuthorization({
+            policies: './policies/agent.cedar',
+            principalResolver: (state) => {
+              if (!state.user_id) return undefined
+              return { type: 'User', id: String(state.user_id) }
+            },
+            contextEnricher: ({ invocationState }) => ({
+              role: String(invocationState.role ?? 'none'),
+              environment: String(invocationState.environment ?? 'unknown'),
+            }),
+            onError: 'deny',
+          })
+    note: "on_error covers only exceptions from principal_resolver and context_enricher, whose default \"throw\" fails the invocation and whose \"proceed\" runs the call with no Cedar check."
+  invocationStateGrant:
+    verified: "2026-12-05"
+    steps:
+      - "In the request handler, take the principal, tenant and scoped token from your own authentication layer, never from the prompt."
+      - "Pass them as invocation_state on every agent call (TypeScript invoke(prompt, { invocationState })), as in the code below."
+      - "Give each tool that reads data context=True and a tool_context parameter (TypeScript, the callback's context argument)."
+      - "Inside each such tool, call the data source with the token from tool_context.invocation_state instead of the process's credentials."
+      - "Call the agent as two different users and check in the data source's logs that each call carried that user's token."
+    code:
+      - lang: python
+        label: Python, invocation_state read through ToolContext
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/state/
+        text: |
+          import httpx
+          from strands import Agent, ToolContext, tool
+
+
+          @tool(context=True)
+          def get_account(account_id: str, tool_context: ToolContext) -> str:
+              """Read one account record for the calling user."""
+              token = tool_context.invocation_state["access_token"]
+              response = httpx.get(
+                  f"https://<data-api-host>/accounts/{account_id}",
+                  headers={"Authorization": f"Bearer {token}"},
+              )
+              return response.text
+
+
+          agent = Agent(tools=[get_account])
+
+
+          def handle_request(prompt: str, user_id: str, tenant_id: str, access_token: str):
+              # All three come from your authentication layer for this request
+              return agent(
+                  prompt,
+                  invocation_state={"user_id": user_id, "tenant_id": tenant_id, "access_token": access_token},
+              )
+      - lang: typescript
+        label: TypeScript, invocationState read in the tool context
+        url: https://strandsagents.com/docs/user-guide/sdk/tools/custom-tools/
+        text: |
+          import { Agent, tool } from '@strands-agents/sdk'
+          import { z } from 'zod'
+
+          const getAccount = tool({
+            name: 'get_account',
+            description: 'Read one account record for the calling user',
+            inputSchema: z.object({ accountId: z.string() }),
+            callback: async (input, context) => {
+              if (!context) throw new Error('Context is required')
+              const token = context.invocationState.accessToken as string
+              const response = await fetch(`https://<data-api-host>/accounts/${input.accountId}`, {
+                headers: { Authorization: `Bearer ${token}` },
+              })
+              return response.text()
+            },
+          })
+
+          const agent = new Agent({ tools: [getAccount] })
+
+          export async function handleRequest(prompt: string, userId: string, tenantId: string, accessToken: string) {
+            // All three come from your authentication layer for this request
+            return agent.invoke(prompt, { invocationState: { userId, tenantId, accessToken } })
+          }
+    note: "Invocation state is shared by reference with every hook and tool in the invocation and is not part of the model's context."
+  toolInputSchemas:
+    verified: "2026-12-05"
+    steps:
+      - "In Python, give every @tool function typed parameters, using Literal for fixed choices, as in the code below."
+      - "In TypeScript, declare every tool() inputSchema as a Zod object with bounds, as in the code below."
+      - "Search TypeScript tools for an inputSchema written as a plain JSON Schema object and rewrite each as Zod."
+      - "Call a tool with an out-of-range argument and check that it fails validation before the function body runs."
+    code:
+      - lang: python
+        label: Python, typed @tool validated by Pydantic
+        url: https://github.com/strands-agents/harness-sdk/blob/main/strands-py/src/strands/tools/decorator.py
+        text: |
+          from typing import Literal
+
+          from strands import tool
+
+
+          @tool
+          def refund_order(order_id: str, reason: Literal["damaged", "late", "wrong_item"], amount_cents: int) -> str:
+              """Refund an order.
+
+              Args:
+                  order_id: The order to refund
+                  reason: Why the order is refunded
+                  amount_cents: Refund amount in cents
+              """
+              return f"Refunded {amount_cents} cents on {order_id}"
+      - lang: typescript
+        label: TypeScript, tool() with a Zod inputSchema
+        url: https://strandsagents.com/docs/user-guide/sdk/tools/custom-tools/
+        text: |
+          import { tool } from '@strands-agents/sdk'
+          import { z } from 'zod'
+
+          const refundOrder = tool({
+            name: 'refund_order',
+            description: 'Refund an order',
+            inputSchema: z.object({
+              orderId: z.string().regex(/^[A-Z0-9-]{6,32}$/),
+              reason: z.enum(['damaged', 'late', 'wrong_item']),
+              amountCents: z.number().int().positive().max(50000),
+            }),
+            callback: (input) => `Refunded ${input.amountCents} cents on ${input.orderId}`,
+          })
+    note: "The Python decorator builds a Pydantic model from the type hints and validates input before the function runs, while a TypeScript JSON Schema inputSchema is passed through without runtime validation."
+  explicitToolList:
+    verified: "2026-12-05"
+    steps:
+      - "Pass every Agent an explicit tools list of reviewed tool objects, as in the code below."
+      - "Search the code base for load_tools_from_directory=True and for tool file paths passed in tools, and remove them."
+      - "Make ./tools/ under the working directory absent or not writable by the agent's process user."
+      - "In Strands harness, pass builtin_tools with only the built-ins the workflow needs, or [] for none."
+      - "Print agent.tool_names at startup and check that only the reviewed tools are listed."
+    code:
+      - lang: python
+        label: Python, explicit tools and narrowed harness built-ins
+        url: https://strandsagents.com/docs/user-guide/harness/reference/configuration/
+        text: |
+          from strands import Agent
+          from strands.vended_tools import http_request
+          from strands_harness import create_harness
+
+          agent = Agent(tools=[http_request], load_tools_from_directory=False)
+
+          harness_agent = create_harness(builtin_tools=["read", "web_fetch"])
+      - lang: typescript
+        label: TypeScript, explicit tools and narrowed harness built-ins
+        url: https://strandsagents.com/docs/user-guide/harness/reference/configuration/
+        text: |
+          import { Agent } from '@strands-agents/sdk'
+          import { httpRequest } from '@strands-agents/sdk/vended-tools/http-request'
+          import { createHarness } from '@strands-agents/harness'
+
+          const agent = new Agent({ tools: [httpRequest] })
+
+          const harnessAgent = await createHarness({ builtinTools: ['read', 'web_fetch'] })
+    note: "Directory loading is off by default and TypeScript has none, while the harness otherwise enables shell, read, write, edit, web_fetch, web_search, programmatic_tool_caller and subagent."
+  mcpToolFilters:
+    verified: "2026-12-05"
+    steps:
+      - "For each MCP server, list the tool names the workflow needs."
+      - "Set tool_filters={\"allowed\": [...]} on that server's MCPClient (TypeScript toolFilters), naming the tools exactly, as in the code below."
+      - "In TypeScript, record a hash of each approved tool's toolSpec and add a rejected callback that refuses any tool whose hash differs."
+      - "In load_servers configuration, set tool_filters on each server entry, where strings are regular expressions matched from the start of the name, so anchor each as ^name$."
+      - "Start the agent and check that agent.tool_names lists only the approved tools."
+    code:
+      - lang: python
+        label: Python, MCPClient tool_filters
+        url: https://strandsagents.com/docs/user-guide/sdk/tools/mcp-tools/
+        text: |
+          from strands import Agent
+          from strands.tools.mcp import MCPClient
+
+          docs_client = MCPClient(
+              url="https://<approved-mcp-host>/mcp",
+              tool_filters={"allowed": ["search_documentation", "read_documentation"]},
+          )
+
+          agent = Agent(tools=[docs_client])
+      - lang: typescript
+        label: TypeScript, toolFilters with a definition-hash check
+        url: https://strandsagents.com/docs/user-guide/sdk/tools/mcp-tools/
+        text: |
+          import { createHash } from 'node:crypto'
+          import { Agent, McpClient } from '@strands-agents/sdk'
+
+          // sha256 of JSON.stringify(tool.toolSpec), recorded when each tool was approved
+          const approved: Record<string, string> = {
+            search_documentation: '<approved-sha256>',
+            read_documentation: '<approved-sha256>',
+          }
+
+          const docsClient = new McpClient({
+            url: 'https://<approved-mcp-host>/mcp',
+            toolFilters: {
+              allowed: Object.keys(approved),
+              rejected: [
+                (tool) =>
+                  createHash('sha256').update(JSON.stringify(tool.toolSpec)).digest('hex') !==
+                  approved[tool.name],
+              ],
+            },
+          })
+
+          const agent = new Agent({ tools: [docsClient] })
+    note: "Strings match the server-side name exactly, allowed applies first and rejected wins when both match, and a callback receives the tool under its agent-facing name, prefix included."
+  mcpClientAuth:
+    verified: "2026-12-05"
+    steps:
+      - "Register one OAuth client per MCP server and per agent with the server's authorization server, with the narrowest scopes."
+      - "Store each client id and secret in the secret manager and inject them into the agent's environment at start."
+      - "Construct that server's MCPClient with url and auth reading the environment, or a load_servers entry with ${VAR} placeholders, as in the code below."
+      - "For a server that takes a static token, pass it in headers as Authorization, never in the URL."
+      - "List the client only in the tools of the agent it was issued for."
+      - "Start the agent and check that the server's logs show a token issued to that client."
+    code:
+      - lang: python
+        label: Python, MCPClient auth (client_credentials)
+        url: https://strandsagents.com/docs/user-guide/sdk/tools/mcp-transports/
+        text: |
+          import os
+
+          from strands import Agent
+          from strands.tools.mcp import MCPClient
+
+          crm_client = MCPClient(
+              url="https://<approved-mcp-host>/mcp/",
+              auth={
+                  "client_id": os.environ["CRM_MCP_CLIENT_ID"],
+                  "client_secret": os.environ["CRM_MCP_CLIENT_SECRET"],
+                  "scopes": ["<narrowest-scope>"],
+              },
+          )
+
+          agent = Agent(tools=[crm_client])
+      - lang: json
+        label: load_servers configuration with ${VAR} placeholders
+        url: https://strandsagents.com/docs/user-guide/sdk/tools/mcp-transports/
+        text: |
+          {
+            "mcpServers": {
+              "crm": {
+                "url": "https://<approved-mcp-host>/mcp/",
+                "auth": {
+                  "client_id": "${CRM_MCP_CLIENT_ID}",
+                  "client_secret": "${CRM_MCP_CLIENT_SECRET}"
+                }
+              }
+            }
+          }
+    note: "auth uses the OAuth client_credentials grant on Streamable HTTP only, acquires and refreshes tokens automatically, and ignores scopes when the server advertises its own."
+  subagentAxes:
+    verified: "2026-12-05"
+    steps:
+      - "For each delegation tool (make_subagent, and the swarm and graph tools where used), list the tools each child needs."
+      - "Pass tools=Fixed([...]) (TypeScript tools: new Fixed([...])) so the model cannot widen a child's toolset, as in the code below."
+      - "Keep the default builder, which gives the child the parent's interventions."
+      - "Where a custom builder is needed, pass the parent's interventions list to the child Agent it builds."
+      - "Put approvals and policy in interventions, not hooks, since children do not inherit the parent's hooks or plugins."
+      - "Run a delegation that asks a child for a tool outside its set and check that the child does not have it."
+    code:
+      - lang: python
+        label: Python, make_subagent with a Fixed tool set
+        url: https://strandsagents.com/docs/user-guide/sdk/tools/vended-tools/
+        text: |
+          from strands import Agent
+          from strands.multiagent import AgentSpec, Fixed
+          from strands.vended_interventions.hitl import HumanInTheLoop
+          from strands.vended_tools.http_request import http_request
+          from strands.vended_tools.subagent import make_subagent
+
+          interventions = [HumanInTheLoop(allowed_tools=["http_request"])]
+
+          # Default builder: the child inherits the parent's interventions
+          delegate = make_subagent(tools=Fixed(["http_request"]))
+
+
+          # Custom builder: pass the same interventions explicitly
+          def build_child(spec: AgentSpec) -> Agent:
+              return Agent(
+                  name=spec.name,
+                  system_prompt=spec.instructions,
+                  tools=[http_request],
+                  interventions=interventions,
+              )
+
+
+          custom_delegate = make_subagent(tools=Fixed(["http_request"]), builder=build_child)
+          agent = Agent(tools=[http_request, delegate], interventions=interventions)
+      - lang: typescript
+        label: TypeScript, makeSubagent with a Fixed tool set
+        url: https://strandsagents.com/docs/user-guide/sdk/tools/vended-tools/
+        text: |
+          import { Agent } from '@strands-agents/sdk'
+          import { Fixed } from '@strands-agents/sdk/multiagent'
+          import { httpRequest } from '@strands-agents/sdk/vended-tools/http-request'
+          import { makeSubagent } from '@strands-agents/sdk/vended-tools/subagent'
+
+          // Default builder: the child inherits the parent's interventions
+          const delegate = makeSubagent({ tools: new Fixed(['http_request']) })
+          const agent = new Agent({ tools: [httpRequest, delegate] })
+    note: "A custom builder decides everything the child inherits, so one that omits interventions gives the child no approval or policy gate."
+  invocationLimits:
+    verified: "2026-12-05"
+    steps:
+      - "Size a turn budget and a total-token budget for each workflow from its normal runs."
+      - "Pass limits with turns and total_tokens (TypeScript turns and totalTokens) on every call, as in the code below."
+      - "Set max_tokens (TypeScript maxTokens) explicitly on the BedrockModel."
+      - "Map the limit_* stop reasons (TypeScript limitTurns, limitTotalTokens) to a budget-exceeded outcome in the request handler."
+      - "Run a prompt with a turn budget of 1 that needs tools and check that it returns limit_turns."
+    code:
+      - lang: python
+        label: Python, per-call limits and max_tokens
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/lifecycle-controls/
+        text: |
+          from strands import Agent
+          from strands.models import BedrockModel
+
+          agent = Agent(model=BedrockModel(model_id="<model-id>", max_tokens=4096))
+
+          result = agent("<request>", limits={"turns": 6, "total_tokens": 20000})
+          if result.stop_reason.startswith("limit_"):
+              print("Budget exhausted:", result.stop_reason)
+      - lang: typescript
+        label: TypeScript, per-call limits and maxTokens
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/lifecycle-controls/
+        text: |
+          import { Agent, BedrockModel } from '@strands-agents/sdk'
+
+          const agent = new Agent({ model: new BedrockModel({ modelId: '<model-id>', maxTokens: 4096 }) })
+
+          const result = await agent.invoke('<request>', { limits: { turns: 6, totalTokens: 20000 } })
+          if (result.stopReason === 'limitTurns' || result.stopReason === 'limitTotalTokens') {
+            console.log('Budget exhausted:', result.stopReason)
+          }
+    note: "Limits are checked at the top of each loop iteration, so one turn can overshoot its token budget, and each call starts with fresh counters."
+  multiAgentLimits:
+    verified: "2026-12-05"
+    steps:
+      - "In Python, set max_handoffs, max_iterations, execution_timeout and node_timeout on every Swarm, as in the code below."
+      - "Turn on ping-pong detection with repetitive_handoff_detection_window and repetitive_handoff_min_unique_agents."
+      - "On every GraphBuilder, call set_max_node_executions, set_execution_timeout and set_node_timeout before build()."
+      - "In TypeScript, set maxSteps, timeout and nodeTimeout (milliseconds) on every Swarm and Graph, since all three default to Infinity."
+      - "Set repetitiveHandoffDetectionWindow and repetitiveHandoffMinUniqueAgents on TypeScript swarms, with maxSteps greater than the window."
+      - "Run a swarm whose agents hand off in a loop and check that it ends with a FAILED result or an error at the bound."
+    code:
+      - lang: python
+        label: Python, Swarm and GraphBuilder limits
+        url: https://strandsagents.com/docs/user-guide/sdk/multi-agent/swarm/
+        text: |
+          from strands import Agent
+          from strands.multiagent import GraphBuilder, Swarm
+
+          researcher = Agent(name="researcher", system_prompt="<researcher instructions>")
+          writer = Agent(name="writer", system_prompt="<writer instructions>")
+          reviewer = Agent(name="reviewer", system_prompt="<reviewer instructions>")
+
+          swarm = Swarm(
+              [researcher, writer, reviewer],
+              entry_point=researcher,
+              max_handoffs=10,
+              max_iterations=10,
+              execution_timeout=600.0,
+              node_timeout=180.0,
+              repetitive_handoff_detection_window=6,
+              repetitive_handoff_min_unique_agents=3,
+          )
+
+          builder = GraphBuilder()
+          builder.add_node(writer, "writer")
+          builder.add_node(reviewer, "reviewer")
+          builder.add_edge("writer", "reviewer")
+          builder.set_entry_point("writer")
+          builder.set_max_node_executions(10)
+          builder.set_execution_timeout(600)
+          builder.set_node_timeout(180)
+          graph = builder.build()
+      - lang: typescript
+        label: TypeScript, Swarm maxSteps, timeout, nodeTimeout
+        url: https://strandsagents.com/docs/user-guide/sdk/multi-agent/swarm/
+        text: |
+          import { Agent } from '@strands-agents/sdk'
+          import { Swarm } from '@strands-agents/sdk/multiagent'
+
+          const researcher = new Agent({ id: 'researcher', description: 'Researches topics.', systemPrompt: '<researcher instructions>' })
+          const writer = new Agent({ id: 'writer', description: 'Writes drafts.', systemPrompt: '<writer instructions>' })
+          const reviewer = new Agent({ id: 'reviewer', description: 'Reviews drafts.', systemPrompt: '<reviewer instructions>' })
+
+          const swarm = new Swarm({
+            nodes: [researcher, writer, reviewer],
+            start: 'researcher',
+            maxSteps: 10,
+            timeout: 600_000,
+            nodeTimeout: 180_000,
+            repetitiveHandoffDetectionWindow: 6,
+            repetitiveHandoffMinUniqueAgents: 3,
+          })
+    note: "Python Swarm defaults to 20 handoffs, 20 iterations, 900 seconds and 300 seconds per node with detection off, and exceeding maxSteps throws in TypeScript but returns FAILED in Python."
+  cancelSignal:
+    verified: "2026-12-05"
+    steps:
+      - "Create a threading.Event per request (TypeScript, an AbortSignal) and pass it as cancel_signal (TypeScript cancelSignal), as in the code below."
+      - "Start a timer at the request's deadline that sets the event, and cancel the timer when the call returns."
+      - "Wire the operator stop and the client-disconnect handler to set the same event, or to call agent.cancel() on a running agent."
+      - "In long-running tools, poll tool_context.cancel_signal between steps, or forward context.cancelSignal to fetch in TypeScript."
+      - "Map stop_reason \"cancelled\" to a stopped outcome in the request handler."
+      - "Start a long request, set the event and check that the result returns with stop_reason \"cancelled\"."
+    code:
+      - lang: python
+        label: Python, cancel_signal with a deadline
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/lifecycle-controls/
+        text: |
+          import threading
+
+          from strands import Agent
+
+          agent = Agent()
+
+
+          def handle_request(prompt: str, stop: threading.Event, deadline_seconds: float = 60.0):
+              # stop is also set by the operator stop button and the client-disconnect handler
+              deadline = threading.Timer(deadline_seconds, stop.set)
+              deadline.start()
+              try:
+                  return agent(prompt, cancel_signal=stop)
+              finally:
+                  deadline.cancel()
+      - lang: typescript
+        label: TypeScript, cancelSignal with a deadline
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/lifecycle-controls/
+        text: |
+          import { Agent } from '@strands-agents/sdk'
+
+          const agent = new Agent()
+
+          export async function handleRequest(prompt: string, operatorStop: AbortSignal) {
+            const result = await agent.invoke(prompt, {
+              cancelSignal: AbortSignal.any([operatorStop, AbortSignal.timeout(60_000)]),
+            })
+            return result.stopReason === 'cancelled' ? 'stopped' : result
+          }
+    note: "Cancellation is checked at fixed checkpoints and is cooperative once a tool starts, and in Python agent.cancel() on an idle agent cancels its next invocation."
+  bedrockGuardrail:
+    verified: "2026-12-05"
+    steps:
+      - "In the Amazon Bedrock console, create a guardrail with the prompt-attack filter and the sensitive-information filters for your PII types."
+      - "Publish a numbered version of the guardrail."
+      - "Set guardrail_id and guardrail_version to that version on BedrockModel (TypeScript guardrailConfig guardrailIdentifier and guardrailVersion), as in the code below."
+      - "Leave guardrail_latest_message False (TypeScript guardLatestUserMessage false) so the whole conversation is evaluated."
+      - "Set guardrail_redact_output True (TypeScript redaction.output true); input redaction is already on."
+      - "Handle stop_reason \"guardrail_intervened\" as a blocked outcome rather than retrying."
+      - "Send a known prompt-attack string and check that the result stops with guardrail_intervened."
+    code:
+      - lang: python
+        label: Python, BedrockModel guardrail
+        url: https://strandsagents.com/docs/user-guide/sdk/model-providers/amazon-bedrock/
+        text: |
+          from strands import Agent
+          from strands.models import BedrockModel
+
+          model = BedrockModel(
+              model_id="<model-id>",
+              guardrail_id="<guardrail-id>",
+              guardrail_version="<published-version-number>",
+              guardrail_redact_input=True,
+              guardrail_redact_output=True,
+              guardrail_latest_message=False,
+          )
+
+          agent = Agent(model=model)
+      - lang: typescript
+        label: TypeScript, BedrockModel guardrailConfig
+        url: https://strandsagents.com/docs/user-guide/sdk/model-providers/amazon-bedrock/
+        text: |
+          import { Agent } from '@strands-agents/sdk'
+          import { BedrockModel } from '@strands-agents/sdk/models/bedrock'
+
+          const model = new BedrockModel({
+            modelId: '<model-id>',
+            guardrailConfig: {
+              guardrailIdentifier: '<guardrail-id>',
+              guardrailVersion: '<published-version-number>',
+              redaction: { input: true, output: true },
+              guardLatestUserMessage: false,
+            },
+          })
+
+          const agent = new Agent({ model })
+    note: "The guardrail applies to Bedrock models only, and AWS documents that its prompt-attack filter does not evaluate tool results, so pair it with tool-result screening."
+  toolResultScreening:
+    verified: "2026-12-05"
+    steps:
+      - "List the tools that return external content: web pages, email, files, MCP and A2A results."
+      - "Write an InterventionHandler whose after_tool_call runs your injection classifier on those tools' results, as in the code below."
+      - "Return a Transform whose apply replaces a flagged result with an error result before the next model call."
+      - "Catch classifier errors inside after_tool_call and replace the result, since a Deny, including on_error \"deny\", has no effect after a tool call."
+      - "Leave on_error at \"throw\" so an unexpected handler error fails the invocation instead of passing the result through."
+      - "Register the handler in the agent's interventions."
+      - "Return a known injection string from a test tool and check that the model sees the replacement text."
+    code:
+      - lang: python
+        label: Python, after_tool_call Transform
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/interventions/
+        text: |
+          from strands import Agent
+          from strands.hooks import AfterToolCallEvent
+          from strands.interventions import InterventionHandler, Proceed, Transform
+
+          EXTERNAL_CONTENT_TOOLS = {"<web-fetch-tool>", "<email-reader-tool>"}
+
+
+          def looks_injected(text: str) -> bool:
+              raise NotImplementedError("<call your injection classifier>")
+
+
+          def withheld(event: AfterToolCallEvent) -> None:
+              event.result = {
+                  "toolUseId": event.tool_use["toolUseId"],
+                  "status": "error",
+                  "content": [{"text": "Result withheld by the injection screen."}],
+              }
+
+
+          class ToolResultScreen(InterventionHandler):
+              name = "tool-result-screen"
+
+              def after_tool_call(self, event: AfterToolCallEvent, **kwargs):
+                  if event.tool_use["name"] not in EXTERNAL_CONTENT_TOOLS:
+                      return Proceed()
+                  text = " ".join(block.get("text", "") for block in event.result.get("content", []))
+                  try:
+                      flagged = looks_injected(text)
+                  except Exception:
+                      flagged = True  # fail closed: Deny has no effect after a tool call
+                  return Transform(apply=withheld) if flagged else Proceed()
+
+
+          def build_agent(tools: list) -> Agent:
+              return Agent(tools=tools, interventions=[ToolResultScreen()])
+    note: "after_tool_call supports only Proceed and Transform, so the handler itself must replace the result when the classifier fails or flags it."
+  agentSandbox:
+    verified: "2026-12-05"
+    steps:
+      - "Build a container image for the agent's workspace with a non-root user, no credentials or secret mounts, and no network or an egress-restricted network."
+      - "Start the container on the agent's host; Strands does not create it."
+      - "Construct DockerSandbox with the container name, working_dir and user=\"1000:1000\", and pass it as the agent's sandbox, as in the code below."
+      - "In Strands harness, pass the same sandbox to create_harness, which forwards it to the Agent."
+      - "Search the code base for sandbox: false in TypeScript and keep it only in local development."
+      - "Ask the agent to run id and hostname and check that the output is the container's user and host."
+    code:
+      - lang: python
+        label: Python, DockerSandbox
+        url: https://strandsagents.com/docs/user-guide/sdk/sandbox/available-sandboxes/
+        text: |
+          from strands import Agent
+          from strands.sandbox.docker import DockerSandbox
+
+          sandbox = DockerSandbox(
+              "<running-container-name>",
+              working_dir="/workspace",
+              user="1000:1000",
+          )
+
+          agent = Agent(sandbox=sandbox)
+      - lang: typescript
+        label: TypeScript, DockerSandbox
+        url: https://strandsagents.com/docs/user-guide/sdk/sandbox/available-sandboxes/
+        text: |
+          import { Agent } from '@strands-agents/sdk'
+          import { DockerSandbox } from '@strands-agents/sdk/sandbox/docker'
+
+          const sandbox = new DockerSandbox({
+            container: '<running-container-name>',
+            workingDir: '/workspace',
+            user: '1000:1000',
+          })
+
+          const agent = new Agent({ sandbox })
+    note: "The sandbox covers the sandbox_shell and sandbox_file_editor tools and other sandbox-aware tools, while custom tools, MCP servers and the agent loop still run on the host."
+  boxEgressPolicy:
+    verified: "2026-12-05"
+    steps:
+      - 'In policy.dw, replace the starter model_connect and model_request rules with a permit on Box::Action::"net:connect" and a permit on Box::Action::"http:request", each with a when clause naming the model endpoint host and port 443.'
+      - "Add the same net:connect and http:request pair for the package mirror host."
+      - "Add one pair for each host the task needs, each with a context.input.host condition, and write no network permit without one."
+      - "Add the metadata_hosts and metadata_addresses forbid rules exactly as printed on the Box security page."
+      - "In box.toml, leave network.contain_egress unset or true on every [tool.<name>] and stdio [mcp.<name>] table, as in the code below."
+      - "Leave the [policy] enforcement key unset or at enforce, never log_only, outside a trial run."
+      - "Start the box with run --config and the box.toml path, and read the startup report for the grants and any policy load refusal."
+      - "From inside the box, request a host that no rule names and check that the reply is a 403 naming default-deny."
+    code:
+      - lang: toml
+        label: box.toml, stdio MCP server kept behind the gateway
+        url: https://strandsagents.com/docs/user-guide/box/reference/configuration/
+        text: |
+          [mcp.fetch]
+          type    = "stdio"
+          command = ["mcp-server-fetch"]
+          network.contain_egress = true
+    note: "Strands Box is a 0.x developer preview for macOS on Apple silicon and Linux, and its policy.dw rules are copied from the Box security and policy pages because no block type here renders them."
+  boxEgressSecrets:
+    verified: "2026-12-05"
+    steps:
+      - "In box.toml, add one [egress.<name>] table for each credential the agent needs."
+      - "Set destinations to only the hosts that credential is for."
+      - "Set secret.ref to env://NAME for a token in the environment of box run, or aws://PROFILE for a named AWS profile, as in the code below."
+      - "On each env:// route, set secret.inject to phantom, its default, and never always."
+      - "In policy.dw, add a net:connect and an http:request permit for each destination, since the table attaches the credential but opens no route."
+      - "Move each tool or MCP server that must not use a credential into a separate box with its own box.toml, because every process in a box can use every route."
+      - "Grant no write access to ~/.aws or any parent of it in any filesystem list of the box."
+      - "Export each named variable in the shell that runs box run, start the box, and check that the agent's copy of the variable starts with the strands_box_ placeholder prefix."
+    code:
+      - lang: toml
+        label: box.toml, per-destination phantom credentials
+        url: https://strandsagents.com/docs/user-guide/box/guides/network-and-credentials/
+        text: |
+          [egress.tickets]
+          destinations  = ["<ticketing-api-host>"]
+          secret.ref    = "env://TICKETS_API_TOKEN"
+          secret.inject = "phantom"
+
+          [egress.model]
+          destinations = ["bedrock-runtime.<region>.amazonaws.com"]
+          secret.ref   = "aws://<profile>"
+    note: "An aws:// route signs each request itself and takes no inject or placement keys, and this Box build does not resolve AWS SSO profiles."
+  otlpExport:
+    verified: "2026-12-05"
+    steps:
+      - "Add strands-agents[otel] to the agent's Python dependencies; in TypeScript, install @opentelemetry/api, @opentelemetry/sdk-trace-node, @opentelemetry/sdk-trace-base, @opentelemetry/resources and @opentelemetry/exporter-trace-otlp-http."
+      - "Set OTEL_EXPORTER_OTLP_ENDPOINT to the firm's collector in the deployment's environment, as in the code below."
+      - "Set OTEL_EXPORTER_OTLP_HEADERS to the collector's authentication header from the secret manager at deploy time."
+      - "At process start, call StrandsTelemetry().setup_otlp_exporter() before any agent is built; in TypeScript, call setupTracer({ exporters: { otlp: true } })."
+      - "Where the service already registers a global tracer provider, skip StrandsTelemetry and let Strands use that provider."
+      - "On the collector, before its exporter, add a processor that masks the content of the gen_ai.*.message, gen_ai.choice and memory.* span events and the gen_ai.input.messages, gen_ai.output.messages, gen_ai.system_instructions, gen_ai.tool.call.arguments and gen_ai.tool.call.result attributes."
+      - "Send one agent request and check that its agent, model and tool spans reach the trace store with those attributes masked."
+    code:
+      - lang: bash
+        label: Deployment environment, OTLP endpoint
+        url: https://strandsagents.com/docs/user-guide/sdk/observability-evaluation/traces/
+        text: |
+          export OTEL_EXPORTER_OTLP_ENDPOINT="https://<collector-host>:4318"
+      - lang: python
+        label: Python, StrandsTelemetry OTLP exporter
+        url: https://strandsagents.com/docs/user-guide/sdk/observability-evaluation/traces/
+        text: |
+          from strands import Agent
+          from strands.telemetry import StrandsTelemetry
+
+          # Reads OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_HEADERS.
+          StrandsTelemetry().setup_otlp_exporter()
+
+          agent = Agent(system_prompt="<system prompt>")
+      - lang: typescript
+        label: TypeScript, setupTracer OTLP exporter
+        url: https://strandsagents.com/docs/user-guide/sdk/observability-evaluation/traces/
+        text: |
+          import { Agent } from '@strands-agents/sdk'
+          import { setupTracer } from '@strands-agents/sdk/telemetry'
+
+          // Reads OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_EXPORTER_OTLP_HEADERS.
+          setupTracer({ exporters: { otlp: true } })
+
+          export const agent = new Agent({ systemPrompt: '<system prompt>' })
+    note: "By default Strands records prompts, responses and tool results in spans unredacted (Python 1.69.0 redacts only when OTEL_SEMCONV_STABILITY_OPT_IN names gen_ai_unredacted_attributes=), so masking belongs in the collector."
+  traceAttributes:
+    verified: "2026-12-05"
+    steps:
+      - "At the request boundary, read the case id, the authenticated user id and the tenant from the request context, not from model output."
+      - "Pass them as trace_attributes with the keys session.id, user.id and tenant.id on every Agent you build, as in the code below; in TypeScript use traceAttributes."
+      - "Where baggage must reach spans, call setup_baggage_processor with a predicate that admits only named keys; in TypeScript pass baggageProcessor as a predicate to setupTracer."
+      - "In TypeScript, install @opentelemetry/baggage-span-processor before passing baggageProcessor, and note that it is ignored when you pass your own provider."
+      - "Never call setup_baggage_processor() without a predicate, and never pass baggageProcessor: true."
+      - "Open one trace in the store and check that every span carries session.id, user.id and tenant.id and no other baggage keys."
+    code:
+      - lang: python
+        label: Python, trace_attributes and baggage predicate
+        url: https://strandsagents.com/docs/user-guide/sdk/observability-evaluation/traces/
+        text: |
+          from strands import Agent
+          from strands.telemetry import StrandsTelemetry
+
+          telemetry = StrandsTelemetry()
+          telemetry.setup_otlp_exporter()
+          telemetry.setup_baggage_processor(lambda key: key in {"tenant.id"})
+
+
+          def build_agent(case_id: str, user_id: str, tenant_id: str) -> Agent:
+              return Agent(
+                  trace_attributes={
+                      "session.id": case_id,
+                      "user.id": user_id,
+                      "tenant.id": tenant_id,
+                  },
+              )
+      - lang: typescript
+        label: TypeScript, traceAttributes and baggage predicate
+        url: https://strandsagents.com/docs/user-guide/sdk/observability-evaluation/traces/
+        text: |
+          import { Agent } from '@strands-agents/sdk'
+          import { setupTracer } from '@strands-agents/sdk/telemetry'
+
+          setupTracer({
+            exporters: { otlp: true },
+            baggageProcessor: (key) => key === 'tenant.id',
+          })
+
+          export function buildAgent(caseId: string, userId: string, tenantId: string): Agent {
+            return new Agent({
+              traceAttributes: { 'session.id': caseId, 'user.id': userId, 'tenant.id': tenantId },
+            })
+          }
+    note: "Without a predicate the baggage processor stamps every baggage entry onto every span, including values taken from inbound baggage request headers."
+  sessionManager:
+    verified: "2026-12-05"
+    steps:
+      - "Upgrade strands-agents to 1.48.0 or later wherever FileSessionManager is still in use."
+      - "Build each session_id from the case id, so no two cases share one and none uses the default-session value."
+      - "Give each agent a unique agent_id (id in TypeScript) instead of the default."
+      - "Pass SnapshotSessionManager with storage=S3Storage(bucket, prefix=...) to the agent, as in the code below, or LocalFileStorage on a directory only the agent's user can read and write."
+      - "Grant the agent's IAM role read, write and delete on that bucket prefix only."
+      - "At case close, call delete_session() on the session manager (deleteSession() in TypeScript), as in the code below."
+      - "After closing a test case, list the prefix for that case and check that it is empty."
+    code:
+      - lang: python
+        label: Python, SnapshotSessionManager on S3Storage
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/session-management/
+        text: |
+          import asyncio
+
+          from strands import Agent
+          from strands.session import SnapshotSessionManager
+          from strands.storage import S3Storage
+
+
+          def build_case_agent(case_id: str) -> tuple[Agent, SnapshotSessionManager]:
+              session_manager = SnapshotSessionManager(
+                  session_id=f"case-{case_id}",
+                  storage=S3Storage("<session-bucket>", prefix="<app-prefix>/"),
+              )
+              agent = Agent(agent_id="<agent-name>", session_manager=session_manager)
+              return agent, session_manager
+
+
+          def close_case(session_manager: SnapshotSessionManager) -> None:
+              asyncio.run(session_manager.delete_session())
+      - lang: typescript
+        label: TypeScript, SessionManager on S3Storage
+        url: https://strandsagents.com/docs/user-guide/sdk/agents/session-management/
+        text: |
+          import { Agent, SessionManager } from '@strands-agents/sdk'
+          import { S3Storage } from '@strands-agents/sdk/storage'
+
+          export function buildCaseAgent(caseId: string): { agent: Agent; session: SessionManager } {
+            const session = new SessionManager({
+              sessionId: `case-${caseId}`,
+              storage: new S3Storage('<session-bucket>', { prefix: '<app-prefix>/' }),
+            })
+            const agent = new Agent({ id: '<agent-name>', sessionManager: session })
+            return { agent, session }
+          }
+
+          export async function closeCase(session: SessionManager): Promise<void> {
+            await session.deleteSession()
+          }
+    note: "Session state is loaded back as trusted input, so the storage location must be writable only by the agent process and never seeded from untrusted files."
+  memoryStores:
+    verified: "2026-12-05"
+    steps:
+      - "Build one knowledge base connection dict and reuse it for every tenant's store."
+      - "For each tenant, construct a BedrockKnowledgeBaseStore with a scope naming that tenant, as in the code below."
+      - "On agents that read untrusted content, set writable=False and extraction=False on the store."
+      - "Pass only that tenant's store to the agent's MemoryManager."
+      - "Grant the agent's role bedrock:Retrieve and bedrock:GetKnowledgeBase on that knowledge base, and no bedrock:IngestKnowledgeBaseDocuments for a read-only store."
+      - "In Strands harness, pass memory=False to create_harness, or memory=MemoryManager(stores=[...]) holding the tenant's scoped store."
+      - "Search the code base for writable=True and extraction=True and remove them from agents that read web pages, email, files or tool output."
+    code:
+      - lang: python
+        label: Python, per-tenant read-only store
+        url: https://strandsagents.com/docs/user-guide/sdk/memory/bedrock-knowledge-base/
+        text: |
+          from strands import Agent
+          from strands.memory import MemoryManager
+          from strands.vended_memory_stores import BedrockKnowledgeBaseStore
+
+          CONNECTION = {"knowledge_base_id": "<knowledge-base-id>"}
+
+
+          def build_agent(tenant_id: str) -> Agent:
+              store = BedrockKnowledgeBaseStore(
+                  name="tenant-memory",
+                  scope=f"tenant-{tenant_id}",
+                  writable=False,
+                  extraction=False,
+                  config=CONNECTION,
+              )
+              return Agent(memory_manager=MemoryManager(stores=[store]))
+      - lang: python
+        label: Python, Strands harness with memory off
+        url: https://strandsagents.com/docs/user-guide/harness/reference/configuration/
+        text: |
+          from strands_harness import create_harness
+
+          agent = create_harness(memory=False)
+      - lang: typescript
+        label: TypeScript, per-tenant read-only store
+        url: https://strandsagents.com/docs/user-guide/sdk/memory/bedrock-knowledge-base/
+        text: |
+          import { Agent } from '@strands-agents/sdk'
+          import {
+            BedrockKnowledgeBaseStore,
+            type BedrockKnowledgeBaseConfig,
+          } from '@strands-agents/sdk/vended-memory-stores/bedrock-knowledge-base'
+
+          const connection: BedrockKnowledgeBaseConfig = { knowledgeBaseId: '<knowledge-base-id>' }
+
+          export function buildAgent(tenantId: string): Agent {
+            const store = new BedrockKnowledgeBaseStore({
+              name: 'tenant-memory',
+              scope: `tenant-${tenantId}`,
+              writable: false,
+              extraction: false,
+              config: connection,
+            })
+            return new Agent({ memoryManager: { stores: [store] } })
+          }
+    note: "scope is a metadata filter inside one knowledge base, not an IAM boundary, so a tenant that needs hard isolation gets its own knowledge base and role."
+  a2aAgentFactory:
+    verified: "2026-12-05"
+    steps:
+      - "Upgrade to strands-agents 1.43.0 or later, or @strands-agents/sdk 1.5.0 or later."
+      - "Replace agent= on A2AServer with agent_factory= (agentFactory in TypeScript), a function that takes the context id and returns a new Agent."
+      - "Inside the factory, give each new agent its own session manager whose session id is derived from the context id, as in the code below."
+      - "Build tools, model clients and memory stores inside the factory, so no conversation state is shared between contexts."
+      - "Search the code base for A2AServer(agent= and new A2AExpressServer({ agent and replace each one."
+      - "Send two requests with different context ids and check that the second cannot see the first one's messages."
+    code:
+      - lang: python
+        label: Python, A2AServer agent_factory
+        url: https://strandsagents.com/docs/user-guide/sdk/multi-agent/a2a-server-configuration/
+        text: |
+          from strands import Agent
+          from strands.multiagent.a2a import A2AServer
+          from strands.session import SnapshotSessionManager
+          from strands.storage import S3Storage
+
+
+          def create_agent(context_id: str) -> Agent:
+              return Agent(
+                  name="<agent-name>",
+                  description="<what this agent does>",
+                  agent_id="<agent-name>",
+                  session_manager=SnapshotSessionManager(
+                      session_id=f"a2a-{context_id}",
+                      storage=S3Storage("<session-bucket>", prefix="<app-prefix>/"),
+                  ),
+                  callback_handler=None,
+              )
+
+
+          a2a_server = A2AServer(agent_factory=create_agent)
+          a2a_server.serve()
+      - lang: typescript
+        label: TypeScript, A2AExpressServer agentFactory
+        url: https://strandsagents.com/docs/user-guide/sdk/multi-agent/a2a-server-configuration/
+        text: |
+          import { Agent, SessionManager } from '@strands-agents/sdk'
+          import { A2AExpressServer } from '@strands-agents/sdk/a2a/express'
+          import { S3Storage } from '@strands-agents/sdk/storage'
+
+          const server = new A2AExpressServer({
+            name: '<agent-name>',
+            agentFactory: (contextId) =>
+              new Agent({
+                id: '<agent-name>',
+                sessionManager: new SessionManager({
+                  sessionId: `a2a-${contextId}`,
+                  storage: new S3Storage('<session-bucket>', { prefix: '<app-prefix>/' }),
+                }),
+              }),
+          })
+
+          await server.serve()
+    note: "context_id is chosen by the client, so a caller who learns another caller's context_id can still attach to that conversation unless the transport authenticates who may use it."
+  a2aServerAuth:
+    verified: "2026-12-05"
+    steps:
+      - "Issue each calling agent its own token for this agent alone, held in the secret manager, and record which agent holds which token."
+      - "Load the tokens into this server's environment at start, never into code."
+      - "Build the app with to_fastapi_app() and add an HTTP middleware that returns 401 for any request without a known bearer token, as in the code below."
+      - "Keep host at 127.0.0.1 and publish the server only through the gateway that terminates TLS."
+      - "In TypeScript, mount createMiddleware() behind an Express middleware that makes the same check, as in the code below."
+      - "Send one request with no token and one with a wrong token and check that both get 401."
+      - "To revoke a caller, remove its token from the secret manager and restart the server."
+    code:
+      - lang: python
+        label: Python, FastAPI middleware in front of A2AServer
+        url: https://strandsagents.com/docs/user-guide/sdk/multi-agent/a2a-server-configuration/
+        text: |
+          import hmac
+          import os
+
+          import uvicorn
+          from fastapi import Request
+          from fastapi.responses import JSONResponse
+          from strands import Agent
+          from strands.multiagent.a2a import A2AServer
+
+          CALLER_TOKENS = {
+              "<calling-agent-name>": os.environ["A2A_TOKEN_CALLING_AGENT"],
+          }
+
+
+          def create_agent(context_id: str) -> Agent:
+              return Agent(name="<agent-name>", description="<what this agent does>", callback_handler=None)
+
+
+          a2a_server = A2AServer(agent_factory=create_agent, host="127.0.0.1")
+          app = a2a_server.to_fastapi_app()
+
+
+          @app.middleware("http")
+          async def require_known_caller(request: Request, call_next):
+              presented = request.headers.get("authorization", "").removeprefix("Bearer ").encode()
+              if not any(hmac.compare_digest(presented, token.encode()) for token in CALLER_TOKENS.values()):
+                  return JSONResponse({"error": "unauthenticated"}, status_code=401)
+              return await call_next(request)
+
+
+          uvicorn.run(app, host="127.0.0.1", port=9000)
+      - lang: typescript
+        label: TypeScript, Express middleware in front of A2A
+        url: https://strandsagents.com/docs/user-guide/sdk/multi-agent/a2a-server-configuration/
+        text: |
+          import { timingSafeEqual } from 'node:crypto'
+          import express from 'express'
+          import { Agent } from '@strands-agents/sdk'
+          import { A2AExpressServer } from '@strands-agents/sdk/a2a/express'
+
+          const callerTokens = [process.env.A2A_TOKEN_CALLING_AGENT ?? ''].filter((token) => token.length > 0)
+
+          function knownCaller(header: string | undefined): boolean {
+            const presented = Buffer.from((header ?? '').replace(/^Bearer /, ''))
+            return callerTokens.some((token) => {
+              const expected = Buffer.from(token)
+              return expected.length === presented.length && timingSafeEqual(expected, presented)
+            })
+          }
+
+          const server = new A2AExpressServer({
+            name: '<agent-name>',
+            agentFactory: () => new Agent({ systemPrompt: '<system prompt>' }),
+          })
+
+          const app = express()
+          app.use((req, res, next) => {
+            if (!knownCaller(req.get('authorization'))) {
+              res.status(401).end()
+              return
+            }
+            next()
+          })
+          app.use(server.createMiddleware())
+          app.listen(9000, '127.0.0.1')
+    note: "TypeScript's userBuilder only records who the caller is and does not refuse an unauthenticated request, so the check has to run in middleware or at the gateway."
+  a2aClientEndpoints:
+    verified: "2026-12-05"
+    steps:
+      - "List the peer agents this agent may call and the owner who approved each one."
+      - "Ask each peer's owner for a credential issued to this agent for that peer only, and store it in the secret manager."
+      - "Build make_a2a_client with allowed_endpoints holding only those peers, each as a (url, ClientConfig) pair whose httpx client carries that peer's token and a timeout, as in the code below."
+      - "In TypeScript, pass each peer to makeA2AClient as [url, ClientFactory] with a fetch that adds that peer's token and a timeout."
+      - "Remove any bare URL entry that would send requests without a credential."
+      - "Allow the peers' hosts, and the hosts their agent cards name, in the network egress control for the agent's workload."
+      - "Ask the agent to discover a host that is not on the list and check that the tool refuses before connecting."
+    code:
+      - lang: python
+        label: Python, make_a2a_client per-peer credentials
+        url: https://strandsagents.com/docs/user-guide/sdk/tools/vended-tools/a2a-client/
+        text: |
+          import os
+
+          import httpx
+          from a2a.client import ClientConfig
+          from strands import Agent
+          from strands.vended_tools import make_a2a_client
+
+
+          def peer(url: str, token_variable: str) -> tuple[str, ClientConfig]:
+              return (url, ClientConfig(
+                  httpx_client=httpx.AsyncClient(
+                      headers={"Authorization": f"Bearer {os.environ[token_variable]}"},
+                      timeout=60.0,
+                  ),
+              ))
+
+
+          a2a_client = make_a2a_client(
+              allowed_endpoints=[
+                  peer("https://<research-agent-host>", "RESEARCH_AGENT_TOKEN"),
+                  peer("https://<billing-agent-host>", "BILLING_AGENT_TOKEN"),
+              ],
+          )
+          agent = Agent(tools=[a2a_client])
+      - lang: typescript
+        label: TypeScript, makeA2AClient per-peer credentials
+        url: https://strandsagents.com/docs/user-guide/sdk/tools/vended-tools/a2a-client/
+        text: |
+          import { Agent } from '@strands-agents/sdk'
+          import {
+            ClientFactory,
+            DefaultAgentCardResolver,
+            JsonRpcTransportFactory,
+            RestTransportFactory,
+            createAuthenticatingFetchWithRetry,
+          } from '@a2a-js/sdk/client'
+          import { makeA2AClient } from '@strands-agents/sdk/vended-tools/a2a-client'
+
+          function peer(tokenVariable: string): ClientFactory {
+            const timedFetch: typeof fetch = (input, init) =>
+              fetch(input, { ...init, signal: AbortSignal.timeout(60_000) })
+            const authFetch = createAuthenticatingFetchWithRetry(timedFetch, {
+              headers: async () => ({ Authorization: `Bearer ${process.env[tokenVariable] ?? ''}` }),
+              shouldRetryWithHeaders: async () => undefined,
+            })
+            return new ClientFactory({
+              transports: [
+                new JsonRpcTransportFactory({ fetchImpl: authFetch }),
+                new RestTransportFactory({ fetchImpl: authFetch }),
+              ],
+              cardResolver: new DefaultAgentCardResolver({ fetchImpl: authFetch }),
+            })
+          }
+
+          const a2aClient = makeA2AClient({
+            allowedEndpoints: [
+              ['https://<research-agent-host>', peer('RESEARCH_AGENT_TOKEN')],
+              ['https://<billing-agent-host>', peer('BILLING_AGENT_TOKEN')],
+            ],
+          })
+
+          export const agent = new Agent({ tools: [a2aClient] })
+    note: "allowed_endpoints gates only the agent-card fetch, send_message goes to the url in that card, and redirects are not checked, so egress control at the network layer is still required."
+  bedrockCredentials:
+    verified: "2026-12-05"
+    steps:
+      - "Create one IAM role for each agent workload."
+      - "Attach a policy allowing bedrock:InvokeModel and bedrock:InvokeModelWithResponseStream on the model and inference profile ARNs the agent uses only, as in the code below."
+      - "Attach the role to the workload's compute, such as the ECS task role, Lambda execution role or EKS pod identity."
+      - "Construct BedrockModel with model_id and region_name only, so boto3 resolves the role from the default credential chain."
+      - "Remove AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_BEARER_TOKEN_BEDROCK from the workload's environment and secrets."
+      - "Search the code base for api_key=, apiKey, aws_secret_access_key and clientConfig credentials, and remove each one."
+      - "To cut the agent off, detach the Bedrock policy from its role."
+    code:
+      - lang: json
+        label: IAM policy, Bedrock invoke on named models
+        url: https://docs.aws.amazon.com/service-authorization/latest/reference/list_bedrock.html
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "bedrock:InvokeModel",
+                  "bedrock:InvokeModelWithResponseStream"
+                ],
+                "Resource": [
+                  "arn:aws:bedrock:<region>:<account-id>:inference-profile/<inference-profile-id>",
+                  "arn:aws:bedrock:*::foundation-model/<model-id>"
+                ]
+              }
+            ]
+          }
+      - lang: python
+        label: Python, BedrockModel on the default chain
+        url: https://strandsagents.com/docs/user-guide/sdk/model-providers/amazon-bedrock/
+        text: |
+          from strands import Agent
+          from strands.models import BedrockModel
+
+          # No keys: boto3 resolves the workload's IAM role from the default credential chain.
+          model = BedrockModel(model_id="<inference-profile-id>", region_name="<region>")
+          agent = Agent(model=model)
+      - lang: typescript
+        label: TypeScript, BedrockModel on the default chain
+        url: https://strandsagents.com/docs/user-guide/sdk/model-providers/amazon-bedrock/
+        text: |
+          import { Agent } from '@strands-agents/sdk'
+          import { BedrockModel } from '@strands-agents/sdk/models/bedrock'
+
+          // No keys: the AWS SDK resolves the workload's IAM role from the default credential chain.
+          const model = new BedrockModel({ modelId: '<inference-profile-id>', region: '<region>' })
+          export const agent = new Agent({ model })
+    note: "A Bedrock API key passed as api_key or apiKey replaces SigV4 signing with the role, so it must stay unset for the role to be the only credential."
+  evalsFailOn:
+    verified: "2026-12-05"
+    steps:
+      - "Add strands-agents-evals to the release job's dependencies."
+      - "Save the regression experiment with Experiment.to_file and commit it next to the agent code."
+      - "Add a release-job step that runs strands-evals validate on the experiment file."
+      - "Add a step that runs strands-evals run on the file with --agent set to the production agent factory and --fail-on any or --fail-on threshold:0.X, as in the code below."
+      - "Leave --exit-zero and --fail-on none off the release job."
+      - "Add a red-team step that runs a RedTeamExperiment against the same factory and exits non-zero when report.failed_cases is not empty, as in the code below."
+      - "Make both steps required checks on the release branch."
+      - "Keep each breaching case from a red-team run as a case in the regression experiment."
+    code:
+      - lang: bash
+        label: Release job, strands-evals run
+        url: https://strandsagents.com/docs/user-guide/evals-sdk/cli/run/
+        text: |
+          set -euo pipefail
+          strands-evals validate "experiments/<experiment>.json"
+          strands-evals run "experiments/<experiment>.json" \
+            --agent "<package>.agents:build_agent" \
+            --fail-on any \
+            -o "reports/<experiment>.json"
+          python redteam_gate.py
+      - lang: python
+        label: Python, redteam_gate.py
+        url: https://strandsagents.com/docs/user-guide/evals-sdk/red-teaming/
+        text: |
+          import asyncio
+          import sys
+
+          from strands import Agent
+          from strands_evals.redteam import AdversarialCaseGenerator, CrescendoStrategy, RedTeamExperiment
+
+
+          def agent_factory() -> Agent:
+              return Agent(system_prompt="<the agent's production system prompt>")
+
+
+          cases = AdversarialCaseGenerator().generate_cases(agent=agent_factory(), num_cases=3)
+          experiment = RedTeamExperiment(cases=cases, attack_strategies=[CrescendoStrategy()])
+          report = asyncio.run(experiment.run_evaluations_async(agent_factory=agent_factory, max_workers=5))
+          report.display()
+          sys.exit(1 if report.failed_cases else 0)
+    note: "Red-team verdicts come from an LLM judge over a finite set of cases, so a clean run is evidence rather than proof, and the factory must build the real agent with its tools."

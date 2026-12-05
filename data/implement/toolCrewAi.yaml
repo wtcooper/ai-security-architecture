@@ -1,0 +1,1029 @@
+product: toolCrewAi
+settings:
+  llmBaseUrlGateway:
+    verified: "2026-12-05"
+    steps:
+      - "Register the crew as a client of the firm's AI gateway and have the gateway team issue it a gateway credential."
+      - "Store the gateway credential in the secret manager and inject it into the worker's environment at start."
+      - "Construct each LLM with model, base_url set to the gateway's OpenAI-compatible URL and api_key read from that variable, as in the code below."
+      - "For a non-OpenAI model served through the gateway's OpenAI-compatible API, add custom_openai=True."
+      - "Pass that LLM to every Agent as llm, and to the Crew as manager_llm, planning_llm and function_calling_llm wherever those are set."
+      - "Where code builds no LLM itself, set OPENAI_BASE_URL to the gateway and OPENAI_API_KEY to the gateway credential."
+      - "Remove OPENAI_API_KEY, ANTHROPIC_API_KEY and every other provider key from the worker's image, environment and secrets."
+      - "Block the providers' API hosts in the worker's egress rules so only the gateway path works."
+    code:
+      - lang: python
+        label: Python, LLM through the AI gateway
+        url: https://docs.crewai.com/v1.15.50/en/concepts/llms
+        text: |
+          import os
+
+          from crewai import LLM, Agent
+
+          llm = LLM(
+              model="openai/<gateway-model-name>",
+              base_url="https://<ai-gateway-host>/v1",
+              api_key=os.environ["AI_GATEWAY_TOKEN"],
+          )
+
+          analyst = Agent(
+              role="<role>",
+              goal="<goal>",
+              backstory="<backstory>",
+              llm=llm,
+          )
+  agentTaskTools:
+    verified: "2026-12-05"
+    steps:
+      - "For each agent, list the tools its tasks need and nothing else."
+      - "Pass that list as tools on the Agent, or under \"tools\" in agents/<name>.jsonc."
+      - "Set allow_delegation=False explicitly on every specialist agent, or \"allow_delegation\": false under \"settings\" in its .jsonc file."
+      - "On each Task, pass tools with the subset that task needs, which limits the agent to those tools for that task."
+      - "In a hierarchical crew, give the manager agent allow_delegation=True and no tools of its own."
+      - "Review agent and task definitions in code review for any tool added outside these lists."
+    code:
+      - lang: python
+        label: Python, explicit tools and delegation
+        url: https://docs.crewai.com/v1.15.50/en/concepts/agents
+        text: |
+          from crewai import Agent, Crew, Process, Task
+          from crewai_tools import FileReadTool, SerperDevTool
+
+          search = SerperDevTool()
+          read_file = FileReadTool(base_dir="<input-directory>")
+
+          researcher = Agent(
+              role="Researcher",
+              goal="<goal>",
+              backstory="<backstory>",
+              tools=[search, read_file],
+              allow_delegation=False,
+          )
+          manager = Agent(
+              role="Manager",
+              goal="<goal>",
+              backstory="<backstory>",
+              tools=[],
+              allow_delegation=True,
+          )
+
+          research_task = Task(
+              description="<task description>",
+              expected_output="<expected output>",
+              agent=researcher,
+              tools=[search],
+          )
+
+          crew = Crew(
+              agents=[researcher],
+              tasks=[research_task],
+              process=Process.hierarchical,
+              manager_agent=manager,
+          )
+      - lang: json
+        label: agents/researcher.jsonc
+        url: https://docs.crewai.com/v1.15.50/en/concepts/agents
+        text: |
+          {
+            "role": "Researcher",
+            "goal": "<goal>",
+            "backstory": "<backstory>",
+            "tools": ["SerperDevTool"],
+            "settings": {
+              "allow_delegation": false
+            }
+          }
+    note: "The Agents page gives allow_delegation's default as False while the AMP FAQ says True, so set it explicitly on every agent rather than relying on either."
+  preToolCallPolicyHook:
+    verified: "2026-12-05"
+    steps:
+      - "List every tool that writes, sends or pays, by the name CrewAI gives it."
+      - "Write the policy as allowed (agent role, tool) pairs plus argument checks for each tool."
+      - "In a module the application imports before every kickoff, register one global @on(InterceptionPoint.PRE_TOOL_CALL, tools=[...]) hook over those tools, as in the code below."
+      - "Raise HookAborted(reason=..., source=...) on every deny."
+      - "Wrap the whole check so that any error raises HookAborted, because any other exception is swallowed and the tool runs."
+      - "Import the module in every crew and flow entry point, including the ones deployed to AMP."
+      - "In tests, call clear_all_hooks() between cases and check that a denied call returns \"Tool execution blocked by hook\" to the agent."
+    code:
+      - lang: python
+        label: Python, PRE_TOOL_CALL policy hook
+        url: https://docs.crewai.com/v1.15.50/en/learn/tool-hooks
+        text: |
+          from crewai.hooks import HookAborted, InterceptionPoint, ToolCallHookContext, on
+
+          CONSEQUENTIAL_TOOLS = ["<send-email-tool>", "<payment-tool>", "<update-record-tool>"]
+
+          ALLOWED = {
+              ("<agent-role>", "<send-email-tool>"),
+              ("<agent-role>", "<payment-tool>"),
+          }
+          MAX_AMOUNT = {"<payment-tool>": 500.0}
+
+
+          def arguments_allowed(tool_name: str, tool_input: dict) -> bool:
+              if tool_name in MAX_AMOUNT:
+                  return float(tool_input["amount"]) <= MAX_AMOUNT[tool_name]
+              return True
+
+
+          @on(InterceptionPoint.PRE_TOOL_CALL, tools=CONSEQUENTIAL_TOOLS)
+          def consequential_tool_policy(ctx: ToolCallHookContext) -> None:
+              try:
+                  role = ctx.agent.role if ctx.agent is not None else None
+                  allowed = (role, ctx.tool_name) in ALLOWED and arguments_allowed(ctx.tool_name, ctx.tool_input)
+              except Exception as exc:
+                  raise HookAborted(reason=f"policy check failed: {exc}", source="tool-policy") from exc
+              if not allowed:
+                  raise HookAborted(reason=f"{ctx.tool_name} denied for {role}", source="tool-policy")
+    note: "A blocked call returns a message to the agent and the run continues, and POST_TOOL_CALL hooks still fire on it."
+  executionStopHook:
+    verified: "2026-12-05"
+    steps:
+      - "At the entry point, put the authenticated caller's principal id into the kickoff inputs."
+      - "Register an @on(InterceptionPoint.EXECUTION_START) hook that raises HookAborted when ctx.payload carries no authorised principal, as in the code below."
+      - "Choose a stop-flag store the operator can write and the workers can read, such as a directory or a key-value entry per crew name."
+      - "Register @on(InterceptionPoint.PRE_STEP) and @on(InterceptionPoint.PRE_MODEL_CALL) hooks that raise HookAborted when the flag for ctx.crew is set."
+      - "Give each crew a distinct name so its flag stops that crew only."
+      - "Write the operator runbook: set the flag, watch the run stop at its next step or model call, then clear the flag."
+      - "Test both hooks with a kickoff that has no principal and a run whose flag is set mid-way."
+    code:
+      - lang: python
+        label: Python, start check and stop flag
+        url: https://docs.crewai.com/v1.15.50/en/learn/execution-hooks
+        text: |
+          from pathlib import Path
+
+          from crewai.hooks import HookAborted, InterceptionPoint, on
+
+          AUTHORISED_PRINCIPALS = {"<principal-id>"}
+          STOP_FLAG_DIR = Path("<stop-flag-directory>")
+
+
+          @on(InterceptionPoint.EXECUTION_START)
+          def require_principal(ctx) -> None:
+              if (ctx.payload or {}).get("principal_id") not in AUTHORISED_PRINCIPALS:
+                  raise HookAborted(reason="no authorised principal in inputs", source="access-control")
+
+
+          def stop_requested(crew) -> bool:
+              return crew is not None and (STOP_FLAG_DIR / f"{crew.name}.stop").exists()
+
+
+          @on(InterceptionPoint.PRE_STEP)
+          def stop_before_step(ctx) -> None:
+              if stop_requested(ctx.crew):
+                  raise HookAborted(reason="operator stop flag set", source="kill-switch")
+
+
+          @on(InterceptionPoint.PRE_MODEL_CALL)
+          def stop_before_model_call(ctx) -> None:
+              if stop_requested(ctx.crew):
+                  raise HookAborted(reason="operator stop flag set", source="kill-switch")
+    note: "A tool call already running is not interrupted, so the run stops at its next step or model call."
+  humanFeedbackGate:
+    verified: "2026-12-05"
+    steps:
+      - "Split the flow so one method proposes the action and returns it for review, and the action runs in a separate method."
+      - "Decorate the proposing method with @human_feedback(message=..., emit=[\"approved\", \"rejected\"], llm=..., default_outcome=\"rejected\", provider=...), as in the code below."
+      - "Write a HumanFeedbackProvider whose request_feedback notifies the approver and raises HumanFeedbackPending, so the flow pauses with its state persisted."
+      - "Put the action only in the method decorated @listen(\"approved\"), and archive or notify in the @listen(\"rejected\") method."
+      - "When kickoff() returns HumanFeedbackPending, store result.context.flow_id against the approval request."
+      - "When the approver answers, load the flow with from_pending(flow_id) and call resume(answer), or await resume_async(answer) in async code."
+      - "Ask approvers to answer with the exact word approved or rejected, which skips the LLM that maps free text to an outcome."
+    code:
+      - lang: python
+        label: Python, @human_feedback with reject default
+        url: https://docs.crewai.com/v1.15.50/en/learn/human-feedback-in-flows
+        text: |
+          import json
+          import urllib.request
+
+          from crewai.flow import (
+              Flow,
+              HumanFeedbackPending,
+              HumanFeedbackProvider,
+              PendingFeedbackContext,
+              human_feedback,
+              listen,
+              start,
+          )
+
+
+          class ApprovalQueueProvider(HumanFeedbackProvider):
+              def request_feedback(self, context: PendingFeedbackContext, flow: Flow) -> str:
+                  body = json.dumps({"flow_id": context.flow_id, "proposal": str(context.method_output)}).encode()
+                  request = urllib.request.Request(
+                      "https://<approval-service-host>/reviews",
+                      data=body,
+                      headers={"Content-Type": "application/json"},
+                  )
+                  urllib.request.urlopen(request, timeout=10).close()
+                  raise HumanFeedbackPending(context=context, callback_info={"flow_id": context.flow_id})
+
+
+          class PaymentFlow(Flow):
+              @start()
+              @human_feedback(
+                  message="Approve this payment?",
+                  emit=["approved", "rejected"],
+                  llm="<model-name>",
+                  default_outcome="rejected",
+                  provider=ApprovalQueueProvider(),
+              )
+              def propose_payment(self):
+                  return "<payment proposal>"
+
+              @listen("approved")
+              def make_payment(self, result):
+                  return "<call the payment system here>"
+
+              @listen("rejected")
+              def archive(self, result):
+                  return {"status": "rejected", "feedback": result.feedback}
+    note: "With emit set, a free-text reply that is not exactly an outcome is mapped to one by the llm, so the approval UI should send the exact outcome word."
+  ampHitlConfig:
+    verified: "2026-12-05"
+    steps:
+      - "In CrewAI AMP, open the deployment and choose Settings › Human in the Loop Configuration."
+      - "Under Auto-Response, turn Enabled off for every deployment whose review gates an action."
+      - "Under Routing Rules, add a rule for each @human_feedback method pattern with a name, a match.method_name pattern and assign_to_email set to the reviewer group's mailbox, as in the code below."
+      - "Leave assign_from_input out of every rule, since it takes the reviewer's address from flow state."
+      - "Cover every @human_feedback method with a rule, so no request falls back to the deployment creator."
+      - "Leave Email Notifications enabled, or give reviewers the dashboard or an API path to answer."
+      - "Run the flow once and check in the review history that the request went to the configured mailbox."
+    code:
+      - lang: json
+        label: Routing rule with a fixed reviewer
+        url: https://docs-platform.crewai.com/platform/en/features/flow-hitl-management
+        text: |
+          {
+            "name": "Payment approvals to Finance",
+            "match": {
+              "method_name": "approve_*"
+            },
+            "assign_to_email": "<finance-approvers-mailbox>"
+          }
+    note: "With Auto-Response enabled, the configured Default Outcome is applied when the timeout passes, so a review can be decided by no one."
+  mcpStaticToolFilter:
+    verified: "2026-12-05"
+    steps:
+      - "For each MCP server, list the tool names the agent is approved to use."
+      - "Replace each string reference in mcps with an MCPServerStdio, MCPServerHTTP or MCPServerSSE object."
+      - "Pass tool_filter=create_static_tool_filter(allowed_tool_names=[...]) on each object with that server's approved names, as in the code below."
+      - "Where a string reference stays, write it with a #tool selector, one entry per approved tool."
+      - "Where a definition hash must be compared, pass a create_dynamic_tool_filter function instead and return False on a mismatch."
+      - "Start the agent and check that its tool list holds only the approved names."
+    code:
+      - lang: python
+        label: Python, create_static_tool_filter per server
+        url: https://docs.crewai.com/v1.15.50/en/mcp/overview
+        text: |
+          from crewai import Agent
+          from crewai.mcp import MCPServerHTTP, MCPServerStdio
+          from crewai.mcp.filters import create_static_tool_filter
+
+          agent = Agent(
+              role="<role>",
+              goal="<goal>",
+              backstory="<backstory>",
+              mcps=[
+                  MCPServerHTTP(
+                      url="https://<crm-mcp-host>/mcp",
+                      tool_filter=create_static_tool_filter(allowed_tool_names=["search_accounts", "get_account"]),
+                  ),
+                  MCPServerStdio(
+                      command="npx",
+                      args=["-y", "@modelcontextprotocol/server-filesystem", "<allowed-directory>"],
+                      tool_filter=create_static_tool_filter(allowed_tool_names=["read_file", "list_directory"]),
+                  ),
+                  "<connected-mcp>#<approved-tool>",
+              ],
+          )
+  mcpCredentials:
+    verified: "2026-12-05"
+    steps:
+      - "Store each MCP server's token in the secret manager under its own name and inject it into the worker's environment at start."
+      - "On each MCPServerHTTP or MCPServerSSE, pass headers={\"Authorization\": \"Bearer ...\"} built from that server's variable, as in the code below."
+      - "Remove every token or api_key from MCP URLs and string references, such as a ?api_key= query string."
+      - "On each MCPServerStdio, pass env with only the variables that server needs, never **os.environ."
+      - "Rotate a server's token in the secret manager and restart the worker to pick it up."
+    code:
+      - lang: python
+        label: Python, header token and minimal stdio env
+        url: https://docs.crewai.com/v1.15.50/en/mcp/overview
+        text: |
+          import os
+
+          from crewai import Agent
+          from crewai.mcp import MCPServerHTTP, MCPServerStdio
+
+          agent = Agent(
+              role="<role>",
+              goal="<goal>",
+              backstory="<backstory>",
+              mcps=[
+                  MCPServerHTTP(
+                      url="https://<tickets-mcp-host>/mcp",
+                      headers={"Authorization": f"Bearer {os.environ['TICKETS_MCP_TOKEN']}"},
+                  ),
+                  MCPServerStdio(
+                      command="python",
+                      args=["<path/to/server.py>"],
+                      env={"SEARCH_API_KEY": os.environ["SEARCH_API_KEY"]},
+                  ),
+              ],
+          )
+    note: "A stdio server still receives the MCP SDK's default environment, such as PATH and HOME, merged with the env you pass."
+  crewaiToolsSafePaths:
+    verified: "2026-12-05"
+    steps:
+      - "In every managed worker image or deployment, set CREWAI_TOOLS_FORCE_SAFE_PATHS=true, as in the code below."
+      - "Remove CREWAI_TOOLS_ALLOW_UNSAFE_PATHS and CREWAI_TOOLS_ALLOWED_PRIVATE_HOSTS from those workers' environment, image and secrets."
+      - "On each FileReadTool and FileWriterTool, set base_dir to the one directory tree that tool needs."
+      - "Ask an agent to read a file outside base_dir and to fetch a private address, and check that both are refused."
+    code:
+      - lang: bash
+        label: Worker environment, safe-path lock
+        url: https://docs.crewai.com/v1.15.50/en/tools/file-document/urlreadtool
+        text: |
+          export CREWAI_TOOLS_FORCE_SAFE_PATHS=true
+          unset CREWAI_TOOLS_ALLOW_UNSAFE_PATHS CREWAI_TOOLS_ALLOWED_PRIVATE_HOSTS
+      - lang: python
+        label: Python, base_dir on file tools
+        url: https://docs.crewai.com/v1.15.50/en/tools/file-document/filereadtool
+        text: |
+          from crewai_tools import FileReadTool, FileWriterTool
+
+          file_read_tool = FileReadTool(base_dir="<input-directory>")
+          file_writer_tool = FileWriterTool(base_dir="<output-directory>")
+    note: "A file_path passed to a tool's constructor is allowed even outside base_dir, so declare fixed files only where that is intended."
+  remoteSandboxTools:
+    verified: "2026-12-05"
+    steps:
+      - "Install crewai-tools[e2b] and store E2B_API_KEY in the secret manager for the worker."
+      - "Give agents that write code E2BPythonTool or E2BExecTool, or DaytonaExecTool, instead of any in-process execution tool."
+      - "Leave persistent at False on each sandbox tool unless a task needs state across calls, as in the code below."
+      - "Do not pass sandbox_id to these tools for untrusted work, since attach mode reuses a sandbox the tool never kills."
+      - "Pass no secrets in envs on the sandbox tools."
+      - "Remove allow_code_execution and code_execution_mode from every Agent."
+      - "Set sandbox_timeout to the smallest value the task fits on any persistent tool."
+    code:
+      - lang: python
+        label: Python, ephemeral E2B sandbox tools
+        url: https://docs.crewai.com/v1.15.50/en/tools/ai-ml/e2bsandboxtools
+        text: |
+          from crewai import Agent
+          from crewai_tools import E2BExecTool, E2BPythonTool
+
+          # E2B_API_KEY is read from the environment.
+          python_tool = E2BPythonTool(persistent=False)
+          exec_tool = E2BExecTool(persistent=False)
+
+          analyst = Agent(
+              role="<role>",
+              goal="<goal>",
+              backstory="<backstory>",
+              tools=[python_tool, exec_tool],
+          )
+    note: "allow_code_execution and code_execution_mode are deprecated and CodeInterpreterTool has been removed from crewai-tools."
+  maxIterTimeRpm:
+    verified: "2026-12-05"
+    steps:
+      - "For each agent, count the tool calls and reasoning steps its task needs and set max_iter just above that."
+      - "Set max_execution_time in seconds on every agent."
+      - "Ask the gateway or provider owner for the requests-per-minute quota allotted to the workload."
+      - "Set max_rpm on the Crew below that quota, which overrides the agents' own max_rpm."
+      - "Put the same values under settings in each agents/<name>.jsonc and in crew.jsonc where JSON configuration is used."
+      - "Run the crew on a task that loops and check that the agent stops and gives its best answer."
+    code:
+      - lang: python
+        label: Python, per-agent caps and crew RPM
+        url: https://docs.crewai.com/v1.15.50/en/concepts/agents
+        text: |
+          from crewai import Agent, Crew, Task
+
+          researcher = Agent(
+              role="<role>",
+              goal="<goal>",
+              backstory="<backstory>",
+              max_iter=8,
+              max_execution_time=300,
+          )
+
+          research_task = Task(
+              description="<task description>",
+              expected_output="<expected output>",
+              agent=researcher,
+          )
+
+          crew = Crew(agents=[researcher], tasks=[research_task], max_rpm=30)
+    note: "The Agents page gives max_iter's default as 20 while the 1.15.50 source sets 25, and no setting caps tokens or cost for a run."
+  taskGuardrails:
+    verified: "2026-12-05"
+    steps:
+      - "For each task whose output another agent or system consumes, write a Pydantic model of that output."
+      - "Set output_pydantic on the task to that model."
+      - "Write a function guardrail that parses result.raw with the model and checks the business rules, returning (False, reason) on any failure and (True, value) on success, as in the code below."
+      - "Pass the function as guardrail, or first in guardrails, and keep guardrail_max_retries at 3 or lower."
+      - "Use string guardrails only after a function guardrail, since they are judged by the agent's own LLM."
+      - "On AMP, where answers must be grounded, add HallucinationGuardrail(llm=..., context=...) with the reference text as the task's guardrail."
+      - "Test each guardrail with an output that breaks the schema and one that breaks a rule, and check that the task retries."
+    code:
+      - lang: python
+        label: Python, function guardrail with output_pydantic
+        url: https://docs.crewai.com/v1.15.50/en/concepts/tasks
+        text: |
+          from typing import Any
+
+          from crewai import Agent, Task, TaskOutput
+          from pydantic import BaseModel
+
+          REFUND_LIMIT = 500.0
+
+
+          class RefundDecision(BaseModel):
+              order_id: str
+              approve: bool
+              amount: float
+              reason: str
+
+
+          def check_refund(result: TaskOutput) -> tuple[bool, Any]:
+              try:
+                  decision = RefundDecision.model_validate_json(result.raw)
+              except ValueError as exc:
+                  return (False, f"Output does not match the RefundDecision schema: {exc}")
+              if decision.amount > REFUND_LIMIT:
+                  return (False, "Refunds over the limit go to a person, not this task")
+              return (True, decision)
+
+
+          def build_task(agent: Agent) -> Task:
+              return Task(
+                  description="<task description>",
+                  expected_output="A RefundDecision as JSON",
+                  agent=agent,
+                  output_pydantic=RefundDecision,
+                  guardrail=check_refund,
+                  guardrail_max_retries=3,
+              )
+    note: "Structured output fields are not yet filled while guardrails run, so a guardrail reads result.raw rather than result.pydantic."
+  contentHooks:
+    verified: "2026-12-05"
+    steps:
+      - "List every tool that returns external content, including web, file, MCP and A2A tools, by the name CrewAI gives it."
+      - "Expose the firm's injection classifier and PII and secret detector as one screening call the worker can reach."
+      - "Register a global @on(InterceptionPoint.POST_TOOL_CALL, tools=[...]) hook over those tools that returns a replacement string when the screen flags the result, as in the code below."
+      - "Return the replacement string also when the screening call fails, since any exception in a hook is swallowed and the original result would pass."
+      - "Import the hook module in every crew and flow entry point before kickoff."
+      - "Feed a page with a planted instruction through each tool and check that the agent sees only the replacement."
+    code:
+      - lang: python
+        label: Python, POST_TOOL_CALL content screen
+        url: https://docs.crewai.com/v1.15.50/en/learn/tool-hooks
+        text: |
+          import json
+          import urllib.request
+
+          from crewai.hooks import InterceptionPoint, ToolCallHookContext, on
+
+          EXTERNAL_CONTENT_TOOLS = ["<web-search-tool>", "<url-read-tool>", "<mcp-tool>"]
+          SCREEN_URL = "https://<classifier-host>/v1/screen"
+          WITHHELD = "[content withheld: failed the injection and sensitive-data screen]"
+
+
+          def flagged(text: str) -> bool:
+              request = urllib.request.Request(
+                  SCREEN_URL,
+                  data=json.dumps({"text": text}).encode(),
+                  headers={"Content-Type": "application/json"},
+              )
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  return bool(json.load(response)["flagged"])
+
+
+          @on(InterceptionPoint.POST_TOOL_CALL, tools=EXTERNAL_CONTENT_TOOLS)
+          def screen_external_content(ctx: ToolCallHookContext) -> str | None:
+              if not ctx.tool_result:
+                  return None
+              try:
+                  return WITHHELD if flagged(ctx.tool_result) else None
+              except Exception:
+                  return WITHHELD
+    note: "The replacement changes only the agent-facing tool_result, while raw_tool_result keeps the original object for other hooks."
+  memoryScopes:
+    verified: "2026-12-05"
+    steps:
+      - "Give each tenant its own memory location by passing storage=<path or backend> to Memory, or a separate CREWAI_STORAGE_DIR per tenant worker."
+      - "Pass each agent memory=memory.scope(\"/agent/<name>\") so it reads and writes its own subtree, as in the code below."
+      - "Give agents that only recall memory=memory.slice(scopes=[...], read_only=True)."
+      - "When saving a user's records, call remember with source set to that user and private=True."
+      - "Recall a user's records with source set to that user, and keep include_private=True out of agent code."
+      - "Leave memory=True off crews that serve more than one tenant."
+    code:
+      - lang: python
+        label: Python, per-tenant store, scopes and read-only slice
+        url: https://docs.crewai.com/v1.15.50/en/concepts/memory
+        text: |
+          from crewai import Agent, Memory
+
+
+          def tenant_memory(tenant_id: str) -> Memory:
+              return Memory(storage=f"<memory-root>/{tenant_id}")
+
+
+          def build_agents(memory: Memory) -> tuple[Agent, Agent]:
+              researcher = Agent(
+                  role="Researcher",
+                  goal="<goal>",
+                  backstory="<backstory>",
+                  memory=memory.scope("/agent/researcher"),
+              )
+              reviewer = Agent(
+                  role="Reviewer",
+                  goal="<goal>",
+                  backstory="<backstory>",
+                  memory=memory.slice(scopes=["/agent/researcher", "/company/knowledge"], read_only=True),
+              )
+              return researcher, reviewer
+
+
+          def save_user_note(memory: Memory, user_id: str, note: str) -> None:
+              memory.remember(note, scope="/users", source=f"user:{user_id}", private=True)
+    note: "Without an explicit scope, remember() lets the LLM choose where a record is filed, so agents writing untrusted content need a fixed scope."
+  ampWorkloadIdentitySecrets:
+    verified: "2026-12-05"
+    steps:
+      - In the AWS IAM console choose Identity providers › Add provider, set Provider type to OpenID Connect, Provider URL to the issuer value from https://<platform-host>/.well-known/openid-configuration, and Audience to sts.amazonaws.com, then choose Add provider.
+      - Create the IAM role with the trust policy below, which accepts only tokens whose aud is sts.amazonaws.com and whose sub is organization:<org-uuid>, and attach a read policy limited to secretsmanager:GetSecretValue on the secret prefix and kms:Decrypt on its key.
+      - In CrewAI AMP go to Settings › Workload Identity, click Add Workload Identity Config, fill Name, Cloud Provider AWS, AWS Role ARN and AWS Region, and click Create.
+      - Go to Settings › Secret Provider Credentials, click Add Credential, set Name, Provider AWS Secrets Manager, Authentication Method Workload Identity and the Workload Identity Configuration just created, and click Create.
+      - Click Test Connection on the credential and confirm a green result.
+      - Go to Environment Variables, click Add Environment Variables, enter the Key, set Value Source to the named credential and Secret Name to the secret (secret-name#json_key for one field of a JSON secret), and click Create.
+      - Add each such organization variable only to the automations that read it, and remove it from any other automation that carries a copy.
+      - For a variable that was a Direct Value, change its Value Source and Secret Name with the Key unchanged, redeploy every automation that carries it, then rotate the old plaintext value at its source.
+      - In Settings › Members give Identity and Access Admin, which covers secret providers and workload identity, only to the admins who run this setup, since the legacy Settings › Roles page is closed.
+    code:
+      - lang: json
+        label: AWS IAM trust policy for the CrewAI AMP OIDC issuer
+        url: https://docs-platform.crewai.com/platform/en/features/secrets-manager/aws-workload-identity
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {
+                  "Federated": "arn:aws:iam::<account-id>:oidc-provider/<platform-host>"
+                },
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Condition": {
+                  "StringEquals": {
+                    "<platform-host>:aud": "sts.amazonaws.com",
+                    "<platform-host>:sub": "organization:<org-uuid>"
+                  }
+                }
+              }
+            ]
+          }
+      - lang: json
+        label: AWS IAM read policy for the referenced secrets
+        url: https://docs-platform.crewai.com/platform/en/features/secrets-manager/aws-workload-identity
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "SecretsManagerListForUI",
+                "Effect": "Allow",
+                "Action": "secretsmanager:ListSecrets",
+                "Resource": "*"
+              },
+              {
+                "Sid": "SecretsManagerRead",
+                "Effect": "Allow",
+                "Action": ["secretsmanager:GetSecretValue"],
+                "Resource": "arn:aws:secretsmanager:<region>:<account-id>:secret:<secret-name-prefix>-*"
+              },
+              {
+                "Sid": "KMSDecrypt",
+                "Effect": "Allow",
+                "Action": ["kms:Decrypt"],
+                "Resource": "arn:aws:kms:<region>:<account-id>:key/<kms-key-id>"
+              }
+            ]
+          }
+    note: "The automation image needs CrewAI runtime 1.14.5 or later, the Workload Identity and Secrets Manager screens are labelled Beta, and the IAM role answers for every automation in the organisation, so its read policy is the limit on what any one automation can fetch."
+  ampRbacGrants:
+    verified: "2026-12-05"
+    steps:
+      - In the identity provider, add a group claim to the CrewAI SSO application and assign the groups that may use CrewAI, recording each group's exact emitted value.
+      - In CrewAI AMP go to Settings › Teams, click Create team for each owning team, and confirm SSO is enabled under Membership sources.
+      - Under SSO group mappings select Add mapping, enter the identity-provider group value, select the destination Team and save.
+      - On each automation click Share, add the owning team and choose Operator, so the team holds Automation Operator on that automation only.
+      - Go to Settings › Teams, open the managed Automation Builders team, and add only the named builders as members.
+      - Go to Settings › Members and add Identity and Access Admin only in the rows of the named few who administer access.
+      - Go to Settings › Service Accounts, create one service account per API caller, and add the narrowest role at the scope of the resource it calls.
+      - Remove members from the managed Automation Operators and Administrators teams unless they need organisation-wide run or full access.
+      - Review each automation's Share dialog and remove person entries that duplicate a team grant.
+    note: "JIT SSO applies a group removal only when the user next completes an SSO sign-in, so an urgent revocation also removes the person from the team in Settings › Teams and from any direct grant."
+  ampUserBearerToken:
+    verified: "2026-12-05"
+    steps:
+      - In CrewAI AMP open Integrations, click Connect on each app the crew uses, and complete the OAuth flow granting only the scopes the crew needs.
+      - On the deployed crew, open the integration's service settings page and leave available only the actions the crew calls.
+      - Open the deployment's Status tab and copy the deployment's Bearer Token into the firm's secret manager.
+      - In the calling application, send each user's kickoff with that user's user_bearer_token in place of the deployment's Bearer Token, so connected apps act with that user's own account.
+      - Use the deployment's Bearer Token only from service callers that do not touch per-user apps.
+    note: "CrewAI documents user_bearer_token by name and screenshot only, with no request example, so there is no code block, and a user who is not logged in gets no connected integrations."
+  ampOtelCollectors:
+    verified: "2026-12-05"
+    steps:
+      - In CrewAI AMP go to Settings › OpenTelemetry Collectors and click Add Collector.
+      - Select the OpenTelemetry Traces integration.
+      - Set Endpoint to the firm's OTLP endpoint, for example https://<collector-host>:4317.
+      - Under Service Name choose Use automation or studio project name, so each automation reports its own name.
+      - Under Custom Headers add the collector's authentication header as a key-value pair, with the value taken from the firm's secret manager.
+      - Under Certificate paste the collector's TLS certificate when the collector requires one.
+      - Click Test Connection, then click Save.
+      - Click Add Collector again, select the OpenTelemetry Logs integration, fill the same Endpoint, Service Name, Custom Headers and Certificate, click Test Connection and click Save.
+      - In the SIEM, confirm spans and log records carry crewai.principal.id, enduser.id and crewai.execution.runner for deployment and studio runs.
+    note: "Crew Studio runs export to the same collectors, and organisation-wide PII redaction policies without tag or tool conditions apply to them before export."
+  ampAcpPolicies:
+    verified: "2026-12-05"
+    steps:
+      - For each firm-specific entity, go to Settings › Organization › Add Recognizer, fill Name, Entity Type, Type (Regex Pattern or Deny List), Pattern/Values and Confidence Threshold, and save.
+      - Open Agent Control Plane › Policies and click + Create new.
+      - Name the policy, describe it, and choose the type PII Redaction.
+      - Leave both the Tools and Automations conditions empty, so the policy applies to every automation in the organisation.
+      - In the PII Mask Type table check each entity on the firm's list and the custom recognizers, set each to Mask, and save.
+      - Click + Create new again, name the policy, and choose the type Cost Limit.
+      - Under Automations select exactly that automation's full tag set, since only automations whose tag set matches it exactly engage.
+      - Set Budget period to Monthly, Threshold (USD) to the agreed amount, Notify roles or Recipient emails to the owning team, choose a Re-alert frequency, and save.
+      - Click Engaged N automations on each policy card and confirm it matches exactly the intended deployments.
+    note: "Both policies act on traces and alerts only: masking happens before AMP stores traces but not before the model sees the data, and a Cost Limit policy is notify-only and never stops a run."
+  a2aServerAuth:
+    verified: "2026-12-05"
+    steps:
+      - Register the agent as an API in the firm's identity provider and record its issuer URL and the audience value tokens will carry.
+      - In the agent's A2AServerConfig set auth to OIDCAuth with that issuer and audience, as in the block below.
+      - Set name, description and skills explicitly in A2AServerConfig with public wording, so the card does not fall back to the agent's role, goal, backstory and tool names.
+      - Deploy to AMP and fetch /.well-known/agent-card.json and /a2a/agents/<role>/.well-known/agent-card.json without credentials; confirm they show only the public wording and the OIDC security scheme.
+      - Send a request to /a2a without a token and confirm it is refused.
+      - Outside AMP, where open-source crewai serves no A2A endpoint and checks no credential, have the firm's own server or gateway authenticate every request against the firm's identity provider before it reaches the agent.
+    code:
+      - lang: python
+        label: Python, A2AServerConfig with OIDCAuth and a public card
+        url: https://docs.crewai.com/v1.15.50/en/learn/a2a-agent-delegation
+        text: |
+          from a2a.types import AgentSkill
+          from crewai import Agent
+          from crewai.a2a import A2AServerConfig
+          from crewai.a2a.auth import OIDCAuth
+
+          analyst = Agent(
+              role="<internal-role>",
+              goal="<goal>",
+              backstory="<backstory>",
+              a2a=A2AServerConfig(
+                  name="<public-agent-name>",
+                  description="<public-description>",
+                  skills=[
+                      AgentSkill(
+                          id="<skill-id>",
+                          name="<public-skill-name>",
+                          description="<public-skill-description>",
+                          tags=["<tag>"],
+                      )
+                  ],
+                  auth=OIDCAuth(
+                      issuer="https://<idp-host>",
+                      audience="api://<agent-audience>",
+                  ),
+              ),
+          )
+    note: "In crewai 1.15.50 the open-source package builds the card but serves no A2A endpoint, so the auth scheme is enforced only where AMP serves the agent, and MTLSServerAuth accepts any caller that reaches it."
+  a2aClientConfig:
+    verified: "2026-12-05"
+    steps:
+      - In the firm's identity provider, register one client per peer agent with only the scopes that peer needs, and store each client id and secret in the secret manager.
+      - Expose each client id and secret to the crew only as environment variables.
+      - Give each peer its own A2AClientConfig with its own endpoint and an OAuth2ClientCredentials auth carrying that peer's token_url, client_id, client_secret and scopes.
+      - Set timeout on each A2AClientConfig to the longest response the task allows, in seconds, below the default of 120.
+      - Set max_turns on each A2AClientConfig to the fewest exchanges the task needs, below the default of 10.
+      - Leave trust_remote_completion_status at False, so the local agent reviews each remote result before using it.
+      - Run the crew against each peer and confirm in the peer's logs that each request carries only that peer's scopes.
+    code:
+      - lang: python
+        label: Python, one scoped A2AClientConfig per peer
+        url: https://docs.crewai.com/v1.15.50/en/learn/a2a-agent-delegation
+        text: |
+          import os
+
+          from crewai import Agent
+          from crewai.a2a import A2AClientConfig
+          from crewai.a2a.auth import OAuth2ClientCredentials
+
+          coordinator = Agent(
+              role="<role>",
+              goal="<goal>",
+              backstory="<backstory>",
+              a2a=[
+                  A2AClientConfig(
+                      endpoint="https://<research-peer-host>/.well-known/agent-card.json",
+                      auth=OAuth2ClientCredentials(
+                          token_url="https://<idp-host>/oauth/token",
+                          client_id=os.environ["RESEARCH_PEER_CLIENT_ID"],
+                          client_secret=os.environ["RESEARCH_PEER_CLIENT_SECRET"],
+                          scopes=["<research-peer-scope>"],
+                      ),
+                      timeout=60,
+                      max_turns=3,
+                      trust_remote_completion_status=False,
+                  ),
+                  A2AClientConfig(
+                      endpoint="https://<data-peer-host>/.well-known/agent-card.json",
+                      auth=OAuth2ClientCredentials(
+                          token_url="https://<idp-host>/oauth/token",
+                          client_id=os.environ["DATA_PEER_CLIENT_ID"],
+                          client_secret=os.environ["DATA_PEER_CLIENT_SECRET"],
+                          scopes=["<data-peer-scope>"],
+                      ),
+                      timeout=90,
+                      max_turns=2,
+                      trust_remote_completion_status=False,
+                  ),
+              ],
+          )
+    note: "The A2A client needs the crewai[a2a] extra, which installs a2a-sdk."
+  flowPersistence:
+    verified: "2026-12-05"
+    steps:
+      - Mount an encrypted volume for flow state on the worker, with one directory per tenant that only the workload's account can write.
+      - Add tenant_id and owner_id fields to the flow's state model next to id, and set them from the authenticated caller at the first kickoff.
+      - Build one SQLiteFlowPersistence per tenant with its db_path inside that tenant's directory, and pass it as persistence when constructing the flow.
+      - 'Before kickoff(inputs={"id": ...}), load the state from the tenant''s backend with load_state and refuse when it returns None or its tenant_id or owner_id differ from the caller.'
+      - Apply the same check before kickoff(restore_from_state_id=...), since an unmatched id falls back silently to a fresh run.
+      - Apply the same check before Flow.from_pending(flow_id, persistence=...) and pass the tenant's backend, not the default.
+      - Delete or move any default flow_states.db left in the worker's default storage path after the switch.
+    code:
+      - lang: python
+        label: Python, per-tenant backend and ownership check
+        url: https://github.com/crewAIInc/crewAI/blob/main/lib/crewai/src/crewai/flow/runtime/__init__.py
+        text: |
+          from pathlib import Path
+
+          from crewai.flow.flow import Flow, start
+          from crewai.flow.persistence import SQLiteFlowPersistence, persist
+          from pydantic import BaseModel
+
+
+          class CaseState(BaseModel):
+              id: str = ""
+              tenant_id: str = ""
+              owner_id: str = ""
+              summary: str = ""
+
+
+          @persist()
+          class CaseFlow(Flow[CaseState]):
+              @start()
+              def triage(self):
+                  self.state.summary = "<summary>"
+
+
+          def tenant_backend(tenant_id: str) -> SQLiteFlowPersistence:
+              root = Path("<encrypted-volume>") / tenant_id
+              root.mkdir(parents=True, exist_ok=True)
+              return SQLiteFlowPersistence(str(root / "flow_states.db"))
+
+
+          def check_owner(backend: SQLiteFlowPersistence, state_id: str, tenant_id: str, user_id: str) -> None:
+              stored = backend.load_state(state_id)
+              if stored is None:
+                  raise LookupError("unknown state id")
+              if stored.get("tenant_id") != tenant_id or stored.get("owner_id") != user_id:
+                  raise PermissionError("state belongs to another caller")
+
+
+          def start_case(tenant_id: str, user_id: str) -> CaseFlow:
+              flow = CaseFlow(persistence=tenant_backend(tenant_id))
+              flow.kickoff(inputs={"tenant_id": tenant_id, "owner_id": user_id})
+              return flow
+
+
+          def resume_case(state_id: str, tenant_id: str, user_id: str) -> CaseFlow:
+              backend = tenant_backend(tenant_id)
+              check_owner(backend, state_id, tenant_id, user_id)
+              flow = CaseFlow(persistence=backend)
+              flow.kickoff(inputs={"id": state_id})
+              return flow
+
+
+          def fork_case(state_id: str, tenant_id: str, user_id: str) -> CaseFlow:
+              backend = tenant_backend(tenant_id)
+              check_owner(backend, state_id, tenant_id, user_id)
+              flow = CaseFlow(persistence=backend)
+              flow.kickoff(restore_from_state_id=state_id)
+              return flow
+
+
+          def resume_pending(flow_id: str, tenant_id: str, user_id: str) -> CaseFlow:
+              backend = tenant_backend(tenant_id)
+              check_owner(backend, flow_id, tenant_id, user_id)
+              return CaseFlow.from_pending(flow_id, persistence=backend)
+    note: "The persistence argument on the Flow is defined in the source rather than on the Flows page, and an instance-supplied backend overrides the one @persist would otherwise create."
+  stateFileLoading:
+    verified: "2026-12-05"
+    steps:
+      - Remove CREWAI_DESERIALIZE_CALLBACKS from the worker's environment, deployment manifests and .env files.
+      - Create the checkpoint directory with access for the workload's account only, as in the bash block.
+      - Set checkpoint=CheckpointConfig(location=..., max_checkpoints=...) on the Crew with that directory and a fixed max_checkpoints.
+      - Restore only files from that directory with Crew.from_checkpoint(CheckpointConfig(restore_from=...)) and assign callbacks again in code before kickoff().
+      - Produce the trained-agents file only in the release pipeline with crewai train -n <iterations> -f <reviewed-path>/trained_agents_data.pkl, and review it before promotion.
+      - Set trained_agents_file on the Crew to that reviewed path, which holds no file when the crew is not trained.
+      - Export CREWAI_TRAINED_AGENTS_FILE with the same path for any crew built without the argument.
+      - Delete trained_agents_data.pkl and training_data.pkl from the worker's working directory.
+    code:
+      - lang: bash
+        label: Worker environment and checkpoint directory
+        url: https://docs.crewai.com/v1.15.50/en/concepts/checkpointing
+        text: |
+          unset CREWAI_DESERIALIZE_CALLBACKS
+          export CREWAI_TRAINED_AGENTS_FILE="<reviewed-path>/trained_agents_data.pkl"
+          install -d -m 700 "<workload-private-dir>/checkpoints"
+          rm -f ./trained_agents_data.pkl ./training_data.pkl
+      - lang: python
+        label: Python, CheckpointConfig and trained_agents_file
+        url: https://docs.crewai.com/v1.15.50/en/concepts/checkpointing
+        text: |
+          from crewai import Agent, CheckpointConfig, Crew, Task
+
+
+          def build_crew(agents: list[Agent], tasks: list[Task]) -> Crew:
+              return Crew(
+                  agents=agents,
+                  tasks=tasks,
+                  checkpoint=CheckpointConfig(
+                      location="<workload-private-dir>/checkpoints",
+                      max_checkpoints=5,
+                  ),
+                  trained_agents_file="<reviewed-path>/trained_agents_data.pkl",
+              )
+    note: "The trained-agents file is read with pickle.load, so a planted file can run code when an agent loads it, not only add mandatory instructions to the prompt."
+  knowledgeScope:
+    verified: "2026-12-05"
+    steps:
+      - Place only reviewed files in the project's knowledge directory, under version control and code review.
+      - Create each knowledge source with file_paths relative to the knowledge directory, naming only reviewed files.
+      - Pass the sources as knowledge_sources on the agent that needs them, and leave knowledge_sources unset on the Crew.
+      - Set knowledge_config=KnowledgeConfig(results_limit=..., score_threshold=...) on that agent with score_threshold at the firm's agreed minimum, above the 0.6 that crewai 1.15.50 applies to agent knowledge when no config is set.
+      - Reset the stored collections with crewai reset-memories --knowledge after removing or replacing a file.
+    code:
+      - lang: python
+        label: Python, agent-level curated knowledge with a threshold
+        url: https://docs.crewai.com/v1.15.50/en/concepts/knowledge
+        text: |
+          from crewai import Agent, Crew, Task
+          from crewai.knowledge.knowledge_config import KnowledgeConfig
+          from crewai.knowledge.source.text_file_knowledge_source import TextFileKnowledgeSource
+
+          policy_source = TextFileKnowledgeSource(file_paths=["<reviewed-policy-file>.txt"])
+
+          analyst = Agent(
+              role="<role>",
+              goal="<goal>",
+              backstory="<backstory>",
+              knowledge_sources=[policy_source],
+              knowledge_config=KnowledgeConfig(results_limit=3, score_threshold=0.7),
+          )
+
+          task = Task(
+              description="<description>",
+              expected_output="<expected-output>",
+              agent=analyst,
+          )
+
+          crew = Crew(agents=[analyst], tasks=[task])
+    note: "The Knowledge page gives defaults of 3 and 0.35, but in crewai 1.15.50 KnowledgeConfig() and agent-level queries without a config use 5 and 0.6, so set both values explicitly."
+  skillVersionPin:
+    verified: "2026-12-05"
+    steps:
+      - Run crewai org list and note the firm's organization UUID from the ID column.
+      - Run crewai org switch <org-uuid> to set that organization.
+      - Run crewai skill search "<term>" and choose a skill whose line starts with passed and is not marked (public).
+      - Run crewai skill install @<org-uuid>/<skill-handle> for that skill.
+      - Reference it in skills as @<org-uuid>/<skill-handle>@<version>, naming the passed version.
+      - Remove every skills reference that has no @<version> suffix.
+      - Keep project-local skills under ./skills in version control and review changes to them in pull requests like code.
+      - Change a pinned version only in a reviewed pull request, to the latest version and only after crewai skill search shows it as passed.
+      - Run crewai skill list and confirm each installed version matches its pin.
+    code:
+      - lang: bash
+        label: CrewAI CLI, organisation registry install
+        url: https://docs.crewai.com/v1.15.50/en/concepts/skills
+        text: |
+          crewai org list
+          crewai org switch "<org-uuid>"
+          crewai skill search "<term>"
+          crewai skill install "@<org-uuid>/<skill-handle>"
+          crewai skill list
+      - lang: python
+        label: Python, pinned registry skill reference
+        url: https://docs.crewai.com/v1.15.50/en/concepts/skills
+        text: |
+          from crewai import Agent
+
+          reviewer = Agent(
+              role="<role>",
+              goal="<goal>",
+              backstory="<backstory>",
+              skills=["@<org-uuid>/<skill-handle>@<version>"],
+          )
+    note: "Pinning a version that was never published fails rather than falling back to the latest, and a project-local copy under skills/ is matched on metadata.version in its SKILL.md frontmatter."
+  crewaiTest:
+    verified: "2026-12-05"
+    steps:
+      - Add a release-pipeline job that installs the crew project's locked dependencies and reads OPENAI_API_KEY from the pipeline's secret store.
+      - In that job run crewai test with --n-iterations at the agreed count and --model set to one fixed OpenAI model, as in the block.
+      - Keep the --model value unchanged between releases so scores stay comparable.
+      - Read the Crew row's Avg. Total from the score table printed at the end of the run.
+      - Fail the job, and so the release, when the Crew Avg. Total is below the agreed score.
+      - Attach the printed score table to the release record.
+    code:
+      - lang: bash
+        label: CrewAI CLI, release test run
+        url: https://docs.crewai.com/v1.15.50/en/concepts/testing
+        text: |
+          crewai test --n-iterations 5 --model "<openai-model>" | tee crewai-test.log
+    note: "crewai test prints a score table and has no threshold or exit-code option, and Crew.test() returns None, so the comparison with the agreed score is the pipeline's own step."
+  telemetrySession:
+    verified: "2026-12-05"
+    steps:
+      - Stand up the firm's OpenTelemetry collector with an OTLP/HTTP traces receiver and the redaction processor the firm uses.
+      - Wrap every crew.kickoff() and flow.kickoff() in a telemetry_session from crewai.telemetry.tracing, as in the block.
+      - Pass a fresh kickoff_id and the automation name as the first two arguments.
+      - Pass principal with type user and the authenticated caller's id, so spans carry crewai.principal.id and enduser.id.
+      - Pass processors= with a BatchSpanProcessor wrapping an OTLPSpanExporter that points at the collector.
+      - Put any redaction of span attributes in that processor chain or in the collector before the SIEM, since the host owns redaction.
+      - Run one crew and one flow with a human-feedback pause and confirm in the SIEM that model, tool and step spans share one trace with parent links.
+    code:
+      - lang: python
+        label: Python, telemetry_session with an OTLP span processor
+        url: https://github.com/crewAIInc/crewAI/blob/main/lib/crewai/src/crewai/telemetry/tracing/session.py
+        text: |
+          import uuid
+
+          from crewai import Crew
+          from crewai.telemetry.tracing import telemetry_session
+          from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+          from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+
+          def run_traced(crew: Crew, inputs: dict, user_id: str):
+              processor = BatchSpanProcessor(
+                  OTLPSpanExporter(endpoint="https://<collector-host>:4318/v1/traces")
+              )
+              with telemetry_session(
+                  str(uuid.uuid4()),
+                  "<automation-name>",
+                  principal={"type": "user", "id": user_id},
+                  processors=[processor],
+              ):
+                  return crew.kickoff(inputs=inputs)
+    note: "Each session owns its tracing lifecycle and leaves the application's global OpenTelemetry provider unchanged, so spans reach the collector only for executions wrapped this way."
+  vendorDataSharing:
+    verified: "2026-12-05"
+    steps:
+      - Set CREWAI_DISABLE_TELEMETRY=true in the worker's environment, deployment manifests and .env files.
+      - Set CREWAI_TRACING_ENABLED=false in the same places for every worker outside the firm's own AMP organisation.
+      - Set share_crew=False and tracing=False on every Crew, and tracing=False on every Flow, as in the block.
+      - Run crewai traces disable on developer machines so the first-run consent prompt does not share traces.
+      - Search the codebase for share_crew=True and tracing=True and remove each one.
+    code:
+      - lang: bash
+        label: Worker environment
+        url: https://docs.crewai.com/v1.15.50/en/telemetry
+        text: |
+          export CREWAI_DISABLE_TELEMETRY=true
+          export CREWAI_TRACING_ENABLED=false
+      - lang: python
+        label: Python, share_crew and tracing off
+        url: https://docs.crewai.com/v1.15.50/en/telemetry
+        text: |
+          from crewai import Agent, Crew, Task
+          from crewai.flow.flow import Flow, start
+
+
+          def build_crew(agents: list[Agent], tasks: list[Task]) -> Crew:
+              return Crew(agents=agents, tasks=tasks, share_crew=False, tracing=False)
+
+
+          class ReportFlow(Flow):
+              @start()
+              def begin(self):
+                  return "<result>"
+
+
+          flow = ReportFlow(tracing=False)
+    note: "Values other than true, 1, yes or on leave telemetry on, and OTEL_SDK_DISABLED does not turn off AMP tracing."

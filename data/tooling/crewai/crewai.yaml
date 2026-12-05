@@ -35,6 +35,12 @@
 # 1.15.44 source (agents/agent_builder/base_agent.py, read from the PyPI wheel and the 1.15.44 tag).
 # 2026-11-21 (new pins): AML.M0037 (partial) and AML.M0012 (partial) rows after the multi-agent pattern pinned them,
 # from docs.crewai.com v1.15.44 concepts/flows and the agents and MCP rows read the same day.
+# 2026-12-05: implementation data added (data/implement/toolCrewAi.yaml). Checked against crewai 1.15.50 as
+# released: nothing calls a server auth scheme's authenticate() and the package serves no A2A endpoint, so auth is
+# enforced only on AMP, and MTLSServerAuth.authenticate accepts any caller; the trained-agents file is read with
+# pickle.load; agent knowledge defaults to 5 results above 0.6 and crew knowledge to 3 above 0.35 unless the agent
+# sets KnowledgeConfig; @human_feedback skips the LLM only for a reply that exactly equals an emit label, and a
+# blank reply takes default_outcome or the first label.
 vendor: crewai
 family: CrewAI
 tools:
@@ -178,7 +184,8 @@ tools:
         note: >-
           In a hierarchical crew the manager agent allocates tasks among all agents by model judgement. A2A on AMP
           routes a crew-level request to the agent named in client-supplied target_agent metadata, or to the first
-          agent; @human_feedback with emit maps a free-text reply to the next route with an LLM.
+          agent; @human_feedback with emit maps a reply that is not exactly an outcome to the next route with an
+          LLM.
       - risk: riskAgenticDelegationConfusedDeputy
         note: >-
           allow_delegation gives an agent Delegate work to coworker and Ask question to coworker tools; the coworker
@@ -340,15 +347,17 @@ tools:
         coverage: partial
         mechanism: >-
           AMP service accounts (client credentials exchanged for one-hour opaque tokens, rotatable); A2A server
-          authentication (SimpleTokenAuth from AUTH_TOKEN by default; OIDCAuth, OAuth2ServerAuth, APIKeyServerAuth,
-          MTLSServerAuth and EnterpriseTokenAuth on AMP) and per-peer A2A client auth; per-agent LLM and MCP
+          authentication on AMP (SimpleTokenAuth from AUTH_TOKEN by default; OIDCAuth, OAuth2ServerAuth,
+          APIKeyServerAuth, MTLSServerAuth and EnterpriseTokenAuth), which open-source crewai neither serves nor
+          enforces, and per-peer A2A client auth; per-agent LLM and MCP
           credentials; component fingerprints as labels
         steps:
           - title: Authenticate inbound A2A callers
             body:
               - >-
-                Set A2AServerConfig(auth=...) to OIDCAuth or MTLSServerAuth on AMP; outside AMP keep SimpleTokenAuth
-                only with a long random AUTH_TOKEN from the secret manager behind the firm's gateway.
+                Set A2AServerConfig(auth=...) to OIDCAuth on AMP (MTLSServerAuth accepts any caller that reaches it);
+                outside AMP, where open-source crewai checks no credential, have the firm's own server or gateway
+                authenticate every request before it reaches the agent.
             url: https://docs-platform.crewai.com/platform/en/features/a2a
           - title: Give each API caller a service account
             body:
@@ -362,7 +371,7 @@ tools:
           principals; every agent in a crew runs in one process with one environment. An agent can hold its own
           LLM key and MCP headers, but minting and revoking them is the application's. The open-source A2A server
           defaults to one static shared token; the stronger schemes are AMP's and marked early release.
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - mitigation: D3-CH
         coverage: partial
         mechanism: >-
@@ -624,11 +633,11 @@ tools:
           Partial, below toolClaudeAgentSdk and toolOpenaiAgentsSdk (native), whose primitive holds the exact tool
           call. @human_feedback holds the flow, with its state persisted, until a decision, but it reviews a method's
           output: tool calls inside a crew that step ran are not held, and a tool-call gate is the deployer's hook,
-          whose built-in request_human_input reads the terminal. With emit a free-text reply is mapped to an outcome
-          by an LLM. Task human_input reviews the final answer after the tools ran. On AMP any email address can
+          whose built-in request_human_input reads the terminal. With emit, a reply that is not exactly an outcome is
+          mapped to one by an LLM, and a blank reply takes default_outcome (the first emit label when none is set). Task human_input reviews the final answer after the tools ran. On AMP any email address can
           answer (signed token, seven-day expiry, sender must match), dynamic assignment can take the approver from
           flow state, auto-response applies a default outcome after a timeout, and Automation Operators can answer.
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - mitigation: cap-data-access-governance
         coverage: partial
         mechanism: >-
@@ -976,10 +985,10 @@ tools:
         default: Blocks for console input; no default outcome
         recommended: Approve and reject outcomes in emit, default_outcome set to the reject outcome, an async HumanFeedbackProvider that notifies the approver, and the action only in the @listen for the approve outcome
         value: "Reject by default; act only on approval"
-        why: The flow pauses with its state persisted until a person decides, and the action never runs without that decision; with emit, a free-text reply is mapped to an outcome by an LLM.
+        why: "The flow pauses with its state persisted until a person decides, and the action never runs without that decision; with emit, only a reply that is exactly an outcome skips the LLM, and a blank reply takes default_outcome (the first emit label when none is set)."
         mitigations: [AML.M0029]
         url: https://docs.crewai.com/v1.15.44/en/learn/human-feedback-in-flows
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: ampHitlConfig
         name: Human in the Loop Configuration (Auto-Response, Routing Rules)
         where: CrewAI AMP › Deployment › Settings › Human in the Loop Configuration
@@ -1110,22 +1119,22 @@ tools:
         default: "Callbacks not imported on restore; trained suggestions loaded from trained_agents_data.pkl in the working directory"
         recommended: CREWAI_DESERIALIZE_CALLBACKS unset, checkpoints in a location only the workload writes with max_checkpoints set, and the trained-agents file pinned to a reviewed path or absent
         value: "Unset; a reviewed trained file or none"
-        why: A tampered checkpoint cannot import code on restore, and a planted .pkl in the working directory cannot add mandatory instructions to every task prompt.
+        why: "A tampered checkpoint cannot import code on restore, and a planted .pkl in the working directory, read with pickle.load, cannot run code or add mandatory instructions to every task prompt."
         mitigations: [AML.M0031]
         url: https://docs.crewai.com/v1.15.44/en/concepts/checkpointing
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: knowledgeScope
         name: knowledge_sources and KnowledgeConfig
         where: crewai › Agent(knowledge_sources=[...]) or Crew(knowledge_sources=[...]); KnowledgeConfig(results_limit=..., score_threshold=...)
         setVia: [code]
         area: data
-        default: "results_limit 3; score_threshold 0.35"
+        default: "Agent knowledge: 5 results above 0.6; crew knowledge: 3 above 0.35; an agent's KnowledgeConfig overrides both"
         recommended: Knowledge on the agent that needs it rather than the crew, from curated files only, with score_threshold raised to drop weak matches
         value: "Agent-level, curated, higher threshold"
         why: Each agent retrieves only from its own collection, and weakly related chunks that someone seeded are less likely to reach the prompt.
         mitigations: [cap-retrieval-grounding-checks, cap-data-access-governance]
         url: https://docs.crewai.com/v1.15.44/en/concepts/knowledge
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: skillVersionPin
         name: skills (registry reference with @version)
         where: crewai › Agent(skills=["@<org-uuid>/<name>@<version>"]); crewai skill install and crewai skill search
@@ -1206,14 +1215,14 @@ tools:
         where: crewai.a2a › A2AServerConfig(auth=...); AUTH_TOKEN for the default SimpleTokenAuth
         setVia: [code, configFile]
         area: identity
-        default: SimpleTokenAuth with the static AUTH_TOKEN environment variable
-        recommended: On AMP, OIDCAuth against the firm's IdP or MTLSServerAuth; outside AMP, a long random AUTH_TOKEN from the secret manager behind the firm's gateway; nothing sensitive in the public agent card
-        value: "OIDC or mTLS, not the static default"
-        why: Only authenticated peers can hand tasks to the crew, and the publicly readable agent card does not advertise internal names or skills.
+        default: "Open-source crewai serves no A2A endpoint and enforces no scheme; on AMP, SimpleTokenAuth with the static AUTH_TOKEN environment variable"
+        recommended: "On AMP, OIDCAuth against the firm's IdP; outside AMP, the firm's own server or gateway authenticating every request before it reaches the agent; nothing sensitive in the public agent card"
+        value: "OIDC on AMP; gateway authentication elsewhere"
+        why: "Only authenticated peers can hand tasks to the crew, and the publicly readable agent card does not advertise internal names or skills; MTLSServerAuth accepts any caller that reaches it."
         mitigations: [D3-AA, D3-APA]
-        requires: "OIDCAuth, OAuth2ServerAuth and MTLSServerAuth: CrewAI AMP (A2A server agents in early release)"
+        requires: "OIDCAuth and OAuth2ServerAuth are enforced only on CrewAI AMP (A2A server agents in early release)"
         url: https://docs-platform.crewai.com/platform/en/features/a2a
-        verified: "2026-11-21"
+        verified: "2026-12-05"
       - id: a2aClientConfig
         name: A2AClientConfig (auth, timeout, max_turns)
         where: crewai.a2a › Agent(a2a=A2AClientConfig(endpoint=..., auth=..., timeout=..., max_turns=...))
