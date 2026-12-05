@@ -1,0 +1,266 @@
+product: toolAgentforce
+settings:
+  agentAccess:
+    verified: "2026-12-05"
+    steps:
+      - "Click the Setup icon, then select Setup."
+      - "In the Setup Quick Find, search for and select Permission Sets, then click New."
+      - "Enter a label that names one Employee agent, such as General Agent Access, add a description and click Save."
+      - "Within the Apps section, click Agent Access, then click Edit."
+      - "Select that agent, click Add to move it to Enabled Agents, and click Save."
+      - "Click Manage Assignments, then click Add Assignment."
+      - "Select the pilot group's users, click Next, click Assign and click Done."
+      - "After the pilot, repeat Manage Assignments for each group whose work needs the agent."
+      - "Repeat these steps for every other Employee agent, so each agent has its own permission set."
+    code:
+      - lang: xml
+        label: PermissionSet metadata, agentAccesses
+        url: https://developer.salesforce.com/docs/atlas.en-us.api_meta.meta/api_meta/meta_permissionset.htm
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!-- permissionsets/General_Agent_Access.permissionset-meta.xml: one permission set per Employee agent -->
+          <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+              <description>Grants access to one Agentforce Employee agent.</description>
+              <label>General Agent Access</label>
+              <agentAccesses>
+                  <!-- agentName: the name of the Employee agent -->
+                  <agentName>General_Agent</agentName>
+                  <enabled>true</enabled>
+              </agentAccesses>
+          </PermissionSet>
+      - lang: cli
+        label: Salesforce CLI, deploy and assign to the pilot
+        url: https://developer.salesforce.com/docs/platform/salesforce-cli-reference/guide/cli_reference_org_assign_permset.html
+        text: |
+          # Deploy the permission set, then assign it to the pilot group's users first
+          sf project deploy start --metadata "PermissionSet:General_Agent_Access" --target-org "<org-alias>"
+          sf org assign permset --name "General_Agent_Access" --on-behalf-of "<pilot-user-1>" --on-behalf-of "<pilot-user-2>" --target-org "<org-alias>"
+    note: "Until a permission set or profile grants access, no one, administrators included, can use an Employee agent."
+  agentUser:
+    verified: "2026-12-05"
+    steps:
+      - "Create one agent user for the Service agent with sf org create agent-user, giving it a name and base username for that agent, as in the code below."
+      - "Assign that user only the permission sets the agent's actions need, with sf org assign permset."
+      - "Open the agent's .agent file in the aiAuthoringBundles/<API-name> directory of the DX project."
+      - "In the access block, set default_agent_user to the new user's username."
+      - "Publish the authoring bundle with sf agent publish authoring-bundle."
+      - "Repeat for each Service agent, so no two agents share an agent user."
+    code:
+      - lang: cli
+        label: Salesforce CLI, agent user per Service agent
+        url: https://developer.salesforce.com/docs/platform/salesforce-cli-reference/guide/cli_reference_org_create_agent-user.html
+        text: |
+          # One agent user per Service agent; the command prints the generated username
+          sf org create agent-user --first-name "<Agent>" --last-name "Agent" --base-username "<agent-name>@<company-domain>" --target-org "<org-alias>"
+          # Add only the permission sets this agent's actions need
+          sf org assign permset --name "<agent-permission-set>" --on-behalf-of "<agent-username>" --target-org "<org-alias>"
+    note: "The command also assigns the Einstein Agent User profile and the required AgentforceServiceAgentBase, AgentforceServiceAgentUser and EinsteinGPTPromptTemplateUser permission sets, and the user has no password."
+  agentUserDeployment:
+    verified: "2026-12-05"
+    steps:
+      - "In the sandbox, add the permission sets assigned to the agent user to the package file you retrieve for the agent."
+      - "In the target org, create the agent user with sf org create agent-user."
+      - "Deploy the Agentforce metadata to the target org with Salesforce CLI."
+      - "Add the deployed permission sets to the agent user with sf org assign permset, as in the code below."
+      - "Set the agent user on the agent in the target org; for a committed agent, create a new version first and set the user on it."
+    code:
+      - lang: cli
+        label: Salesforce CLI, target org agent user
+        url: https://developer.salesforce.com/docs/ai/agentforce/guide/agent-dx-deploy-metadata.html
+        text: |
+          # In the target org: create the agent user, deploy the agent and its permission sets, then assign them
+          sf org create agent-user --first-name "<Agent>" --last-name "Agent" --base-username "<agent-name>@<company-domain>" --target-org "<target-org-alias>"
+          sf project deploy start --manifest manifest/package.xml --root-type-with-dependencies AiAgentDefinitionVersion --target-org "<target-org-alias>"
+          sf org assign permset --name "<agent-permission-set>" --on-behalf-of "<agent-username>" --target-org "<target-org-alias>"
+    note: "A draft agent can take the target org's username through string replacement at deploy, but a committed agent cannot be edited and needs a new version."
+  verificationFilters:
+    verified: "2026-12-05"
+    steps:
+      - "Open the agent's .agent file in the aiAuthoringBundles/<API-name> directory of the DX project."
+      - "In the variables block, declare verified: mutable boolean = False, and set it only from the identity verification action's output, never with @utils.setVariables."
+      - "On each transition to a subagent that reads or changes a customer's records, add the line available when @variables.verified == True."
+      - "On each reasoning action that reads or changes a customer's records, add available when @variables.verified == True."
+      - "Use parentheses where a condition combines and with or."
+      - "Publish the authoring bundle with sf agent publish authoring-bundle."
+    note: "The LLM can call any available reasoning action even when the instructions do not mention it, so the filter, not the prompt, enforces the rule."
+  fileUpload:
+    verified: "2026-12-05"
+    steps:
+      - "Open the agent's .agent file in the aiAuthoringBundles/<API-name> directory of the DX project."
+      - 'In the config block, add a file_upload sub-block with mode: "error".'
+      - 'Add message: with the text shown to the customer when an upload is rejected.'
+      - "Publish the authoring bundle with sf agent publish authoring-bundle."
+      - "Repeat for every agent with no file use case."
+    note: "The default mode is auto; with error and no message, Agentforce generates the message shown to the customer."
+  thoughtChunks:
+    verified: "2026-12-05"
+    steps:
+      - "Open the .agent file of each agent on a customer-facing channel."
+      - "In the config block's runtime sub-block, set thought_chunks: False."
+      - "Publish the authoring bundle with sf agent publish authoring-bundle."
+    note: "When True, clients that render thinking output can show the agent's step-by-step reasoning during the turn."
+  mcpRegistry:
+    verified: "2026-12-05"
+    steps:
+      - "From Setup, in the Quick Find box, enter Agentforce Registry, and then select MCP Servers."
+      - "Click New, then select Register MCP Server."
+      - "Enter the server's name, description and URL, set the Authentication Method and click Create and Continue."
+      - "Select only the tools the organisation's agents need, click Allow and Continue, then click Save."
+      - "For each server already registered, click its name, click the Tools tab, click Manage Tools, keep only the needed tools selected and save your changes."
+    note: "After registration, Agentforce detects server-side changes, including new tools, and prompts you to update the registration settings."
+  mcpAuthentication:
+    verified: "2026-12-05"
+    steps:
+      - "From Setup, in the Quick Find box, enter Agentforce Registry, and then select MCP Servers."
+      - "When registering a server, set the Authentication Method to OAuth 2.0 with the server's client credentials; for any other method follow the note, and never leave a server on No Authentication."
+      - "For a server using OAuth 2.0 client credentials, click its name and, under Authentication Details, click the Named Credential."
+      - "On the Named Credential page, click the External Credential."
+      - "In the Principals section, on the MCPAuthentication principal, click Actions, select Edit, enter the Client ID and Client Secret, and click Save."
+      - "Return to the MCP servers page, select the server and confirm that the Connection Status is Active."
+    note: "For an authentication method other than OAuth 2.0 client credentials, Salesforce's packaging guide registers the server with No Auth and then sets the ExternalCredential and NamedCredential metadata."
+  apiCatalogAllowlist:
+    verified: "2026-12-05"
+    steps:
+      - "Open Setup, enter API Catalog in Quick Find and select MCP Server."
+      - "Click Add MCP Server, then Import External MCP Server."
+      - "Enter the Label, MCP server URL and Authentication details, then click Create and Continue."
+      - "In the list of discovered tools, select only the tools the agent script uses and click Add to Allowlist."
+    note: "Discovery creates GenAiFunction metadata for every tool the server lists, but only allowlisted tools become available to Agent Script."
+  agentApiRunAs:
+    verified: "2026-12-05"
+    steps:
+      - "Create a dedicated user with API Only access for the integration and assign it only the agent's permission sets."
+      - "From Setup, in the Quick Find box, enter External Client App, and then select External Client Apps Manager."
+      - "Open the integration's own Agent API app and click the Policy tab."
+      - "Click Edit."
+      - "In the OAuth Flows and External Client App Enhancements section, check Enable Client Credentials Flow."
+      - "Set the Run As (Username) field to the dedicated user."
+      - "Save the changes."
+      - "Repeat with a separate app and user for each integration."
+    note: "When a session is created with bypassUser set to true, Agent API runs as the agent's assigned user rather than the token's user."
+  agentApiSecret:
+    verified: "2026-12-05"
+    steps:
+      - "From Setup, in the Quick Find box, enter External Client App, and then select External Client Apps Manager."
+      - "Create a separate external client app for each integration that calls Agent API."
+      - "Open the integration's app, click the Settings tab and expand the OAuth Settings section."
+      - "Click the Consumer Key and Secret button and copy the key and secret."
+      - "Store both in the calling system's secret store and have the integration read them from there when it requests a token."
+    note: "The Agent API guide shows where to read the consumer key and secret but documents no rotation control for them."
+  commitVersion:
+    verified: "2026-12-05"
+    steps:
+      - "In the sandbox, click Commit Version in Agentforce Builder, or run sf agent publish authoring-bundle against the sandbox, as in the code below."
+      - "Create manifest/package.xml naming the AiAgentDefinition, its AiAgentDefinitionVersion and the AiAuthoringBundle, as in the XML below."
+      - "Retrieve the agent metadata from the sandbox with sf project retrieve start --manifest and --root-type-with-dependencies AiAgentDefinitionVersion."
+      - "Commit the manifest and retrieved metadata to version control and review the change."
+      - "From the pipeline, deploy the reviewed commit to production with sf project deploy start --manifest and the same flag."
+    code:
+      - lang: cli
+        label: Salesforce CLI, publish, retrieve, deploy
+        url: https://developer.salesforce.com/docs/ai/agentforce/guide/agent-dx-deploy-metadata.html
+        text: |
+          # In the sandbox: commit a version from the authoring bundle
+          sf agent publish authoring-bundle --api-name "<authoring-bundle-api-name>" --target-org "<sandbox-alias>"
+          # Retrieve the agent metadata named in the manifest, then commit it to version control
+          sf project retrieve start --manifest manifest/package.xml --root-type-with-dependencies AiAgentDefinitionVersion --target-org "<sandbox-alias>"
+          # From the pipeline: deploy the reviewed commit to production
+          sf project deploy start --manifest manifest/package.xml --root-type-with-dependencies AiAgentDefinitionVersion --target-org "<production-alias>"
+      - lang: xml
+        label: manifest/package.xml, agent metadata (v68)
+        url: https://developer.salesforce.com/docs/ai/agentforce/guide/agent-dx-deploy-metadata.html
+        text: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!-- Replace MyServiceAgent with the agent's API name -->
+          <Package xmlns="http://soap.sforce.com/2006/04/metadata">
+              <types>
+                  <members>MyServiceAgent</members>
+                  <name>AiAgentDefinition</name>
+              </types>
+              <types>
+                  <members>MyServiceAgent#*</members>
+                  <name>AiAgentDefinitionVersion</name>
+              </types>
+              <types>
+                  <members>MyServiceAgent</members>
+                  <name>AiAuthoringBundle</name>
+              </types>
+              <version>68.0</version>
+          </Package>
+    note: "Both orgs must be on API v68 to move agents with this metadata; while production is still on v67, the earlier metadata types apply."
+  testingCenter:
+    verified: "2026-12-05"
+    steps:
+      - "In the DX project, generate a test spec for the agent with sf agent generate test-spec, as in the code below."
+      - "Edit the YAML test spec to add test cases for manipulation attempts and off-scope requests alongside the agent's expected tasks."
+      - "Create the test in the development org with sf agent test create, passing the spec and a test API name."
+      - "Run the test with sf agent test run on every new agent version before it is deployed."
+      - "Add the run command to the CI pipeline and stop the deployment when the JUnit results show a failed test case."
+    code:
+      - lang: cli
+        label: Salesforce CLI, agent test suite
+        url: https://developer.salesforce.com/docs/platform/salesforce-cli-reference/guide/cli_reference_agent_test_run.html
+        text: |
+          sf agent generate test-spec --output-file "specs/<Agent_API_Name>-testSpec.yaml"
+          sf agent test create --spec "specs/<Agent_API_Name>-testSpec.yaml" --api-name "<Agent_API_Name>_Test" --target-org "<dev-org-alias>"
+          sf agent test run --api-name "<Agent_API_Name>_Test" --wait 10 --result-format junit --output-dir ./test-results --target-org "<dev-org-alias>"
+    note: "Without --test-runner the CLI picks the runner from the test definition's metadata type: testing-center runs AiEvaluationDefinition tests and agentforce-studio runs AiTestingDefinition tests."
+  sessionTracing:
+    verified: "2026-12-05"
+    steps:
+      - "From Setup, in the Quick Find box, enter Einstein Generative AI, and then select Einstein Audit, Analytics, and Monitoring Setup."
+      - "Turn on Agentforce Session Tracing."
+    note: "Session tracing data is stored in Data 360, and this page documents the toggle only in Setup."
+  auditFeedback:
+    verified: "2026-12-05"
+    steps:
+      - "From Setup, in the Quick Find box, enter Einstein Generative AI, and then select Einstein Audit, Analytics, and Monitoring Setup."
+      - "Turn on Audit and Feedback."
+    note: "This page documents the toggle only in Setup."
+  otelExport:
+    verified: "2026-12-05"
+    steps:
+      - "Turn on Agentforce Session Tracing and Audit and Feedback in Einstein Audit, Analytics, and Monitoring Setup."
+      - "Create an external client app with OAuth 2.0 for the collector's integration user."
+      - "In the collector, get the list of sessions for each period from the query service."
+      - "For each session, call GET /services/data/v66.0/einstein/audit/otel/{session-id}, as in the code below."
+      - "Schedule the poll at an interval well under 72 hours, the window in which the API returns sessions."
+      - "Export the returned OTLP JSON from the collector to the SIEM."
+    code:
+      - lang: cli
+        label: Salesforce CLI, sf api request rest
+        url: https://developer.salesforce.com/docs/platform/salesforce-cli-reference/guide/cli_reference_api_request_rest.html
+        text: |
+          # Pull one session's trace (sessions that started in the last 72 hours) as OTLP JSON
+          sf api request rest "/services/data/v66.0/einstein/audit/otel/<session-id>" --stream-to-file "<session-id>.json" --target-org "<org-alias>"
+    note: "The API is in beta, takes one session ID per request under Connect REST API rate limits, and needs Data Cloud enabled."
+  enhancedEventLogs:
+    verified: "2026-12-05"
+    steps:
+      - "Open the agent's .agent file in the aiAuthoringBundles/<API-name> directory of the DX project."
+      - "In the config block, set enable_enhanced_event_logs: True."
+      - "Publish the authoring bundle with sf agent publish authoring-bundle."
+    note: "It turns on conversation logging for debugging and monitoring and defaults to False."
+  deactivateAgent:
+    verified: "2026-12-05"
+    steps:
+      - "Write the incident runbook's first step as the sf agent deactivate command for each agent, with its API name and target org, as in the code below."
+      - "In an incident, run the command against the production org."
+      - "Open the agent with sf org open agent --api-name <agent-api-name> and check in Agentforce Builder that it is no longer active."
+    code:
+      - lang: cli
+        label: Salesforce CLI, sf agent deactivate
+        url: https://developer.salesforce.com/docs/platform/salesforce-cli-reference/guide/cli_reference_agent_deactivate.html
+        text: |
+          # Incident runbook, step 1: deactivate the agent and end its open interactions
+          sf agent deactivate --api-name "<agent-api-name>" --target-org "<production-org-alias>"
+    note: "Deactivating ends the agent's open interactions and makes it unreachable on all its connections."
+  requireUserConfirmation:
+    verified: "2026-12-05"
+    steps:
+      - "In Agentforce Builder, open the agent and click New Version if the active version is locked."
+      - "Select the subagent and open an action that changes records, sends messages or moves money."
+      - "Under Additional Settings, select the Require user confirmation checkbox."
+      - "Click Save."
+      - "Repeat for every such action, then click Commit Version."
+    note: "Confirmation makes the agent restate the intended change and wait for approval, but it does not stop a wrong action such as escalating a case twice."

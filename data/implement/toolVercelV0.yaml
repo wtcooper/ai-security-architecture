@@ -1,0 +1,459 @@
+product: toolVercelV0
+settings:
+  teamDeploymentProtection:
+    verified: "2026-12-05"
+    steps:
+      - "Open your team's settings and find the Deployment Protection default for new projects."
+      - "Choose the protection level All Deployments."
+      - "Choose Vercel Authentication as the protection method, or Passport on Enterprise once its Connect application exists (passport)."
+      - "Save the team default."
+      - "For each existing project, open Settings › Deployment Protection and set All Deployments there too, since existing projects keep their own setting."
+    code:
+      - lang: terraform
+        label: Terraform, vercel/vercel (team default)
+        url: https://registry.terraform.io/providers/vercel/vercel/latest/docs/resources/team_config
+        text: |
+          resource "vercel_team_config" "team" {
+            id = var.team_id
+
+            default_deployment_protection = {
+              vercel_authentication = {
+                deployment_type = "all_deployments"
+              }
+            }
+          }
+      - lang: bash
+        label: Vercel REST API, PATCH /v2/teams/{teamId}
+        url: https://vercel.com/docs/rest-api/teams/update-a-team
+        text: |
+          curl --request PATCH \
+            --url "https://api.vercel.com/v2/teams/<team-id>" \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data '{"defaultDeploymentProtection":{"ssoProtection":{"deploymentType":"all"}}}'
+    note: "Without a team default, new projects start with Standard Protection and Vercel Authentication, which leaves production domains public."
+  projectVercelAuthentication:
+    verified: "2026-12-05"
+    steps:
+      - "From the Vercel dashboard, select the project and open Settings › Deployment Protection."
+      - "In the Vercel Authentication section, use the toggle to enable it."
+      - "Select All Deployments as the deployment environment to protect."
+      - "Select Save."
+      - "Leave Standard Protection only on a project approved to be public, and record that approval."
+    code:
+      - lang: bash
+        label: Vercel REST API, PATCH /v9/projects/{idOrName}
+        url: https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication
+        text: |
+          curl --request PATCH \
+            --url "https://api.vercel.com/v9/projects/<project-id-or-name>?teamId=<team-id>" \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data '{"ssoProtection":{"deploymentType":"all"}}'
+      - lang: terraform
+        label: Terraform, vercel/vercel (existing project)
+        url: https://registry.terraform.io/providers/vercel/vercel/latest/docs/resources/project_deployment_protection
+        text: |
+          resource "vercel_project_deployment_protection" "app" {
+            project_id = var.project_id
+
+            vercel_authentication = {
+              deployment_type = "all"
+            }
+          }
+    note: "Disabling Vercel Authentication leaves every existing deployment unprotected, and where vercel_project also manages the project set manage_deployment_protection = false there."
+  passport:
+    verified: "2026-12-05"
+    steps:
+      - "In your IdP, create an OIDC web application with https://connect.vercel.com/callback as its redirect URI and assign only the people or groups who should open the apps."
+      - "In your IdP, require MFA in that application's sign-on policy."
+      - "As a team Owner, open the Team's Passport Settings in the Vercel dashboard."
+      - "Turn on the Passport toggle."
+      - "Select a Connect application, or create one: choose OAuth, select Your own credentials, enter the issuer URI in Server URL, select Discover, enter the client ID and secret, and select Create Connector."
+      - "Click Save, so projects created afterwards inherit Passport."
+      - "In the Team Passport Settings, select the existing projects, start the assignment flow, choose the same Connect application and confirm."
+      - "Set each project's scope to all deployments with the code below, the API's default when Passport is enabled."
+    code:
+      - lang: terraform
+        label: Terraform, vercel/vercel (team default and project)
+        url: https://registry.terraform.io/providers/vercel/vercel/latest/docs/resources/team_config
+        text: |
+          resource "vercel_team_config" "team" {
+            id = var.team_id
+
+            default_passport = {
+              enabled         = true
+              connector_id    = var.passport_connector_id # existing Vercel Connect OAuth application
+              deployment_type = "all"
+            }
+          }
+
+          resource "vercel_project_passport" "app" {
+            project_id      = var.project_id
+            connector_id    = var.passport_connector_id
+            deployment_type = "all"
+          }
+    note: "Passport needs an Enterprise team and the Owner role, and webhooks, cron jobs and tests then reach a protected deployment only with a Protection Bypass for Automation secret."
+  protectionBypasses:
+    verified: "2026-12-05"
+    steps:
+      - "From the dashboard, open the project's Settings › Deployment Protection and choose the Access section."
+      - "Click All Access and select Shareable Links; for each link on a production domain, open the deployment's Share popover and switch the dropdown to Only people with access."
+      - "In the Deployment Protection Exceptions section, for each domain under Unprotected Domains select the dot menu and Remove."
+      - "In the Reprotect Domain modal, enter the domain, enter reprotect my domain, and select Confirm."
+      - "Under Protection Bypass for Automation, keep one secret per named automation, each with a note naming it, and delete the rest."
+      - "When someone who holds a secret leaves, regenerate it with the code below and redeploy so deployments use the new value."
+    code:
+      - lang: bash
+        label: Vercel REST API, regenerate a bypass secret
+        url: https://vercel.com/docs/rest-api/projects/update-protection-bypass-for-automation
+        text: |
+          curl --request PATCH \
+            --url "https://api.vercel.com/v1/projects/<project-id-or-name>/protection-bypass?teamId=<team-id>" \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data "{\"revoke\":{\"secret\":\"$OLD_BYPASS_SECRET\",\"regenerate\":true}}"
+    note: "Each bypass secret works on every deployment in the project until it is revoked, and regenerating it breaks automation that still sends the old value."
+  v0Roles:
+    verified: "2026-12-05"
+    steps:
+      - "Log in to v0, select your team from the scope selector, then click the scope selector again and select Manage Members."
+      - "On the Vercel team members page, click the three dots to the right of a member's role and select Manage v0 role."
+      - "Assign v0 Creator to makers."
+      - "Assign v0 Builder only to people trusted to deploy and manage environment variables on every v0-connected project."
+      - "Choose No v0 access for everyone else."
+      - "Repeat for each member, or drive the roles from Access Groups (accessGroups)."
+    note: "Only Enterprise offers the Builder, Creator and Viewer roles, while on Plus every member is a Builder, and the v0 docs give no API for assigning them."
+  accessGroups:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open Team Settings › Access Groups and select Create Access Group."
+      - "Name it after the IdP group, and set the Team Access and the v0 role that group needs."
+      - "Select the projects and project roles to assign, then select Create."
+      - "Open Settings › Security & Privacy and, under Authentication and User Provisioning, configure Directory Sync with your IdP."
+      - "Map the IdP group to the Access Group you created, keep the admin IdP group mapped to the Owner role, then click Confirm and Sync."
+      - "Repeat for each IdP group that builds or views in v0."
+      - "Remove v0 roles assigned by hand, so v0 access comes only from the mapped groups."
+    code:
+      - lang: bash
+        label: Vercel REST API, Directory Sync role mappings
+        url: https://vercel.com/docs/rest-api/teams/update-team-directory-sync-role-mappings
+        text: |
+          curl --request POST \
+            --url "https://api.vercel.com/v1/teams/<team-id>/dsync-roles" \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data '{"roles":{"<admin-idp-group-name>":"OWNER","<idp-group-name>":{"accessGroupId":"<access-group-id>"}}}'
+    note: "Directory Sync overwrites existing roles, including your own, so the admin group stays mapped to Owner, and members mapped through an Access Group default to the Contributor team role."
+  requireSaml:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open Settings › Security & Privacy and go to Authentication and User Provisioning."
+      - "In the SAML row, select Configure and follow the walkthrough for your identity provider."
+      - "In your IdP, require MFA in the Vercel application's sign-on policy."
+      - "Sign in again with Continue with SAML SSO, so your own session is SAML-authenticated."
+      - "Toggle Require Team Members to login with SAML to Enabled."
+    code:
+      - lang: terraform
+        label: Terraform, vercel/vercel
+        url: https://registry.terraform.io/providers/vercel/vercel/latest/docs/resources/team_config
+        text: |
+          resource "vercel_team_config" "team" {
+            id = var.team_id
+
+            saml = {
+              enforced = true
+            }
+          }
+      - lang: bash
+        label: Vercel REST API, PATCH /v2/teams/{teamId}
+        url: https://vercel.com/docs/rest-api/teams/update-a-team
+        text: |
+          curl --request PATCH \
+            --url "https://api.vercel.com/v2/teams/<team-id>" \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data '{"saml":{"enforced":true}}'
+    note: "Changing the SAML configuration turns enforcement off automatically, and Pro teams must first buy the SAML SSO add-on in Billing settings."
+  defaultChatVisibility:
+    verified: "2026-12-05"
+    steps:
+      - "Select your team in v0's navigation bar, signed in as a team Owner."
+      - "Open the workspace settings at v0.app/settings/workspace and find Default Chat Visibility."
+      - "Choose Team can view."
+      - "Start a new chat and check in its Invite dialog that team members can view but not edit it."
+    note: "The default applies only to new chats, a chat's creator can still change it per chat, and v0 documents no API for the setting."
+  restrictChatSharing:
+    verified: "2026-12-05"
+    steps:
+      - "Switch to your Enterprise team using the scope selector."
+      - "As a team Owner, open Workspace settings (v0.app/settings/workspace)."
+      - "Turn on Restrict Chat Sharing."
+      - "Open a chat's Invite dialog and check that Anyone with the link and Anyone on the web are no longer offered."
+    note: "Team Owners can still open any team chat by URL, and v0 documents no API for this setting."
+  actOnBehalf:
+    verified: "2026-12-05"
+    steps:
+      - "Select your team and open Settings › Workspace (v0.app/settings/workspace)."
+      - "Turn off Allow v0 to Act on Behalf of Members."
+      - "Have each member who works on a GitHub-connected chat connect GitHub to their Vercel account and get access to that repository on GitHub."
+    note: "Off is the default on Plus, Business and Enterprise, so v0 follows each member's own GitHub repository permissions, and v0 documents no API for the setting."
+  githubAppRepositories:
+    verified: "2026-12-05"
+    steps:
+      - "On GitHub, click your profile picture, then Your organizations, and click Settings next to the organization."
+      - "In the side bar, under Third-party Access, click GitHub Apps."
+      - "Next to Vercel, click Configure."
+      - "Under Repository access, select Only select repositories."
+      - "Under the Select repositories dropdown, select only the repositories that v0 projects sync with."
+      - "Click Save."
+    note: "This is a GitHub setting with no Vercel API, and repositories the app creates later, such as those v0 creates with Create Repository, are added to its access automatically."
+  secretEnvironmentVariables:
+    verified: "2026-12-05"
+    steps:
+      - "In the Vercel dashboard, select the team, or the project for project-level variables, and open Environment Variables."
+      - "For each password, API key and token, choose Secret under Type."
+      - "Fill in the key, value and target environments, and save."
+      - "In the environment variable table, check that every credential shows the Secret label."
+      - "Rename any credential under a NEXT_PUBLIC_ name, since that value is shipped to every visitor."
+      - "To make an existing Config credential a Secret, delete it and create it again with the type Secret."
+    code:
+      - lang: terraform
+        label: Terraform, vercel/vercel
+        url: https://registry.terraform.io/providers/vercel/vercel/latest/docs/resources/project_environment_variable
+        text: |
+          resource "vercel_project_environment_variable" "api_key" {
+            project_id = var.project_id
+            key        = "<SERVICE_API_KEY>"
+            value      = var.service_api_key
+            target     = ["production"]
+            sensitive  = true
+            visibility = "secret"
+          }
+      - lang: bash
+        label: Vercel REST API, POST /v10/projects/{idOrName}/env
+        url: https://vercel.com/docs/environment-variables/sensitive-environment-variables
+        text: |
+          curl --request POST \
+            --url "https://api.vercel.com/v10/projects/<project-id-or-name>/env" \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data "[{\"key\":\"<SERVICE_API_KEY>\",\"value\":\"$SERVICE_API_KEY\",\"type\":\"sensitive\",\"visibility\":\"secret\",\"target\":[\"production\"]}]"
+    note: "Variables created by an integration can only become Secret by disconnecting the resource, rotating its secrets and reconnecting it with Development deselected and Sensitive on."
+  separateProductionSecrets:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open Team Settings › Security and find Separate Production Secret Values."
+      - "Enable Require Separate Values."
+      - "Give each Secret that shares one value between Production and other environments a different Production value."
+    code:
+      - lang: terraform
+        label: Terraform, vercel/vercel
+        url: https://registry.terraform.io/providers/vercel/vercel/latest/docs/resources/team_config
+        text: |
+          resource "vercel_team_config" "team" {
+            id = var.team_id
+
+            disjunctive_production_secret_policy = "on"
+          }
+      - lang: bash
+        label: Vercel REST API, PATCH /v2/teams/{teamId}
+        url: https://vercel.com/docs/rest-api/teams/update-a-team
+        text: |
+          curl --request PATCH \
+            --url "https://api.vercel.com/v2/teams/<team-id>" \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data '{"disjunctiveProductionSecretPolicy":"on"}'
+    note: "With the policy on, the dashboard refuses to group Production with another target for a Secret and shows Production must use a separate value."
+  connectAuthorizationModel:
+    verified: "2026-12-05"
+    steps:
+      - "In the v0 prompt, say that each person signs in to the service with their own account and the app acts with their permissions."
+      - "When v0 proposes the services it needs, read which model it names before approving."
+      - "Approve the connection only when v0 says it will use Your users' accounts, unless the app is a bot or scheduled agent."
+      - "For a bot or schedule, use A shared app account authorised with a service identity scoped to that job."
+      - "Check the connection in Project menu › Settings › Integrations and open its Connect client in the Vercel dashboard."
+    note: "v0 picks the model from the request and says which before setup, and its docs describe no separate setting or API for the choice."
+  connectProjectLinks:
+    verified: "2026-12-05"
+    steps:
+      - "From the Vercel Dashboard, open Connect for your team and select the connector."
+      - "Under Projects, add or edit each project that uses it."
+      - "Under Environments, select only the environments that request tokens, leaving Preview and Development off production connectors."
+      - "Select Connect for a new project or Save when editing."
+      - "Remove the project from every connector it does not use."
+      - "Create a separate connector for each environment that needs its own provider installation."
+    code:
+      - lang: bash
+        label: Vercel REST API, connector project connection
+        url: https://vercel.com/docs/rest-api/connect/create-or-update-a-connector-project-connection
+        text: |
+          curl --request POST \
+            --url "https://api.vercel.com/v1/connect/connectors/<connector-id>/projects/<project-id>?teamId=<team-id>" \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data '{"environments":["production"]}'
+    note: "The request replaces the link's environment list, and vercel connect attach links Production, Preview and Development unless --environment is passed."
+  integrationsManager:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Vercel team's members page (v0 scope selector › Manage Members)."
+      - "For each maker, click the three dots next to their role and select Manage v0 role."
+      - "Give makers the Viewer team role with their v0 role, and leave Integrations Manager unselected."
+      - "Select Integrations Manager only for members of the platform team."
+      - "Check that no maker holds the Vercel Member role, which carries the permission by default."
+    note: "Members with the Vercel Member role hold Integrations Manager inherently, so the restriction holds only for makers on the Viewer team role."
+  remoteMcp:
+    verified: "2026-12-05"
+    steps:
+      - "In the v0 project, open Project menu › Settings › Integrations."
+      - "Click the database integration that holds live records to open the Manage Integration dialog."
+      - "In the Remote MCP section, click the Disabled icon."
+      - "Repeat for every integration on a live database."
+      - "Check that the integration stays installed while its tools no longer appear to v0."
+    note: "Ask for Approval and Always Run both leave the tools available under the chat's permission mode, and changes take effect immediately with no documented API."
+  agentPermissionsTeam:
+    verified: "2026-12-05"
+    steps:
+      - "As a team Owner, open Settings › Agent Permissions (v0.app/settings/advanced) and select the Team tab."
+      - "Add ask rules for git push, vercel deploy and each database CLI the team uses, and a deny rule for curl and wget, as in the code below."
+      - "Save the rules."
+      - "Tell makers to keep Full Permissions off any project with production credentials, since it skips every rule."
+      - "In a project, run a matching command in Auto Permissions mode and check that v0 asks or blocks."
+    code:
+      - lang: json
+        label: v0 Agent Permissions, Team tab
+        url: https://v0.app/docs/terminal-commands
+        text: |
+          {
+            "allow": [],
+            "ask": ["Bash(git push:*)", "Bash(vercel deploy:*)", "Bash(<database-cli>:*)"],
+            "deny": ["Bash(curl:*)", "Bash(wget:*)"]
+          }
+    note: "The most specific matching pattern wins across team, user and built-in rules, so a member's narrower allow can override a team ask or deny, and Full mode skips all of them."
+  sandboxNetworkPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "As a team Owner, open team settings at v0.app/settings/advanced."
+      - "Find Sandbox Network Policy, which is allow-all by default."
+      - "Replace allow-all with an allowlist of the package registries, the firm's mirror where it has one, and the APIs builds need."
+      - "Apply the change, then start a new VM-backed chat and check that a package installs and a host outside the list is refused."
+    note: "v0's docs name the setting and its allow-all default but not its form or an API, and the sandbox holds the connected project's environment variables."
+  securityReview:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open your team's Settings › Agent."
+      - "In the Security Reviews section, turn on Review Changes Automatically."
+      - "Under Projects to Review, choose All projects."
+      - "Under Repositories to Review, choose the repositories without a project that should be reviewed, or No repositories."
+      - "Click Save."
+      - "In the Policy field, describe the data the apps hold and the areas to watch, and click Save."
+      - "In each repository's GitHub branch protection, require the check Security Review adds to each commit (branchProtection)."
+    note: "Every push to a selected project or repository starts a billed review, the feature is a public beta on Pro and Enterprise, and no API is documented for turning it on."
+  deploymentSources:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open your team's Deployment Sources settings (Team Settings › Build and Deployment)."
+      - "Select Add Rule and choose Production as the environment."
+      - "Keep Git selected and clear Vercel CLI, v0, REST API, Deploy Hooks and Marketplace Integrations."
+      - "Select Save."
+      - "Check that the rule is enforced, since a saved rule that is not enforced applies nothing."
+      - "Check that no project overrides the rule: in each project's build and deployment settings, Deployment Sources should show Inherit."
+    note: "The v0 source covers only v0 projects without a Git connection, Deployment Policies need Pro or Enterprise, and no API or Terraform attribute is documented for them."
+  gitSources:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open your team's Git Sources settings (Team Settings › Build and Deployment)."
+      - "Select Add Rule and choose Production as the environment."
+      - "Select Add Source, choose GitHub, and enter the firm's organization, leaving the repository field empty."
+      - "Select Save."
+      - "Check that the rule is enforced and that each project's Git Sources shows Inherit."
+    note: "Rules can be saved without being enforced, and Deployment Policies document no API or Terraform attribute."
+  branchProtection:
+    verified: "2026-12-05"
+    steps:
+      - "On GitHub, open the repository's Settings and, under Code, planning, and automation, click Branches."
+      - "Under Branch protection rules, click Add classic branch protection rule and enter the chat's base branch as the Branch name pattern."
+      - "Select Require a pull request before merging, then Require approvals, and set Required number of approvals before merging to 1."
+      - "Select Require approval of the most recent reviewable push, so someone other than the last pusher approves."
+      - "Select Require status checks to pass before merging and search for and select the Security Review check."
+      - "Click Create."
+      - "In v0, select Publish and check that v0 keeps the pull request open until the review and check pass."
+    note: "This is a GitHub setting rather than a Vercel one, and v0 keeps a blocked pull request open and explains what needs attention."
+  instantRollback:
+    verified: "2026-12-05"
+    steps:
+      - "Write the release runbook entry: on the project's overview page, click Instant Rollback on the Production Deployment tile."
+      - "Select the deployment to roll back to, or Choose another deployment, and click Continue."
+      - "Verify the domains and the reminder that environment variables and external data are not rolled back, then click Confirm Rollback."
+      - "Fix the cause, then undo the rollback with Manage on the production deployment tile, choosing the deployment to promote and clicking Confirm."
+      - "Name in the runbook who may roll back: Owners, Members, Developers or a Project Administrator."
+    note: "After a rollback, production domains stop auto-assigning until a deployment is promoted again, and Pro or Enterprise can roll back to any eligible deployment."
+  usageActivity:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Billing member, open the Usage & Activity dashboard (v0.app/settings/usage)."
+      - "Select the Activity tab, then Team, and group by Projects."
+      - "Choose Last 30 days, or the billing cycle, in the date selector."
+      - "Click Download Table to export the CSV."
+      - "Reconcile each project with the Vercel project list, its Deployment Protection and its integrations, and record an owner for each."
+    note: "Only Owners and Billing members on Plus, Business or Enterprise see team-wide activity, and the dashboard reaches back at most 365 days."
+  pauseProject:
+    verified: "2026-12-05"
+    steps:
+      - "In the incident runbook, name the people with the Owner, Member or Project Administrator role who can pause the project."
+      - "To pause, select the project in the Vercel dashboard and open Settings."
+      - "On the General page, find Pause Project and select the Pause Project button."
+      - "In the dialog, type the project name and select Pause Project."
+      - "To resume, select Resume Project in the same section."
+    code:
+      - lang: bash
+        label: Vercel REST API, POST /v1/projects/{projectId}/pause
+        url: https://vercel.com/docs/projects/managing-projects
+        text: |
+          curl --request POST \
+            --url "https://api.vercel.com/v1/projects/<project-id>/pause?teamId=<team-id>" \
+            --header "Authorization: Bearer $VERCEL_TOKEN"
+    note: "While paused, visitors to the production deployment get a 503 DEPLOYMENT_PAUSED error, and resuming takes effect within a few minutes without a redeploy."
+  connectRevoke:
+    verified: "2026-12-05"
+    steps:
+      - "In the same incident runbook, after pausing the project, open the Connect dashboard for your team and select each connector the app uses."
+      - "Revoke every token the connector issued, for all users and installations, in the dashboard or with the code below."
+      - "In the project's Environment Variables, give each Secret a new value issued at its source system and save it, then redeploy when the app is resumed."
+    code:
+      - lang: bash
+        label: Vercel CLI, vercel connect revoke-tokens
+        url: https://vercel.com/docs/cli/connect
+        text: |
+          # Revoke every token the connector issued, for all users and installations
+          vercel connect revoke-tokens "<connector-id>" --all-tokens --yes
+    note: "Where the provider does not support revocation a revoked token can keep working at the provider until it expires, and each user must authorize the connector again."
+  auditLog:
+    verified: "2026-12-05"
+    steps:
+      - "On the Enterprise team, go to Team Settings › Drains and click Add Drain."
+      - "Select Audit Log as the data type."
+      - "Name the drain; it applies to the whole team."
+      - "Under the destination, choose Custom Endpoint, Amazon S3, Splunk, Datadog or Panther for your SIEM."
+      - "For a custom endpoint, enter the Endpoint URL, choose JSON or NDJSON, and keep the Signature Verification Secret to check x-vercel-signature."
+      - "Click Create Drain, then use Test on the Drains page and check that the event reaches the SIEM."
+    note: "Audit Log Drains replace Custom SIEM Log Streaming under Security & Privacy › Audit Log, and Export CSV there still covers only the last 90 days."
+  allowCustomModels:
+    verified: "2026-12-05"
+    steps:
+      - "Switch to your Enterprise team using the scope selector."
+      - "As a team Owner, open Workspace settings (v0.app/settings/workspace)."
+      - "Leave Allow custom models turned off until each AI Gateway provider has been assessed."
+      - "To return a team to v0 models after a trial, turn off Allow custom models."
+    note: "Turning it on accepts future custom models as well, only a team Owner can change it, and v0 documents no API for it."
+  dataPreferences:
+    verified: "2026-12-05"
+    steps:
+      - "Click Team Settings at the top left of the Vercel dashboard (not Account Settings)."
+      - "Click Data Preferences."
+      - "Toggle from Opt-In to Opt-Out."
+      - "Repeat on every Vercel team that uses v0."
+      - "Where the team level is set to sharing, open each project's Project Settings and opt it out."
+    note: "Paid Pro and Enterprise teams are opted out by default while Hobby and trial Pro are opted in, and no API is documented for the toggle."

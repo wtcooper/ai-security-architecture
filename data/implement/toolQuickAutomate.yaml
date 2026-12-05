@@ -1,0 +1,590 @@
+product: toolQuickAutomate
+settings:
+  identityCenter:
+    verified: "2026-12-05"
+    steps:
+      - "Before signing up, set up IAM Identity Center in the AWS organization with the firm's identity provider as its identity source, and enforce MFA at that provider."
+      - "Sign in to the AWS account and open Quick from the AWS Management Console, under Analytics or by searching for Quick."
+      - "Enter a unique account name for Quick and a notification email address for the account owner or group."
+      - "Choose the AWS Region for the initial data storage capacity (SPICE)."
+      - "For the authentication method, choose IAM Identity Center."
+      - "Review the choices, then choose Create account, and choose Go to Quick when the account is created."
+    code:
+      - lang: cli
+        label: AWS CLI, Enterprise subscription with IAM Identity Center
+        url: https://docs.aws.amazon.com/quick/latest/userguide/setting-up-sso.html
+        text: |
+          # IAM Identity Center authentication requires Enterprise edition
+          aws quicksight create-account-subscription \
+            --aws-account-id "<account-id>" \
+            --account-name "<quick-account-name>" \
+            --notification-email "<notification-email>" \
+            --edition ENTERPRISE \
+            --authentication-method IAM_IDENTITY_CENTER \
+            --iam-identity-center-instance-arn "<identity-center-instance-arn>" \
+            --admin-group "<quick-admin-group>" \
+            --region "<region>"
+    note: "The identity method cannot be changed after the Quick account is created."
+  subscribeScp:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the AWS Organizations console in the organization's management account."
+      - "On the Service control policies page, choose Create policy."
+      - "On the Create new service control policy page, enter a Policy name and an optional Policy description."
+      - "Enter the policy below in the JSON editor, with the approved account IDs in place of the placeholders, and choose Create policy."
+      - "On the Service control policies page, choose the name of the policy, and on the Targets tab choose Attach."
+      - "Choose the radio button next to the root, and choose Attach policy."
+    code:
+      - lang: json
+        label: Service control policy
+        url: https://docs.aws.amazon.com/quick/latest/userguide/security-scp-admin.html
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "DenyQuickStandardEdition",
+                "Effect": "Deny",
+                "Action": ["quicksight:Subscribe", "quicksight:CreateAccountSubscription"],
+                "Resource": ["*"],
+                "Condition": {
+                  "StringEquals": { "quicksight:Edition": "standard" }
+                }
+              },
+              {
+                "Sid": "DenyQuickWithoutIdentityCenter",
+                "Effect": "Deny",
+                "Action": ["quicksight:Subscribe", "quicksight:CreateAccountSubscription"],
+                "Resource": ["*"],
+                "Condition": {
+                  "ForAnyValue:StringEquals": {
+                    "quicksight:DirectoryType": ["quicksight", "iam", "microsoft_ad", "ad_connector"]
+                  }
+                }
+              },
+              {
+                "Sid": "DenyQuickOutsideApprovedAccounts",
+                "Effect": "Deny",
+                "Action": ["quicksight:Subscribe", "quicksight:CreateAccountSubscription"],
+                "Resource": ["*"],
+                "Condition": {
+                  "StringNotEquals": {
+                    "aws:PrincipalAccount": ["<approved-account-id-1>", "<approved-account-id-2>"]
+                  }
+                }
+              }
+            ]
+          }
+      - lang: cli
+        label: AWS CLI (create the SCP)
+        url: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_policies_create.html
+        text: |
+          aws organizations create-policy \
+            --content file://quick-subscribe-guardrail.json \
+            --description "Amazon Quick only as Enterprise with IAM Identity Center, in approved accounts" \
+            --name QuickSubscribeGuardrail \
+            --type SERVICE_CONTROL_POLICY
+      - lang: cli
+        label: AWS CLI (attach to the root)
+        url: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_policies_attach.html
+        text: |
+          aws organizations attach-policy \
+            --policy-id "<policy-id>" \
+            --target-id "<root-id>"
+    note: "The Service Authorization Reference lists the quicksight:Edition and quicksight:DirectoryType keys for both quicksight:Subscribe and quicksight:CreateAccountSubscription, so each statement denies both actions."
+  ipVpcRestrictions:
+    verified: "2026-12-05"
+    steps:
+      - "On the Quick start page, choose Manage QuickSight, and then choose Security and Permissions."
+      - "Choose IP and VPC endpoint restrictions."
+      - "For IP restriction, enter the CIDR address of one of the firm's egress ranges, enter a Description, and choose Add; repeat for each egress range."
+      - "For VPC endpoint restriction, enter the VPC ID or VPC endpoint ID of each of the firm's endpoints, enter a Description, and choose Add."
+      - "Check that a rule covers the address or endpoint you are working from, then choose Save changes."
+      - "Turn on the Rules option at the top of the IP and VPC restrictions page."
+    code:
+      - lang: terraform
+        label: Terraform, hashicorp/aws
+        url: https://github.com/hashicorp/terraform-provider-aws/blob/main/website/docs/r/quicksight_ip_restriction.html.markdown
+        text: |
+          # Deleting this resource clears all IP restrictions from the account
+          resource "aws_quicksight_ip_restriction" "quick" {
+            enabled = true
+
+            ip_restriction_rule_map = {
+              "<egress-cidr-1>" = "Firm egress range 1"
+              "<egress-cidr-2>" = "Firm egress range 2"
+            }
+
+            vpc_endpoint_id_restriction_rule_map = {
+              "<vpc-endpoint-id>" = "Firm VPC endpoint for Quick"
+            }
+          }
+      - lang: cli
+        label: AWS CLI
+        url: https://docs.aws.amazon.com/cli/latest/reference/quicksight/update-ip-restriction.html
+        text: |
+          aws quicksight update-ip-restriction \
+            --aws-account-id "<account-id>" \
+            --ip-restriction-rule-map '{"<egress-cidr-1>": "Firm egress range 1", "<egress-cidr-2>": "Firm egress range 2"}' \
+            --vpc-endpoint-id-restriction-rule-map '{"<vpc-endpoint-id>": "Firm VPC endpoint for Quick"}' \
+            --enabled
+    note: "Rules restrict Quick web, embedded and mobile access but not the public API, and IAM Identity Center sign-in still needs the public AWS sign-in endpoints."
+  automateCapability:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Quick console and choose Manage Quick."
+      - "In the left navigation, choose Permissions, and then choose Custom permissions."
+      - "Choose Create profile and, for Profile name, enter a name such as NoAutomate."
+      - "In the Capabilities & features section, under AI capabilities, select Automate to restrict it, and choose Create."
+      - "On the assignment page, select Set as account default and choose Assign."
+      - "Choose Create profile again, name it for the builders, leave Automate unselected, and choose Create."
+      - "On that profile's assignment page, under Roles, select the Quick role the builders hold, and choose Assign."
+      - "Choose Check permissions, enter a builder's and a non-builder's username, and confirm the profile and level shown for each."
+    code:
+      - lang: cli
+        label: AWS CLI, Automate denied by account, allowed by role
+        url: https://docs.aws.amazon.com/quick/latest/userguide/custom-permissions-governance.html
+        text: |
+          # Account default: Automate denied
+          aws quicksight create-custom-permissions \
+            --aws-account-id "<account-id>" \
+            --custom-permissions-name "NoAutomate" \
+            --capabilities '{"Automate": "DENY"}'
+          aws quicksight update-account-custom-permission \
+            --aws-account-id "<account-id>" \
+            --custom-permissions-name "NoAutomate"
+
+          # Builders' role: a profile that leaves Automate allowed
+          # <builder-role> is one of ADMIN, AUTHOR, READER, ADMIN_PRO, AUTHOR_PRO, READER_PRO
+          aws quicksight create-custom-permissions \
+            --aws-account-id "<account-id>" \
+            --custom-permissions-name "Builders"
+          aws quicksight update-role-custom-permission \
+            --role "<builder-role>" \
+            --aws-account-id "<account-id>" \
+            --namespace default \
+            --custom-permissions-name "Builders"
+    note: "A role-level profile replaces the account default for that role, so the builders' profile must repeat every other restriction the account profile carries."
+  denyByDefaultAi:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Quick console and choose Manage Quick."
+      - "In the left navigation, choose Permissions, and then choose Custom permissions."
+      - "Choose Create profile, or choose the actions menu next to the account-level profile and then Edit."
+      - "In the Restrict capabilities section, turn on Restrict AI capabilities."
+      - "In the Capabilities & features section, explicitly allow each AI capability the firm uses."
+      - "Review the live preview panel, then choose Create or Update."
+      - "On the assignment page, select Set as account default and choose Assign."
+      - "Choose Check permissions and enter a username to confirm the active profile and the level at which it applies."
+    code:
+      - lang: cli
+        label: AWS CLI, Deny by Default profile as account default
+        url: https://docs.aws.amazon.com/quick/latest/userguide/custom-permissions-governance.html
+        text: |
+          # List every AI capability the firm uses; all other AI capabilities, current and future, are denied
+          aws quicksight create-custom-permissions \
+            --aws-account-id "<account-id>" \
+            --custom-permissions-name "Account-DenyByDefaultAI" \
+            --capabilities '{"ChatAgent": "ALLOW", "Research": "ALLOW"}' \
+            --governance '{"DefaultCategoryEffects": {"AI": "DENY_BY_DEFAULT"}}'
+          aws quicksight update-account-custom-permission \
+            --aws-account-id "<account-id>" \
+            --custom-permissions-name "Account-DenyByDefaultAI"
+    note: "UpdateCustomPermissions replaces the whole profile, so every allowed capability and the governance setting must be sent on each update."
+  customPermissionsGroupAssignment:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Quick console and choose Manage Quick."
+      - "In the left navigation, choose Permissions, and then choose Custom permissions."
+      - "Choose the actions menu next to the Automate-restricting or Deny by Default profile, and then choose Assign."
+      - "In Groups, enter the names of the IdP groups that must not build, and choose Assign."
+      - "Choose the actions menu next to the builders' profile, choose Assign, enter each builder's username in Users, and choose Assign."
+      - "Choose Check permissions, enter a builder's and a non-builder's username, and confirm the profiles and level shown for each."
+    code:
+      - lang: cli
+        label: AWS CLI, group assignment and builder override
+        url: https://docs.aws.amazon.com/quick/latest/userguide/custom-permissions-assign.html
+        text: |
+          # Assign the restricting profile to a group in the default namespace
+          aws quicksight put-policy-assignment \
+            --account-id "<account-id>" \
+            --policy-arn "arn:aws:quicksight:<region>:<account-id>:custompermissions/<profile-name>" \
+            --principal-arn "arn:aws:quicksight:<region>:<account-id>:group/default/<group-name>"
+
+          # Read back the group's assignment
+          aws quicksight get-policy-assignment \
+            --account-id "<account-id>" \
+            --policy-type CUSTOM_PERMISSIONS \
+            --principal-arn "arn:aws:quicksight:<region>:<account-id>:group/default/<group-name>"
+
+          # A user-level profile overrides group profiles for each builder
+          aws quicksight update-user-custom-permission \
+            --aws-account-id "<account-id>" \
+            --namespace default \
+            --user-name "<builder-user-name>" \
+            --custom-permissions-name "<builders-profile-name>"
+    note: "DescribeUser, ListUsers and console pages that list users do not show group-level profiles, so confirm effective access with Check permissions."
+  groupIntegrations:
+    verified: "2026-12-05"
+    steps:
+      - "Go to the Projects page."
+      - "Click Manage groups and select the automation group."
+      - "In the Assets section, click Add, and then Actions."
+      - "Select an integration that the group's processes use and click Add to link it to the automation group."
+      - "Repeat for each integration those processes use, and leave every other integration unlinked."
+    note: "AWS documents no API or CLI for automation group assets, and only users with owner permissions on a group can manage its integrations and credentials."
+  connectorPermissions:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Quick console and choose Manage Quick."
+      - "In the left navigation, choose Permissions, and then choose Custom permissions."
+      - "Choose Create profile and, for Profile name, enter a name such as NoActionAuthoring."
+      - "In the Capabilities & features section, in the Connectors group, expand Actions."
+      - "For every connector, select Create and Update action to restrict it."
+      - "For each connector builders should not reach, also select Use action."
+      - "Choose Create, then on the assignment page select Set as account default and choose Assign."
+      - "Choose Create profile again, name it for administrators, leave the connector features unselected, choose Create, and on its assignment page select Admin under Roles and choose Assign."
+      - "Choose Check permissions and enter an administrator's and a builder's username to confirm the profile applied to each."
+    code:
+      - lang: cli
+        label: AWS CLI, connector features by capability name
+        url: https://docs.aws.amazon.com/cli/latest/reference/quicksight/create-custom-permissions.html
+        text: |
+          # One CreateAndUpdate<Connector>Action entry per connector, plus Use<Connector>Action
+          # for each connector builders must not reach
+          aws quicksight create-custom-permissions \
+            --aws-account-id "<account-id>" \
+            --custom-permissions-name "NoActionAuthoring" \
+            --capabilities '{"CreateAndUpdateGenericHTTPAction": "DENY", "CreateAndUpdateMCPAction": "DENY", "CreateAndUpdateSlackAction": "DENY", "UseGenericHTTPAction": "DENY"}'
+          aws quicksight update-account-custom-permission \
+            --aws-account-id "<account-id>" \
+            --custom-permissions-name "NoActionAuthoring"
+
+          # Administrators keep the features through role-level profiles
+          aws quicksight create-custom-permissions \
+            --aws-account-id "<account-id>" \
+            --custom-permissions-name "Admins"
+          aws quicksight update-role-custom-permission \
+            --role ADMIN \
+            --aws-account-id "<account-id>" \
+            --namespace default \
+            --custom-permissions-name "Admins"
+          aws quicksight update-role-custom-permission \
+            --role ADMIN_PRO \
+            --aws-account-id "<account-id>" \
+            --namespace default \
+            --custom-permissions-name "Admins"
+    note: "While the Actions parent is allowed, a connector type Quick launches later stays allowed until the profile denies it explicitly."
+  deploymentAccess:
+    verified: "2026-12-05"
+    steps:
+      - "Navigate to Connections → Integrations in the left panel and create each integration the automation uses under the Actions tab, with the credentials of the automation group's dedicated service account."
+      - "Associate each integration action with the Automation Group where it will be used."
+      - "Open the automation and click Deploy on the Canvas, or open the Deployment tab on the automation's landing page."
+      - "On the Release Details page, select the committed version to deploy."
+      - "In Additional settings, open Access."
+      - "Select the group service account's website credentials and action credentials (integrations) for every system the automation reaches, never a builder's own."
+      - "Review the deployment and choose Deploy."
+    note: "AWS documents no API or CLI for selecting deployment credentials; they are chosen in the Quick Automate deployment flow only."
+  customOauthApp:
+    verified: "2026-12-05"
+    steps:
+      - "Create an OAuth application for Quick in the service provider's developer console."
+      - "In Quick, navigate to Connections → Integrations in the left panel and create the integration under the Actions tab."
+      - "Choose Custom OAuth app as the OAuth configuration."
+      - "Enter the Client ID, Client Secret, Domain URL, Authorization URL, Token URL and Redirect URL from the firm's OAuth application."
+      - "Complete the sign-in flow and validate the connection."
+      - "Associate the integration action with the Automation Group where it will be used."
+    note: "AWS documents no API or CLI for a connector's OAuth configuration, which is set in the Quick console when the integration is created."
+  vpcConnection:
+    verified: "2026-12-05"
+    steps:
+      - "Select an existing VPC or create one with private and public subnets in one or more Availability Zones and NAT and Internet Gateways, with outbound traffic from the private subnets routed through the firm's firewall."
+      - "Create an execution role with the EC2 permissions and the trust policy for quicksight.amazonaws.com shown below."
+      - "In AWS Quick, choose your profile icon, choose Manage AWS Quick, then in the left navigation pane choose Manage VPC connections."
+      - "Choose Add VPC connection and enter a VPC connection name."
+      - "Choose the VPC ID and the Execution role."
+      - "In the Subnets table, choose a private subnet ID in at least two Availability zones, then choose ADD."
+      - "Wait until the connection's status shows AVAILABLE."
+      - "On each automation group page that reaches private systems, associate the VPC connection in the VPC connection section."
+    code:
+      - lang: cli
+        label: AWS CLI, create the VPC connection
+        url: https://docs.aws.amazon.com/quick/latest/userguide/vpc-creating-a-connection-in-quicksight-cli.html
+        text: |
+          aws quicksight create-vpc-connection \
+            --aws-account-id "<account-id>" \
+            --vpc-connection-id "<vpc-connection-id>" \
+            --name "<vpc-connection-name>" \
+            --subnet-ids '["<private-subnet-id-1>", "<private-subnet-id-2>"]' \
+            --security-group-ids '["<security-group-id>"]' \
+            --role-arn "arn:aws:iam::<account-id>:role/<execution-role-name>" \
+            --region "<region>"
+      - lang: json
+        label: Execution role permissions policy
+        url: https://docs.aws.amazon.com/quick/latest/userguide/vpc-creating-a-connection-in-quicksight-cli.html
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": [
+                  "ec2:CreateNetworkInterface",
+                  "ec2:ModifyNetworkInterfaceAttribute",
+                  "ec2:DeleteNetworkInterface",
+                  "ec2:DescribeSubnets",
+                  "ec2:DescribeSecurityGroups"
+                ],
+                "Resource": "*"
+              }
+            ]
+          }
+      - lang: json
+        label: Execution role trust policy
+        url: https://docs.aws.amazon.com/quick/latest/userguide/vpc-creating-a-connection-in-quicksight-cli.html
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": { "Service": "quicksight.amazonaws.com" },
+                "Action": "sts:AssumeRole"
+              }
+            ]
+          }
+    note: "AWS documents no API for associating a VPC connection with an automation group, so that step is done on the group page."
+  linkedSpaces:
+    verified: "2026-12-05"
+    steps:
+      - "Before creating a knowledge base for the process's space, confirm its integration supports document-level ACLs, since ACLs cannot be turned on for a knowledge base created without them."
+      - "In the Automations tab, go to the Projects page."
+      - "Choose Groups and select the automation group."
+      - "In the Assets section, choose Add, and then choose Spaces."
+      - "Select only the space built for the group's process, and then choose Add."
+      - "In the Assets section, choose Add, and then choose Datasets."
+      - "On the Datasets tab, select only the process's own dataset, and then choose Add."
+    note: "AWS documents no API or CLI for automation group assets, and linking a space gives the group's custom agents its knowledge bases and files."
+  hitlResolvers:
+    verified: "2026-12-05"
+    steps:
+      - "Open the automation and click Deploy on the Canvas, or open the Deployment tab on the automation's landing page."
+      - "On the Release Details page, select the committed version to deploy."
+      - "In Additional settings, open Tasks (for HITL assignments)."
+      - "For each task that requires human-in-the-loop, select the named resolver user group."
+      - "Review the deployment and choose Deploy."
+    note: "AWS documents no API or CLI for task resolver assignment, which is set in the deployment flow."
+  committedVersion:
+    verified: "2026-12-05"
+    steps:
+      - "Test the automation end to end in Run mode from the canvas, then review its runs, cases and tasks from the Test pane."
+      - "Click Commit in the canvas toolbar, add a descriptive note, choose a Minor or Major version, and click Commit."
+      - "Click Deploy on the Canvas, or open the Deployment tab on the automation's landing page."
+      - "On the Release Details page, select the committed version that passed the test."
+      - "Review the deployment and choose Deploy."
+      - "To roll back, open the Versions tab in Project details, choose the actions menu on the previous committed version, and deploy it."
+    note: "AWS documents no API or CLI for committing or deploying automation versions, and only committed versions appear on the Release Details page."
+  exportImport:
+    verified: "2026-12-05"
+    steps:
+      - "In the development account, navigate to the tested automation in AWS Quick Automate."
+      - "Choose the actions menu (⋮) next to Edit automation, then choose Export version."
+      - "Choose the committed version from the dropdown list, wait for the link, and choose Copy link."
+      - "In the production account, navigate to the destination automation group and create a blank automation."
+      - "Choose the actions menu (⋮) next to Edit automation, then choose Import version."
+      - "Paste the exported link and choose Start."
+      - "In production, set up the connectors, credentials and task queue configurations the automation needs, since the export does not include them."
+    note: "AWS documents no API or CLI for exporting or importing automations, and an export link is valid for 12 hours."
+  startAutomationJobIam:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to AWS Quick Automate and, in the left navigation pane, choose Automations."
+      - "Choose the automation group, then the automation name, then the Deployments tab."
+      - "Choose the Actions (⋮) and View deployment details, and copy the Automation ID and Group ID."
+      - "Attach the allow policy below to the role of the one system that triggers this automation, with that automation's ARN."
+      - "Repeat per automation, with one statement per automation ARN."
+      - "During an incident, attach the deny policy below to the triggering role to stop new jobs for that automation."
+    code:
+      - lang: json
+        label: IAM policy, start one automation
+        url: https://docs.aws.amazon.com/quick/latest/userguide/deploying-automations.html
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "AllowStartAutomationJob",
+                "Effect": "Allow",
+                "Action": ["quicksight:StartAutomationJob"],
+                "Resource": [
+                  "arn:aws:quicksight:<region>:<account-id>:automation-group/<automation-group-id>/automation/<automation-id>"
+                ]
+              }
+            ]
+          }
+      - lang: json
+        label: IAM policy, deny for incidents
+        url: https://docs.aws.amazon.com/quick/latest/userguide/deploying-automations.html
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "DenyStartAutomationJob",
+                "Effect": "Deny",
+                "Action": ["quicksight:StartAutomationJob"],
+                "Resource": [
+                  "arn:aws:quicksight:<region>:<account-id>:automation-group/<automation-group-id>/automation/<automation-id>"
+                ]
+              }
+            ]
+          }
+    note: "StartAutomationJob targets deployed automations only, and DescribeAutomationJob needs its own quicksight:DescribeAutomationJob grant."
+  cloudtrail:
+    verified: "2026-12-05"
+    steps:
+      - "Create a CloudTrail trail that delivers log files to an Amazon S3 bucket in the firm's separate logging account."
+      - "Run put-event-selectors on that trail with a management-events selector and a data-event selector for each Quick resource type, as below."
+      - "Add selectors for AWS::Quicksight::Companion, AWS::Quicksight::CompanionAccess and AWS::QuickSight::Namespace only in Regions that support them, since an unsupported type fails the call."
+      - "Query the trail for eventSource quicksight.amazonaws.com and check the eventName values to confirm Quick events arrive."
+    code:
+      - lang: cli
+        label: AWS CLI, Quick data events plus management events
+        url: https://docs.aws.amazon.com/quick/latest/userguide/monitoring-cloudtrail.html
+        text: |
+          aws cloudtrail put-event-selectors \
+            --trail-name "<trail-name>" \
+            --region "<region>" \
+            --advanced-event-selectors '[
+              { "Name": "All management events",
+                "FieldSelectors": [ { "Field": "eventCategory", "Equals": ["Management"] } ] },
+              { "Name": "Quick connector data events",
+                "FieldSelectors": [
+                  { "Field": "eventCategory", "Equals": ["Data"] },
+                  { "Field": "resources.type", "Equals": ["AWS::Quicksight::ActionConnector"] } ] },
+              { "Name": "Quick flow data events",
+                "FieldSelectors": [
+                  { "Field": "eventCategory", "Equals": ["Data"] },
+                  { "Field": "resources.type", "Equals": ["AWS::QuickSight::Flow"] } ] },
+              { "Name": "Quick flow session data events",
+                "FieldSelectors": [
+                  { "Field": "eventCategory", "Equals": ["Data"] },
+                  { "Field": "resources.type", "Equals": ["AWS::QuickSight::FlowSession"] } ] }
+            ]'
+    note: "The casing of Quicksight and QuickSight in the resource types is intentional, and InvokeAction records omit the action's input parameters."
+  cloudwatchAlarms:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to AWS Quick Automate, choose Automations, the automation group and the automation, then the Deployments tab."
+      - "Choose the Actions (⋮) and View deployment details, and copy the Automation ID."
+      - "In the CloudWatch console for the Region where the automations run, choose Metrics, All metrics, then the QuickSight namespace and the AutomationId dimension."
+      - "Create an alarm on FailedAutomationRunCount and one on StoppedAutomationRunCount for that Automation ID, as below."
+      - "Repeat for each production automation."
+    code:
+      - lang: cli
+        label: AWS CLI, failed and stopped run alarms
+        url: https://docs.aws.amazon.com/cli/latest/reference/cloudwatch/put-metric-alarm.html
+        text: |
+          for metric in FailedAutomationRunCount StoppedAutomationRunCount; do
+            aws cloudwatch put-metric-alarm \
+              --alarm-name "quick-<automation-name>-${metric}" \
+              --namespace QuickSight \
+              --metric-name "${metric}" \
+              --dimensions Name=AutomationId,Value="<automation-id>" \
+              --statistic Sum \
+              --period 300 \
+              --evaluation-periods 1 \
+              --threshold 0 \
+              --comparison-operator GreaterThanThreshold \
+              --treat-missing-data notBreaching \
+              --alarm-actions "arn:aws:sns:<region>:<account-id>:<alerts-topic>" \
+              --region "<region>"
+          done
+    note: "Quick Automate publishes these metrics under the QuickSight namespace per Region, so each alarm is created in the Region where its automation runs."
+  agentHoursLogs:
+    verified: "2026-12-05"
+    steps:
+      - "Grant the identity that configures logging the quicksight:AllowVendedLogDeliveryForResource permission below."
+      - "If the Quick account uses a customer managed AWS KMS key, allow the delivery.logs.amazonaws.com service principal in its key policy."
+      - "Create a delivery source with log type AGENT_HOURS_LOGS for the Quick account ARN."
+      - "Create a delivery destination for the firm's log store: a CloudWatch Logs log group, an Amazon S3 bucket or a Firehose delivery stream."
+      - "Create the delivery from the source to the destination."
+      - "Check the delivery with DescribeDeliveries and confirm records arrive at the destination."
+      - "Repeat in each Region where the Quick account is used."
+    code:
+      - lang: json
+        label: IAM policy for vended log delivery
+        url: https://docs.aws.amazon.com/quick/latest/userguide/monitoring-cloudwatch-logs.html
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "QuicksightLogDeliveryPermissions",
+                "Effect": "Allow",
+                "Action": "quicksight:AllowVendedLogDeliveryForResource",
+                "Resource": "*"
+              }
+            ]
+          }
+      - lang: cli
+        label: AWS CLI, AGENT_HOURS_LOGS delivery
+        url: https://docs.aws.amazon.com/cli/latest/reference/logs/put-delivery-source.html
+        text: |
+          aws logs put-delivery-source \
+            --name "quick-agent-hours" \
+            --log-type AGENT_HOURS_LOGS \
+            --resource-arn "arn:aws:quicksight:<region>:<account-id>:account/<account-id>" \
+            --region "<region>"
+
+          DEST_ARN=$(aws logs put-delivery-destination \
+            --name "quick-agent-hours-destination" \
+            --delivery-destination-configuration destinationResourceArn="<log-store-arn>" \
+            --region "<region>" \
+            --query 'deliveryDestination.arn' --output text)
+
+          aws logs create-delivery \
+            --delivery-source-name "quick-agent-hours" \
+            --delivery-destination-arn "${DEST_ARN}" \
+            --region "<region>"
+
+          aws logs describe-deliveries --region "<region>"
+    note: "Logs are not retroactive and each delivery covers one Region, so delivery is set up per Region as soon as Quick AI features are on."
+  analyticsDashboard:
+    verified: "2026-12-05"
+    steps:
+      - "Attach the policy below to the platform team's IAM role only."
+      - "Each month, a platform team member logs in to the AWS Quick console and selects Analytics, then AWS Quick Usage Metrics."
+      - "In the date picker, choose Last month."
+      - "In Asset creation and usage, review Assets created for new automations and the Number of users by asset type chart for Automations."
+    code:
+      - lang: json
+        label: IAM policy, analytics dashboard
+        url: https://docs.aws.amazon.com/service-authorization/latest/reference/list_amazonquicksight.html
+        text: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Sid": "QuickUsageMetrics",
+                "Effect": "Allow",
+                "Action": "quicksight:QuickSuiteUsageMetrics",
+                "Resource": "*"
+              }
+            ]
+          }
+    note: "The dashboard shows query text, failed-query content and conversation context, and quicksight:QuickSuiteUsageMetrics has no resource type, so Resource is \"*\"."
+  createUserTask:
+    verified: "2026-12-05"
+    steps:
+      - "In the canvas, place the actions that act on each case inside a Process cases loop."
+      - "Before each step that writes, sends or posts, add a Create user task action inside the loop."
+      - "Enter a Title and a Description that tell the reviewer what to check."
+      - "In Form, add a Dropdown with the options Approve and Reject."
+      - "Set Severity, and set Due in with a Number and a Unit of Hours or Days."
+      - "Set Case ID to current_case[\"case_id\"]."
+      - "Add no actions after Create user task in the loop, since they do not run for the current case."
+      - "At the start of the loop, check current_case[\"latest_task_resolution\"] and run the write step only when its form_data decision is Approve."
+      - "Commit and deploy the automation, selecting resolver users or user groups under Additional settings, Tasks."
+    note: "AWS documents no API for building automations, so the action is set in the canvas, and a task can be created only inside a Process cases loop."

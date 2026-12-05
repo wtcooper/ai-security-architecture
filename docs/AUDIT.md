@@ -1109,7 +1109,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Claude Code on the web (cloud sessions) | anthropic | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 25 | 2026-12-05 |  |
 | Claude Cowork | anthropic | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 29 | 2026-12-05 |  |
 | Claude Cowork in the cloud | anthropic | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 21 | 2026-12-05 |  |
-| Claude (claude.ai) | anthropic | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 29 | 2026-12-03 |  |
+| Claude (claude.ai) | anthropic | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 29 | 2026-12-05 |  |
 | Claude Desktop (local MCP servers, desktop extensions and device policy) | anthropic | Third-party coding & desktop agents | 2026-10 | 19/19 | _none_ | 27 | 2026-12-05 |  |
 | Claude Duet | anthropic | Persistent managed agents | 2026-10 | 16/16 | _none_ | 8 | 2026-12-05 |  |
 | Claude for Microsoft 365 (Excel, PowerPoint, Word, Outlook add-ins) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 19 | 2026-12-05 |  |
@@ -1165,9 +1165,9 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | OpenClaw | openclaw | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 37 | 2026-10-30 |  |
 | opencode | opencode | First-party coding & desktop agents | 2026-11 | 17/18 | Multi-factor Authentication | 19 | 2026-11-21 |  |
 | Replit (Replit Agent, databases and Deployments) | replit | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 33 | 2026-12-05 |  |
-| Salesforce Agentforce (agents built in Agentforce Builder, with subagents, actions, Data Library grounding and channels) | salesforce | UI/low-code managed agent runtime | 2026-09 | 12/12 | _none_ | 20 | 2026-11-21 |  |
-| Vercel AI SDK | vercel | Chat agent with tools | 2026-09 | 23/23 | _none_ | 30 | 2026-10-30 |  |
-| Vercel v0 | vercel | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 30 | 2026-11-25 |  |
+| Salesforce Agentforce (agents built in Agentforce Builder, with subagents, actions, Data Library grounding and channels) | salesforce | UI/low-code managed agent runtime | 2026-09 | 12/12 | _none_ | 20 | 2026-12-05 |  |
+| Vercel AI SDK | vercel | Chat agent with tools | 2026-09 | 23/23 | _none_ | 30 | 2026-12-05 |  |
+| Vercel v0 | vercel | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 30 | 2026-12-05 |  |
 | vLLM | vllm | Self-hosted model inference | 2026-09 | 13/14 | Credential Hardening | 32 | 2026-12-05 |  |
 | Base44 (builder agent, built-in database and app hosting) | wix | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 29 | 2026-12-05 |  |
 

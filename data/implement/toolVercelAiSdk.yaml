@@ -1,0 +1,917 @@
+product: toolVercelAiSdk
+settings:
+  defaultProvider:
+    verified: "2026-12-05"
+    steps:
+      - "Create a setup module, such as setup.ts, that runs once at application start-up before any model call."
+      - "In it, import the organisation's approved provider instance and assign it to globalThis.AI_SDK_DEFAULT_PROVIDER, as in the code below."
+      - "Import the setup module at the top of the application's entry file."
+      - "Search the codebase for plain model strings and check that each names a model the approved provider serves."
+    code:
+      - lang: typescript
+        label: setup.ts, AI_SDK_DEFAULT_PROVIDER
+        url: https://ai-sdk.dev/docs/ai-sdk-core/provider-management
+        text: |
+          // setup.ts: import once at application start-up, before any model call
+          import { openai } from '@ai-sdk/openai'; // replace with the organisation's approved provider package
+
+          globalThis.AI_SDK_DEFAULT_PROVIDER = openai;
+    note: "Until this is set, plain model strings route to Vercel AI Gateway, the default global provider."
+  gatewayAuthentication:
+    verified: "2026-12-05"
+    steps:
+      - "On Vercel, open the project's Settings › Environment Variables and delete AI_GATEWAY_API_KEY from every environment."
+      - "Create model references with the gateway provider and no apiKey option, as in the code below."
+      - "Redeploy; in production and preview deployments the OIDC token is obtained and refreshed automatically."
+      - "For local development, run vercel env pull to download the project's OIDC token, or start the server with vercel dev to refresh it automatically."
+      - "Outside Vercel, keep the AI Gateway API key in the vault and inject it into the runtime as AI_GATEWAY_API_KEY at start-up."
+    code:
+      - lang: typescript
+        label: AI Gateway provider, OIDC on Vercel
+        url: https://ai-sdk.dev/providers/ai-sdk-providers/ai-gateway
+        text: |
+          import { gateway, generateText } from 'ai';
+
+          // No apiKey here and no AI_GATEWAY_API_KEY in the deployment: the Vercel OIDC token is used
+          const { text } = await generateText({
+            model: gateway('<provider>/<model>'),
+            prompt: '<prompt>',
+          });
+    note: "An API key or access token that is present, passed as apiKey or set as AI_GATEWAY_API_KEY, is always used instead of OIDC, even if it is invalid."
+  gatewayDisallowPromptTraining:
+    verified: "2026-12-05"
+    steps:
+      - "In each module that calls a model through AI Gateway, import the GatewayProviderOptions type from @ai-sdk/gateway."
+      - "In each generateText or streamText call, set providerOptions.gateway.disallowPromptTraining to true, as in the code below."
+      - "Search the codebase for calls through AI Gateway that have no providerOptions.gateway and add the option to each."
+    code:
+      - lang: typescript
+        label: providerOptions.gateway.disallowPromptTraining
+        url: https://ai-sdk.dev/providers/ai-sdk-providers/ai-gateway
+        text: |
+          import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+          import { generateText } from 'ai';
+
+          const { text } = await generateText({
+            model: '<provider>/<model>',
+            prompt: '<prompt>',
+            providerOptions: {
+              gateway: {
+                disallowPromptTraining: true,
+              } satisfies GatewayProviderOptions,
+            },
+          });
+    note: "The filter is not applied to BYOK credentials, and a request fails when no provider for the model disallows prompt training."
+  gatewayZeroDataRetention:
+    verified: "2026-12-05"
+    steps:
+      - "List the routes that handle work for clients whose contracts require zero data retention."
+      - "In those routes' modules, import the GatewayProviderOptions type from @ai-sdk/gateway."
+      - "In each generateText or streamText call on those routes, set providerOptions.gateway.zeroDataRetention to true, as in the code below."
+    code:
+      - lang: typescript
+        label: providerOptions.gateway.zeroDataRetention
+        url: https://ai-sdk.dev/providers/ai-sdk-providers/ai-gateway
+        text: |
+          import type { GatewayProviderOptions } from '@ai-sdk/gateway';
+          import { generateText } from 'ai';
+
+          const { text } = await generateText({
+            model: '<provider>/<model>',
+            prompt: '<prompt>',
+            providerOptions: {
+              gateway: {
+                zeroDataRetention: true,
+              } satisfies GatewayProviderOptions,
+            },
+          });
+    note: "Request-level ZDR is only available on Vercel Pro and Enterprise plans, BYOK credentials are skipped unless marked ZDR, and the request fails if no ZDR-eligible credentials are available."
+  runtimeContext:
+    verified: "2026-12-05"
+    steps:
+      - "In the route handler, read the user, role and tenant from the application's authenticated session, not from the request body."
+      - "Return 401 when there is no session."
+      - "Pass those values as runtimeContext on the generateText or streamText call, as in the code below."
+      - "For a ToolLoopAgent, declare them in callOptionsSchema and return them as runtimeContext from prepareCall."
+    code:
+      - lang: typescript
+        label: Route handler, runtimeContext
+        url: https://ai-sdk.dev/docs/ai-sdk-core/runtime-and-tool-context
+        text: |
+          import { generateText } from 'ai';
+          import { getSession } from '<auth-module>'; // the application's own session lookup
+
+          export async function POST(req: Request) {
+            const session = await getSession(req);
+            if (!session) {
+              return new Response('Unauthorized', { status: 401 });
+            }
+            const { prompt } = await req.json();
+
+            const { text } = await generateText({
+              model: '<provider>/<model>',
+              prompt,
+              runtimeContext: {
+                userId: session.userId,
+                role: session.role,
+                tenantId: session.tenantId,
+              },
+            });
+            return Response.json({ text });
+          }
+    note: "runtimeContext is not added to the model prompt; it reaches prepareStep, lifecycle callbacks, approval callbacks and, when included, telemetry."
+  toolsContext:
+    verified: "2026-12-05"
+    steps:
+      - "In each tool definition, declare the credential the tool needs with contextSchema."
+      - "In the tool's execute function, read the credential from the second argument's context, as in the code below."
+      - "On the call or agent, pass toolsContext keyed by tool name, with the requesting user's own token from the server-side session."
+      - "Remove credentials from prompts, system instructions and tool descriptions."
+    code:
+      - lang: typescript
+        label: tool contextSchema and toolsContext
+        url: https://ai-sdk.dev/docs/ai-sdk-core/runtime-and-tool-context
+        text: |
+          import { generateText, tool } from 'ai';
+          import { z } from 'zod';
+
+          const crmLookup = tool({
+            description: 'Look up a CRM account',
+            inputSchema: z.object({ accountId: z.string() }),
+            contextSchema: z.object({ accessToken: z.string() }),
+            execute: async ({ accountId }, { context }) => {
+              const res = await fetch(`<crm-api-url>/accounts/${encodeURIComponent(accountId)}`, {
+                headers: { Authorization: `Bearer ${context.accessToken}` },
+              });
+              return res.json();
+            },
+          });
+
+          // userAccessToken: the requesting user's own token, read from the server-side session
+          export async function answer(prompt: string, userAccessToken: string) {
+            return generateText({
+              model: '<provider>/<model>',
+              tools: { crmLookup },
+              toolsContext: {
+                crmLookup: { accessToken: userAccessToken },
+              },
+              prompt,
+            });
+          }
+    note: "A tool receives only its own validated context, and toolsContext is required for every tool that declares contextSchema."
+  mcpAuthProvider:
+    verified: "2026-12-05"
+    steps:
+      - "Implement the OAuthClientProvider interface from @ai-sdk/mcp so that one instance loads and saves one user's tokens in the application's store."
+      - "For each request, create the MCP client with that user's provider as transport.authProvider, as in the code below."
+      - "Remove static Authorization headers from the transport."
+      - "Call mcpClient.close() when the request finishes."
+    code:
+      - lang: typescript
+        label: createMCPClient, authProvider per user
+        url: https://ai-sdk.dev/docs/ai-sdk-core/mcp-tools
+        text: |
+          import { createMCPClient, type OAuthClientProvider } from '@ai-sdk/mcp';
+
+          // authProvider: the application's OAuthClientProvider for the signed-in user, holding that user's grant
+          export async function mcpClientForUser(authProvider: OAuthClientProvider) {
+            return createMCPClient({
+              transport: {
+                type: 'http',
+                url: '<mcp-server-url>',
+                authProvider,
+                redirect: 'error',
+              },
+            });
+          }
+    note: "On server runtimes, an authorization server on a different origin than the MCP server also needs a fetch with connect-time DNS validation, such as guarded-fetch."
+  mcpRedirect:
+    verified: "2026-12-05"
+    steps:
+      - "Search the codebase for createMCPClient calls with an HTTP or SSE transport."
+      - "Set transport.redirect to 'error' in each, as in the code below."
+      - "Remove every redirect: 'follow' setting."
+    code:
+      - lang: typescript
+        label: createMCPClient, redirect 'error'
+        url: https://ai-sdk.dev/docs/reference/ai-sdk-core/create-mcp-client
+        text: |
+          import { createMCPClient } from '@ai-sdk/mcp';
+
+          const mcpClient = await createMCPClient({
+            transport: {
+              type: 'http',
+              url: '<mcp-server-url>',
+              redirect: 'error',
+            },
+          });
+    note: "Rejecting redirects does not stop a hostname resolving to a private address, so user-supplied server URLs also need guarded-fetch or an egress policy."
+  toolApproval:
+    verified: "2026-12-05"
+    steps:
+      - "List the agent's tools and mark each one that writes, sends, deletes or spends."
+      - "Set toolApproval on the ToolLoopAgent, generateText or streamText call with 'user-approval' for each marked tool, as in the code below."
+      - "Leave read-only tools out of the map so they run automatically."
+      - "In the chat UI, render tool parts with state 'approval-requested' and call addToolApprovalResponse({ id, approved }) from Approve and Deny buttons."
+      - "Set sendAutomaticallyWhen to lastAssistantMessageIsCompleteWithApprovalResponses in useChat so the approved call runs."
+    code:
+      - lang: typescript
+        label: ToolLoopAgent, toolApproval
+        url: https://ai-sdk.dev/docs/agents/tool-approvals
+        text: |
+          import { ToolLoopAgent, tool } from 'ai';
+          import { z } from 'zod';
+          import { getInvoice, sendPayment } from '<payments-module>'; // the application's own functions
+
+          export const agent = new ToolLoopAgent({
+            model: '<provider>/<model>',
+            tools: {
+              getInvoice: tool({
+                inputSchema: z.object({ invoiceId: z.string() }),
+                execute: async ({ invoiceId }) => getInvoice(invoiceId),
+              }),
+              sendPayment: tool({
+                inputSchema: z.object({ amount: z.number(), recipient: z.string() }),
+                execute: async ({ amount, recipient }) => sendPayment({ amount, recipient }),
+              }),
+            },
+            toolApproval: {
+              sendPayment: 'user-approval',
+            },
+          });
+    note: "Provider-executed tools run provider-side and do not use AI SDK tool approvals."
+  toolApprovalSecret:
+    verified: "2026-12-05"
+    steps:
+      - "Generate a secret of at least 32 bytes with openssl rand -base64 32."
+      - "Store it in the secret store and expose it to every server instance as TOOL_APPROVAL_SECRET."
+      - "Pass it as experimental_toolApprovalSecret on the ToolLoopAgent, generateText or streamText call, as in the code below."
+      - "Give every instance that can serve the chat route the same secret."
+    code:
+      - lang: typescript
+        label: ToolLoopAgent, experimental_toolApprovalSecret
+        url: https://ai-sdk.dev/docs/agents/tool-approvals
+        text: |
+          import { ToolLoopAgent } from 'ai';
+          import { deleteFile, runQuery } from '<tools-module>'; // the application's tools
+
+          export const agent = new ToolLoopAgent({
+            model: '<provider>/<model>',
+            tools: { deleteFile, runQuery },
+            toolApproval: { deleteFile: 'user-approval', runQuery: 'user-approval' },
+            experimental_toolApprovalSecret: process.env.TOOL_APPROVAL_SECRET,
+          });
+    note: "With the secret set, approvals without a valid signature are rejected before the tool runs, and the secret is never sent to the client."
+  opaPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "Install @ai-sdk/policy-opa and @open-policy-agent/opa-wasm."
+      - "Write the organisation's Rego policy with a decision rule in package agent.call and test it with opa test."
+      - "Compile it with opa build -t wasm -e 'agent/call/decision' -o bundle.tar.gz policy.rego and extract policy.wasm."
+      - "Load the bundle with wasmPolicyClient and build toolApproval with opaPolicy, as in the code below."
+      - "Pass toolApproval to generateText, streamText or the ToolLoopAgent."
+      - "Replace every optionalOpaPolicy call with opaPolicy, so a missing policy fails at start-up."
+    code:
+      - lang: typescript
+        label: "@ai-sdk/policy-opa, opaPolicy"
+        url: https://ai-sdk.dev/docs/agents/policy-tool-approvals
+        text: |
+          import { generateText } from 'ai';
+          import { opaPolicy, wasmPolicyClient } from '@ai-sdk/policy-opa';
+          import { readFile } from 'node:fs/promises';
+          import { tools } from '<tools-module>'; // the application's tool set
+
+          const wasm = await readFile('<path-to-policy.wasm>');
+          const client = await wasmPolicyClient({ wasm });
+
+          const toolApproval = opaPolicy({
+            client,
+            path: 'agent/call/decision',
+          });
+
+          const result = await generateText({
+            model: '<provider>/<model>',
+            tools,
+            toolApproval,
+            prompt: '<prompt>',
+          });
+    note: 'Backend errors fail closed, but a call that no rule matches is allowed unless the policy declares default decision := { "decision": "deny" }.'
+  wrapMcpToolsDefault:
+    verified: "2026-12-05"
+    steps:
+      - "Fetch the MCP server's tools with mcpClient.tools()."
+      - "Pass them with the opaPolicy approval to wrapMcpTools from @ai-sdk/policy-opa with { default: 'denied' }, as in the code below."
+      - "Pass the returned tools and toolApproval to generateText, streamText or the agent."
+      - "Add a rule to the Rego policy for each MCP tool the organisation allows."
+    code:
+      - lang: typescript
+        label: "@ai-sdk/policy-opa, wrapMcpTools"
+        url: https://ai-sdk.dev/docs/agents/policy-tool-approvals
+        text: |
+          import { createMCPClient } from '@ai-sdk/mcp';
+          import { opaPolicy, wasmPolicyClient, wrapMcpTools } from '@ai-sdk/policy-opa';
+          import { generateText } from 'ai';
+          import { readFile } from 'node:fs/promises';
+
+          const mcpClient = await createMCPClient({
+            transport: { type: 'http', url: '<mcp-server-url>', redirect: 'error' },
+          });
+          const discovered = await mcpClient.tools();
+          const client = await wasmPolicyClient({ wasm: await readFile('<path-to-policy.wasm>') });
+
+          const { tools, toolApproval } = wrapMcpTools(
+            discovered,
+            opaPolicy({ client, path: 'agent/call/decision' }),
+            { default: 'denied' }, // hard allowlist: tools the policy does not match are rejected
+          );
+
+          await generateText({ model: '<provider>/<model>', tools, toolApproval, prompt: '<prompt>' });
+    note: "With 'denied', every discovered tool the policy does not match is rejected, so the policy has to name each allowed tool."
+  opaCapabilityMiddleware:
+    verified: "2026-12-05"
+    steps:
+      - "Add a rule at agent/tools/allowed to the same Rego policy that returns the list of allowed tool names."
+      - "Build the policy bundle with agent/tools/allowed as an entrypoint as well as agent/call/decision."
+      - "Wrap each model with wrapLanguageModel and opaCapabilityMiddleware({ client, path: 'agent/tools/allowed' }), using the client that toolApproval uses, as in the code below."
+      - "Use only the wrapped model in generateText, streamText and agent calls."
+    code:
+      - lang: typescript
+        label: wrapLanguageModel, opaCapabilityMiddleware
+        url: https://ai-sdk.dev/docs/agents/policy-tool-approvals
+        text: |
+          import { gateway, wrapLanguageModel } from 'ai';
+          import { opaCapabilityMiddleware, opaPolicy, wasmPolicyClient } from '@ai-sdk/policy-opa';
+          import { readFile } from 'node:fs/promises';
+
+          const client = await wasmPolicyClient({ wasm: await readFile('<path-to-policy.wasm>') });
+
+          export const toolApproval = opaPolicy({ client, path: 'agent/call/decision' });
+
+          export const model = wrapLanguageModel({
+            model: gateway('<provider>/<model>'),
+            middleware: opaCapabilityMiddleware({ client, path: 'agent/tools/allowed' }),
+          });
+    note: "Tools outside the allowlist are dropped before the model sees them, and on a malformed response or evaluator error the model is given no tools."
+  activeTools:
+    verified: "2026-12-05"
+    steps:
+      - "For each route, list the tools its steps need."
+      - "Set activeTools on the call to those tool names, as in the code below."
+      - "Where a route has phases, return activeTools from prepareStep with only that phase's tools."
+    code:
+      - lang: typescript
+        label: generateText, activeTools and prepareStep
+        url: https://ai-sdk.dev/docs/agents/loop-control
+        text: |
+          import { generateText, isStepCount } from 'ai';
+          import { analyzeTool, searchTool, sendEmailTool } from '<tools-module>'; // the application's tools
+
+          const result = await generateText({
+            model: '<provider>/<model>',
+            tools: { search: searchTool, analyze: analyzeTool, sendEmail: sendEmailTool },
+            activeTools: ['search', 'analyze'], // sendEmail is not offered on this route
+            stopWhen: isStepCount(5),
+            prepareStep: async ({ stepNumber }) => {
+              if (stepNumber === 0) {
+                return { activeTools: ['search'] };
+              }
+              return {};
+            },
+            prompt: '<prompt>',
+          });
+    note: "All declared tools are active by default."
+  mcpToolSchemas:
+    verified: "2026-12-05"
+    steps:
+      - "List the MCP tools the application uses and write a zod inputSchema for each."
+      - "Pass them as schemas to mcpClient.tools(), as in the code below, so only those tools are loaded."
+      - "Use z.object({}) as the inputSchema of a tool with no inputs."
+    code:
+      - lang: typescript
+        label: mcpClient.tools({ schemas })
+        url: https://ai-sdk.dev/docs/ai-sdk-core/mcp-tools
+        text: |
+          import { createMCPClient } from '@ai-sdk/mcp';
+          import { z } from 'zod';
+
+          const mcpClient = await createMCPClient({
+            transport: { type: 'http', url: '<mcp-server-url>', redirect: 'error' },
+          });
+
+          const tools = await mcpClient.tools({
+            schemas: {
+              'get-data': {
+                inputSchema: z.object({
+                  query: z.string().describe('The data query'),
+                  format: z.enum(['json', 'text']).optional(),
+                }),
+              },
+              'tool-with-no-args': {
+                inputSchema: z.object({}),
+              },
+            },
+          });
+    note: "Without schemas, every tool the server lists is loaded with the server's own schemas."
+  toolDriftCheck:
+    verified: "2026-12-05"
+    steps:
+      - "At review, fetch the tools with mcpClient.tools(), compute fingerprintTools on them and store the result with the review record."
+      - "Before each use, fetch the tools again and compare them with detectToolDrift against the stored baseline, as in the code below."
+      - "Withhold the tools from the model when drift.changed or drift.added is not empty, and send the server back for review."
+    code:
+      - lang: typescript
+        label: fingerprintTools and detectToolDrift
+        url: https://ai-sdk.dev/docs/ai-sdk-core/mcp-tools
+        text: |
+          import { createMCPClient } from '@ai-sdk/mcp';
+          import { detectToolDrift, fingerprintTools } from 'ai';
+          import { readFile, writeFile } from 'node:fs/promises';
+
+          const mcpClient = await createMCPClient({
+            transport: { type: 'http', url: '<mcp-server-url>', redirect: 'error' },
+          });
+
+          // At review: store the baseline, a map of tool name to digest
+          export async function storeBaseline() {
+            const baseline = await fingerprintTools(await mcpClient.tools());
+            await writeFile('<baseline-file>.json', JSON.stringify(baseline));
+          }
+
+          // Before each use: withhold the tools if a definition changed or a tool was added
+          export async function reviewedTools() {
+            const baseline = JSON.parse(await readFile('<baseline-file>.json', 'utf8'));
+            const tools = await mcpClient.tools();
+            const drift = detectToolDrift(await fingerprintTools(tools), baseline);
+            if (drift.changed.length || drift.added.length) {
+              throw new Error('MCP tool definitions changed since review; tools withheld');
+            }
+            return tools;
+          }
+    note: "The digest covers each tool's description, input schema and title, so a change in what a tool does on the server is not detected."
+  stopWhen:
+    verified: "2026-12-05"
+    steps:
+      - "On each ToolLoopAgent, and each generateText or streamText call that uses tools, set stopWhen to isStepCount(20) or a lower count, as in the code below."
+      - "Remove isLoopFinished() from every user-facing route."
+    code:
+      - lang: typescript
+        label: ToolLoopAgent, stopWhen isStepCount
+        url: https://ai-sdk.dev/docs/agents/loop-control
+        text: |
+          import { ToolLoopAgent, isStepCount } from 'ai';
+          import { tools } from '<tools-module>'; // the application's tool set
+
+          export const agent = new ToolLoopAgent({
+            model: '<provider>/<model>',
+            tools,
+            stopWhen: isStepCount(20), // 20 or lower
+          });
+    note: "ToolLoopAgent stops after 20 steps by default and generateText and streamText after one, while isLoopFinished() removes the limit."
+  timeout:
+    verified: "2026-12-05"
+    steps:
+      - "On each generateText or streamText call of an agent route, set timeout with totalMs and toolMs, as in the code below."
+      - "Where one tool needs a different limit, add it under timeout.tools as <toolName>Ms."
+      - "On ToolLoopAgent generate() and stream() calls, pass the same timeout object with totalMs and toolMs."
+    code:
+      - lang: typescript
+        label: generateText, timeout
+        url: https://ai-sdk.dev/docs/reference/ai-sdk-core/generate-text
+        text: |
+          import { generateText } from 'ai';
+          import { searchTool } from '<tools-module>'; // the application's tool
+
+          const result = await generateText({
+            model: '<provider>/<model>',
+            tools: { search: searchTool },
+            timeout: {
+              totalMs: 120_000, // the route's total limit
+              toolMs: 30_000, // default limit for each tool execution
+              tools: { searchMs: 10_000 }, // per-tool override
+            },
+            prompt: '<prompt>',
+          });
+    note: "Per-tool limits under timeout.tools take precedence over toolMs, and a tool that runs past its limit aborts and returns a tool-error the model can respond to."
+  maxOutputTokens:
+    verified: "2026-12-05"
+    steps:
+      - "Set maxOutputTokens on each generateText, streamText or ToolLoopAgent call to the route's limit, as in the code below."
+      - "Where a step needs a different limit, return maxOutputTokens from prepareStep for that step."
+    code:
+      - lang: typescript
+        label: generateText, maxOutputTokens
+        url: https://ai-sdk.dev/docs/reference/ai-sdk-core/generate-text
+        text: |
+          import { generateText } from 'ai';
+
+          const result = await generateText({
+            model: '<provider>/<model>',
+            maxOutputTokens: 1024, // the route's limit
+            prompt: '<prompt>',
+          });
+    note: "A step for which prepareStep returns no maxOutputTokens uses the top-level value."
+  abortSignal:
+    verified: "2026-12-05"
+    steps:
+      - "In each chat route handler, pass abortSignal: req.signal to streamText or the agent's stream() call, as in the code below."
+      - "In each long-running tool, read abortSignal from the execute function's second argument and pass it to fetch and other child work."
+      - "On Vercel, add supportsCancellation: true for the route under functions in vercel.json."
+      - "Run the route in the Node.js runtime, the only Vercel runtime that supports request cancellation."
+    code:
+      - lang: typescript
+        label: Route handler, abortSignal
+        url: https://ai-sdk.dev/docs/advanced/stopping-streams
+        text: |
+          // app/api/chat/route.ts
+          import { createTextStreamResponse, streamText, tool, toTextStream } from 'ai';
+          import { z } from 'zod';
+
+          const lookup = tool({
+            description: 'Look up a record',
+            inputSchema: z.object({ id: z.string() }),
+            execute: async ({ id }, { abortSignal }) => {
+              const res = await fetch(`<records-api-url>/${encodeURIComponent(id)}`, { signal: abortSignal });
+              return res.json();
+            },
+          });
+
+          export async function POST(req: Request) {
+            const { prompt } = await req.json();
+            const result = streamText({
+              model: '<provider>/<model>',
+              tools: { lookup },
+              prompt,
+              abortSignal: req.signal,
+            });
+            return createTextStreamResponse({
+              stream: toTextStream({ stream: result.stream }),
+            });
+          }
+      - lang: json
+        label: vercel.json, supportsCancellation
+        url: https://ai-sdk.dev/docs/advanced/stopping-streams
+        text: |
+          {
+            "functions": {
+              "app/api/chat/route.ts": {
+                "supportsCancellation": true
+              }
+            }
+          }
+    note: "Stream abort is not compatible with stream resumption, so routes that use resume: true in useChat cannot use it."
+  guardrailMiddleware:
+    verified: "2026-12-05"
+    steps:
+      - "Write a LanguageModelV4Middleware with specificationVersion 'v4' whose transformParams sends the prompt to the organisation's screening and DLP service, as in the code below."
+      - "Throw from transformParams when the service blocks the prompt, and return the masked prompt when it masks."
+      - "Wrap every model the application uses with wrapLanguageModel({ model, middleware })."
+      - "Replace direct model references in generateText, streamText and agent calls with the wrapped models."
+    code:
+      - lang: typescript
+        label: wrapLanguageModel, transformParams
+        url: https://ai-sdk.dev/docs/ai-sdk-core/middleware
+        text: |
+          import type { LanguageModelV4Middleware } from '@ai-sdk/provider';
+          import { gateway, wrapLanguageModel } from 'ai';
+          import { screenPrompt } from '<screening-client-module>'; // the organisation's screening and DLP service client
+
+          export const screeningMiddleware: LanguageModelV4Middleware = {
+            specificationVersion: 'v4',
+            transformParams: async ({ params }) => {
+              const verdict = await screenPrompt(params.prompt);
+              if (verdict.blocked) {
+                throw new Error('Prompt blocked by the screening policy');
+              }
+              return { ...params, prompt: verdict.maskedPrompt ?? params.prompt };
+            },
+          };
+
+          export const model = wrapLanguageModel({
+            model: gateway('<provider>/<model>'),
+            middleware: screeningMiddleware,
+          });
+    note: "transformParams runs before both doGenerate and doStream, so one middleware covers every call made with the wrapped model."
+  prepareSendMessagesRequest:
+    verified: "2026-12-05"
+    steps:
+      - "In the chat component, create the DefaultChatTransport with prepareSendMessagesRequest returning only the last message and the chat id, as in the first code block."
+      - "In the route, read message and id from the request body."
+      - "Return 404 unless the signed-in user owns that chat id."
+      - "Load the previous messages from the server-side store by chat id and append the new message."
+      - "Validate the combined messages with validateUIMessages before calling the model, as in the second code block."
+    code:
+      - lang: typescript
+        label: useChat, DefaultChatTransport
+        url: https://ai-sdk.dev/docs/ai-sdk-ui/chatbot-message-persistence
+        text: |
+          'use client';
+          import { useChat } from '@ai-sdk/react';
+          import { DefaultChatTransport } from 'ai';
+
+          export function useOwnedChat(chatId: string) {
+            return useChat({
+              id: chatId,
+              transport: new DefaultChatTransport({
+                api: '/api/chat',
+                // only send the last message and the chat id to the server
+                prepareSendMessagesRequest({ messages, id }) {
+                  return { body: { message: messages[messages.length - 1], id } };
+                },
+              }),
+            });
+          }
+      - lang: typescript
+        label: Route handler, history loaded by chat id
+        url: https://ai-sdk.dev/docs/ai-sdk-ui/chatbot-message-persistence
+        text: |
+          // app/api/chat/route.ts
+          import {
+            convertToModelMessages,
+            createUIMessageStreamResponse,
+            streamText,
+            toUIMessageStream,
+            validateUIMessages,
+          } from 'ai';
+          import { getSession, loadChat, saveChat, userOwnsChat } from '<chat-store-module>'; // the application's own
+          import { tools } from '<tools-module>';
+
+          export async function POST(req: Request) {
+            const session = await getSession(req);
+            const { message, id } = await req.json();
+            if (!session || !(await userOwnsChat(session.userId, id))) {
+              return new Response('Not found', { status: 404 });
+            }
+
+            const messages = [...(await loadChat(id)), message];
+            const validatedMessages = await validateUIMessages({ messages, tools });
+
+            const result = streamText({
+              model: '<provider>/<model>',
+              messages: await convertToModelMessages(validatedMessages),
+              tools,
+            });
+            return createUIMessageStreamResponse({
+              stream: toUIMessageStream({
+                stream: result.stream,
+                originalMessages: messages,
+                onEnd: ({ messages }) => saveChat({ chatId: id, messages }),
+              }),
+            });
+          }
+  validateUIMessages:
+    verified: "2026-12-05"
+    steps:
+      - "In the chat route, load the stored messages for the chat and append the incoming message."
+      - "Call validateUIMessages with the messages, the tools, and any metadataSchema and dataSchemas, before convertToModelMessages, as in the code below."
+      - "Catch TypeValidationError and reject the request with 400."
+    code:
+      - lang: typescript
+        label: Route handler, validateUIMessages
+        url: https://ai-sdk.dev/docs/ai-sdk-ui/chatbot-message-persistence
+        text: |
+          // app/api/chat/route.ts
+          import {
+            convertToModelMessages,
+            createUIMessageStreamResponse,
+            streamText,
+            toUIMessageStream,
+            TypeValidationError,
+            validateUIMessages,
+            type UIMessage,
+          } from 'ai';
+          import { loadChat } from '<chat-store-module>'; // the application's own
+          import { tools } from '<tools-module>';
+
+          export async function POST(req: Request) {
+            const { message, id } = await req.json();
+
+            let validatedMessages: UIMessage[];
+            try {
+              validatedMessages = await validateUIMessages({
+                messages: [...(await loadChat(id)), message],
+                tools, // tool calls in history must match the current schemas
+              });
+            } catch (error) {
+              if (error instanceof TypeValidationError) {
+                return new Response('Invalid messages', { status: 400 });
+              }
+              throw error;
+            }
+
+            const result = streamText({
+              model: '<provider>/<model>',
+              messages: await convertToModelMessages(validatedMessages),
+              tools,
+            });
+            return createUIMessageStreamResponse({
+              stream: toUIMessageStream({ stream: result.stream }),
+            });
+          }
+  registerTelemetry:
+    verified: "2026-12-05"
+    steps:
+      - "Install @ai-sdk/otel, @vercel/otel, @opentelemetry/api and @opentelemetry/api-logs."
+      - "Create instrumentation.ts in the project root, or in src if the project uses one, as in the code below."
+      - "In its register() function, call registerOTel and then registerTelemetry(new OpenTelemetry())."
+      - "In the Vercel dashboard, go to Team Settings › Drains and click Add Drain."
+      - "Choose Traces, select the project, and set a custom endpoint to the organisation's OpenTelemetry collector."
+      - "Outside Next.js, call registerTelemetry(new OpenTelemetry()) at the top level of the entry file, after the OpenTelemetry provider is set up."
+    code:
+      - lang: typescript
+        label: instrumentation.ts, registerTelemetry
+        url: https://ai-sdk.dev/docs/ai-sdk-core/telemetry
+        text: |
+          import { registerOTel } from '@vercel/otel';
+          import { registerTelemetry } from 'ai';
+          import { OpenTelemetry } from '@ai-sdk/otel';
+
+          export function register() {
+            registerOTel({
+              serviceName: '<service-name>',
+            });
+            registerTelemetry(new OpenTelemetry());
+          }
+    note: "Drains are available on Pro and Enterprise plans and accept traces over OTLP/HTTP only."
+  recordInputsOutputs:
+    verified: "2026-12-05"
+    steps:
+      - "On each generateText, streamText or ToolLoopAgent, set telemetry.recordInputs and telemetry.recordOutputs to false, as in the code below."
+      - "Set them to true only on routes whose trace store is approved for prompts and tool results."
+    code:
+      - lang: typescript
+        label: telemetry recordInputs / recordOutputs
+        url: https://ai-sdk.dev/docs/ai-sdk-core/telemetry
+        text: |
+          import { generateText } from 'ai';
+
+          const result = await generateText({
+            model: '<provider>/<model>',
+            prompt: '<prompt>',
+            telemetry: {
+              functionId: '<agent-route-id>',
+              recordInputs: false,
+              recordOutputs: false,
+            },
+          });
+    note: "With either option off, raw provider bodies and provider metadata are also left out of telemetry, while callbacks and returned results keep their full content."
+  includeContexts:
+    verified: "2026-12-05"
+    steps:
+      - "On each call or ToolLoopAgent, set telemetry.includeRuntimeContext to mark only non-secret identifiers, such as userId and tenantId, as true."
+      - "Set telemetry.includeToolsContext per tool to mark only its non-secret properties as true, leaving tokens and keys out, as in the code below."
+    code:
+      - lang: typescript
+        label: telemetry includeRuntimeContext / includeToolsContext
+        url: https://ai-sdk.dev/docs/ai-sdk-core/runtime-and-tool-context
+        text: |
+          import { ToolLoopAgent } from 'ai';
+          import { customerLookup } from '<tools-module>'; // a tool whose contextSchema has apiKey and region
+
+          export function agentFor(userId: string, tenantId: string) {
+            return new ToolLoopAgent({
+              model: '<provider>/<model>',
+              tools: { customerLookup },
+              runtimeContext: { userId, tenantId },
+              toolsContext: {
+                customerLookup: { apiKey: process.env.CUSTOMER_API_KEY!, region: '<region>' },
+              },
+              telemetry: {
+                includeRuntimeContext: { userId: true, tenantId: true },
+                includeToolsContext: { customerLookup: { region: true } }, // apiKey is not sent
+              },
+            });
+          }
+    note: "Omitted properties are not sent, and the filter is shallow, so only top-level properties can be included."
+  telemetryFunctionId:
+    verified: "2026-12-05"
+    steps:
+      - "Choose one stable id per agent and route, such as <agent>-<route>."
+      - "Set telemetry.functionId to that id on each generateText, streamText or ToolLoopAgent, as in the code below."
+    code:
+      - lang: typescript
+        label: telemetry functionId
+        url: https://ai-sdk.dev/docs/ai-sdk-core/telemetry
+        text: |
+          import { generateText } from 'ai';
+
+          const result = await generateText({
+            model: '<provider>/<model>',
+            prompt: '<prompt>',
+            telemetry: {
+              functionId: '<agent>-<route>',
+            },
+          });
+  codeModeExecutionPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "Install @ai-sdk/code-mode on Node.js 22 or newer."
+      - "Create the code mode tool with codeModeTool and set executionPolicy limits for the route, as in the code below."
+      - "List in experimental_toolCallers each tool that code mode may call."
+      - "Keep tools that need user approval directly callable instead of routing them through code mode."
+    code:
+      - lang: typescript
+        label: "@ai-sdk/code-mode, executionPolicy"
+        url: https://ai-sdk.dev/docs/ai-sdk-core/code-mode
+        text: |
+          import { experimental_codeModeTool as codeModeTool } from '@ai-sdk/code-mode';
+          import { generateText, isStepCount } from 'ai';
+          import { getDemand, getInventory } from '<tools-module>'; // the application's tools
+
+          const result = await generateText({
+            model: '<provider>/<model>',
+            tools: {
+              code_mode: codeModeTool({
+                executionPolicy: {
+                  timeoutMs: 30_000,
+                  cpuTimeoutMs: 10_000,
+                  memoryLimitBytes: 64 * 1024 * 1024,
+                  maxBridgeRequests: 100,
+                },
+              }),
+              getInventory,
+              getDemand,
+            },
+            experimental_toolCallers: {
+              getInventory: ['code_mode'],
+              getDemand: ['code_mode'],
+            },
+            stopWhen: isStepCount(10),
+            prompt: '<prompt>',
+          });
+    note: "Code mode is experimental and runs each program in a fresh QuickJS context without Node.js globals, fetch or eval, and a nested tool that needs approval is rejected."
+  experimentalSandbox:
+    verified: "2026-12-05"
+    steps:
+      - "Install @ai-sdk/sandbox-vercel, @ai-sdk/tool-bash and the @vercel/sandbox version that @ai-sdk/sandbox-vercel declares as its dependency."
+      - "Create the Vercel Sandbox with Sandbox.create and a networkPolicy that allows only the hosts the task needs, as in the code below."
+      - "Wrap it with createVercelSandboxSessionFromNativeSandbox and pass the session as experimental_sandbox."
+      - "In each command and file tool, call experimental_sandbox.run or the session's file methods from the execute options instead of the application process."
+      - "Stop the sandbox in a finally block."
+    code:
+      - lang: typescript
+        label: experimental_sandbox, Vercel Sandbox
+        url: https://ai-sdk.dev/docs/ai-sdk-core/tools
+        text: |
+          import { createVercelSandboxSessionFromNativeSandbox } from '@ai-sdk/sandbox-vercel';
+          import { createBashTool } from '@ai-sdk/tool-bash';
+          import { Sandbox } from '@vercel/sandbox';
+          import { generateText, isStepCount } from 'ai';
+
+          const bash = createBashTool();
+          const nativeSandbox = await Sandbox.create({
+            networkPolicy: {
+              allow: ['<allowed-host>'],
+            },
+          });
+
+          try {
+            const sandbox = createVercelSandboxSessionFromNativeSandbox(nativeSandbox);
+            const result = await generateText({
+              model: '<provider>/<model>',
+              tools: { bash },
+              experimental_sandbox: sandbox,
+              stopWhen: isStepCount(5),
+              prompt: '<prompt>',
+            });
+            console.log(result.text);
+          } finally {
+            await nativeSandbox.stop();
+          }
+    note: "Passing experimental_sandbox does not sandbox a tool by itself, and a Vercel Sandbox has unrestricted Internet access (allow-all) unless networkPolicy is set (vercel.com/docs/sandbox/concepts/firewall)."
+  streamdownPrefixes:
+    verified: "2026-12-05"
+    steps:
+      - "In the component that renders model output, import Streamdown and defaultRehypePlugins from streamdown and harden from rehype-harden."
+      - "Pass rehypePlugins with defaultRehypePlugins.raw, defaultRehypePlugins.sanitize and [harden, options], as in the code below."
+      - "In the harden options, set defaultOrigin and allowedLinkPrefixes to the organisation's own origins."
+      - "Set allowedImagePrefixes to the organisation's own image origins and allowDataImages to false."
+    code:
+      - lang: typescript
+        label: Streamdown, rehype-harden options
+        url: https://streamdown.ai/docs/security
+        text: |
+          import { Streamdown, defaultRehypePlugins } from 'streamdown';
+          import { harden } from 'rehype-harden';
+
+          export function ChatMessage({ content }: { content: string }) {
+            return (
+              <Streamdown
+                rehypePlugins={[
+                  defaultRehypePlugins.raw,
+                  defaultRehypePlugins.sanitize,
+                  [
+                    harden,
+                    {
+                      defaultOrigin: '<app-origin>',
+                      allowedLinkPrefixes: ['<app-origin>'],
+                      allowedImagePrefixes: ['<image-origin>'],
+                      allowDataImages: false,
+                    },
+                  ],
+                ]}
+              >
+                {content}
+              </Streamdown>
+            );
+          }
+    note: 'rehypePlugins replaces the default array, so defaultRehypePlugins.sanitize must stay in it, and rehype-harden throws if a prefix list other than ["*"] is set without defaultOrigin.'
