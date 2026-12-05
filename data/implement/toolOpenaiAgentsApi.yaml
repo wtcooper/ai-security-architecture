@@ -1,0 +1,691 @@
+product: toolOpenaiAgentsApi
+settings:
+  dedicatedProject:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization owner, open the project selector on platform.openai.com and select Create project."
+      - "Enter a project name for the one agent application, complete any other fields shown and select Create."
+      - "Go to organization settings, select the new project, open Members and select + Service account to create the application's service account."
+      - "Create the application's vaults, environment templates and saved agents with a key from that project only."
+      - "Repeat for each agent application, so that no two applications share a project."
+    code:
+      - lang: terraform
+        label: Terraform, openai/openai project
+        url: https://developers.openai.com/api/docs/guides/terraform/projects-and-access
+        text: |
+          terraform {
+            required_providers {
+              openai = {
+                source  = "openai/openai"
+                version = ">= 1.0.0"
+              }
+            }
+          }
+
+          provider "openai" {}
+
+          resource "openai_project" "application" {
+            name = "<agent-application-name>"
+          }
+    note: "Destroying an openai_project archives the project instead of deleting it, and an archived project cannot be restored."
+  rbacGroups:
+    verified: "2026-12-05"
+    steps:
+      - "In your identity provider, enable SCIM sync so the groups that need OpenAI access stay current in the organization."
+      - "Under Organization settings, create custom roles holding only the permissions each group needs across all projects."
+      - "In the agent project's settings, create project roles for access that applies to that project only."
+      - "Assign each role to a group rather than to individual users, keeping the Owner role on a named few."
+      - "Remove direct role assignments that the group roles replace."
+      - "Wait up to 30 minutes for the change and group sync to propagate."
+      - "Sign in with a non-owner account and check that the API and Dashboard show only what its roles grant."
+    code:
+      - lang: terraform
+        label: Terraform, project role for a SCIM group
+        url: https://developers.openai.com/api/docs/guides/terraform/projects-and-access
+        text: |
+          resource "openai_project_role" "agent_operators" {
+            project_id  = "<project-id>"
+            role_name   = "<role-name>"
+            description = "<role-description>"
+            permissions = ["<permission-id>"]
+          }
+
+          data "openai_group" "agent_operators" {
+            group_id = "<scim-group-id>"
+          }
+
+          resource "openai_project_group_role" "agent_operators" {
+            project_id = "<project-id>"
+            group_id   = data.openai_group.agent_operators.group_id
+            role_id    = openai_project_role.agent_operators.role_id
+          }
+    note: "The openai_group data source reads a SCIM-managed group without taking over its lifecycle, so membership stays in the identity provider."
+  applicationKeyPermissions:
+    verified: "2026-12-05"
+    steps:
+      - "Go to organization settings, select the agent project and open API Keys."
+      - "Select the edit icon next to the application's key and choose Restricted."
+      - "Grant only api.agents.read, api.agents.write and api.responses.write, and set every other resource to None."
+      - "Grant api.vaults.read and api.vaults.write only on the separate key of the service that provisions vaults."
+      - "For a service-account key, create it through the Admin API with those scopes, as in the code below."
+      - "Pass the key from service-account-api-key.json to your secrets manager without printing it, then delete the file."
+    code:
+      - lang: bash
+        label: Admin API, service-account key with scopes
+        url: https://developers.openai.com/api/docs/guides/terraform/service-accounts
+        text: |
+          umask 077
+          curl -X POST \
+            "https://api.openai.com/v1/organization/projects/<project-id>/service_accounts/<service-account-id>/api_keys" \
+            -H "Authorization: Bearer $OPENAI_ADMIN_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "name": "<application-key-name>",
+              "scopes": ["api.agents.read", "api.agents.write", "api.responses.write"]
+            }' \
+            --output service-account-api-key.json
+    note: "Key scopes narrow the service account's project role but cannot grant permissions outside it, and the full key value is returned only in the create response."
+  apiKeyGovernance:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization administrator, open Platform settings (platform.openai.com/settings/organization/general)."
+      - "In API Key Governance, allow only service-account keys for the organization."
+      - "Where the organization must still allow user-owned keys, open each agent project's settings and allow only service-account keys in its API Key Governance."
+      - "Open each agent project's API Keys and list the user-owned keys, which the setting leaves in place."
+      - "Move each application onto a service-account key, then revoke the user-owned key it used."
+      - "To set the organization policy through the Admin API instead, send the request in the code below with an Admin API key."
+    code:
+      - lang: bash
+        label: Admin API, service-account keys only
+        url: https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/api_key_settings
+        text: |
+          curl https://api.openai.com/v1/organization/api_key_settings \
+            -H 'Content-Type: application/json' \
+            -H "Authorization: Bearer $OPENAI_ADMIN_KEY" \
+            -d '{
+              "creation": {
+                "service_account_keys": { "allowed": true },
+                "user_owned_project_keys": { "allowed": false }
+              }
+            }'
+    note: "The Admin API sets this policy only for the organization (POST /v1/organization/api_key_settings), it binds only new keys, and a project can add restrictions but cannot loosen the organization's."
+  maxApiKeyLifetime:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization administrator, open Platform settings (platform.openai.com/settings/organization/general)."
+      - "Set the maximum API key lifetime for the organization to 90 days."
+      - "Open each agent project's Platform settings and set its maximum API key lifetime to 90 days or less."
+      - "For each key created before the limit, create a replacement that expires within 90 days."
+      - "Move the application onto the replacement and revoke the old key once it works."
+    note: "No API is documented for this limit, and it applies only to new keys, so existing keys keep their validity window until revoked."
+  workloadIdentityFederation:
+    verified: "2026-12-05"
+    steps:
+      - "Go to Organization Settings › Security › Workload Identity Provider."
+      - "Create a Workload Identity Provider for the workload's issuer, entering Name, OIDC Issuer URL and Audience."
+      - "Open the provider details page and configure a service account mapping for one application workload."
+      - "Set Key and Value to the claim that identifies only that workload, such as sub."
+      - "Set Project to the agent project and Service account to that application's service account."
+      - "Set Permissions to api.agents.read, api.agents.write and api.responses.write."
+      - "Repeat the mapping for each other application workload."
+      - "In the workload, build the OpenAI client from the provider and service account IDs, as in the code below."
+      - "Remove the API key the workload used before."
+    code:
+      - lang: python
+        label: Python SDK, Kubernetes projected token
+        url: https://developers.openai.com/api/docs/guides/workload-identity-federation/kubernetes
+        text: |
+          import os
+          from pathlib import Path
+
+          from openai import OpenAI
+          from openai.auth import SubjectTokenProvider
+
+          TOKEN_PATH = "/var/run/secrets/tokens/token"
+
+
+          def mounted_service_account_token_provider(token_path: str) -> SubjectTokenProvider:
+              def get_token() -> str:
+                  token = Path(token_path).read_text().strip()
+                  if not token:
+                      raise RuntimeError("The mounted service account token file is empty.")
+                  return token
+
+              return {"token_type": "jwt", "get_token": get_token}
+
+
+          client = OpenAI(
+              workload_identity={
+                  "identity_provider_id": os.environ["OPENAI_IDENTITY_PROVIDER_ID"],
+                  "service_account_id": os.environ["OPENAI_SERVICE_ACCOUNT_ID"],
+                  "provider": mounted_service_account_token_provider(TOKEN_PATH),
+              },
+          )
+    note: "OpenAI rejects an exchange that more than one enabled mapping matches, and mappings cannot carry Admin API scopes."
+  ipAllowlist:
+    verified: "2026-12-05"
+    steps:
+      - "List the public egress IP address or CIDR range of every workload that calls the API for the agent project, as seen after NAT, VPN, firewall or proxy."
+      - "Open Settings › Security › IP allowlist (platform.openai.com/settings/organization/security/ip-allowlist)."
+      - "Add each address or CIDR range, up to 50 entries."
+      - "Use the Check tool to confirm each egress address is included."
+      - "Enable the allowlist for the production agent project."
+      - "Wait up to 15 minutes, then send an API request from each expected environment and check that it succeeds."
+    note: "No API is documented for the IP allowlist, and a project's own allowlist replaces the organization's rather than adding to it."
+  environmentKey:
+    verified: "2026-12-05"
+    steps:
+      - "Open the Agents tab in the platform dashboard at platform.openai.com/agents?tab=environments&environment_view=keys."
+      - "Create an environment key for one executor fleet, in the same organization and project and under the same user or service account as its sessions."
+      - "Set every other permission to None."
+      - "Store the key in the provisioning service's secret store."
+      - "Start codex exec-server in the sandbox with the key as CODEX_API_KEY, as in the code below."
+      - "Keep the application's OPENAI_API_KEY out of the sandbox, its image, source code and logs."
+      - "Create a separate environment key for each other executor fleet."
+    code:
+      - lang: bash
+        label: Executor start, environment key as CODEX_API_KEY
+        url: https://developers.openai.com/api/docs/guides/agents-api/sessions/webhooks
+        text: |
+          CODEX_API_KEY="$OPENAI_ENVIRONMENT_KEY" \
+          codex exec-server \
+            --remote "$REMOTE_URL" \
+            --environment-id "$ENVIRONMENT_ID"
+    note: "Agent-generated code can read the environment key, which only permits connecting environments and authorizes no other API action."
+  environmentType:
+    verified: "2026-12-05"
+    steps:
+      - "In each POST /v1/agents/sessions request for an agent that needs a shell or files, set environment.type to openai_hosted, as in the code below."
+      - "Leave environment_id unset so that each session gets its own new sandbox."
+      - "For agents that need no shell or files, set environment.type to none."
+      - "Delete the session when its work ends to request sandbox cleanup."
+    code:
+      - lang: json
+        label: POST /v1/agents/sessions, hosted environment
+        url: https://developers.openai.com/api/docs/guides/agents-api/environments/openai-hosted
+        text: |
+          {
+            "environment": {
+              "type": "openai_hosted"
+            }
+          }
+  networkAccess:
+    verified: "2026-12-05"
+    steps:
+      - "List the exact host names the task needs, including your package mirror, with no wildcards, protocols, paths or ports."
+      - "Set environment.network.access to restricted on the openai_hosted environment or its environment template."
+      - "Set allowed_domains to those 1 to 100 host names, giving each subdomain and redirect destination its own entry, as in the code below."
+    code:
+      - lang: json
+        label: POST /v1/agents/sessions, restricted network
+        url: https://developers.openai.com/api/docs/guides/agents-api/environments/openai-hosted
+        text: |
+          {
+            "environment": {
+              "type": "openai_hosted",
+              "network": {
+                "access": "restricted",
+                "allowed_domains": ["<package-mirror-host>", "<task-api-host>"]
+              }
+            }
+          }
+    note: "Hosted stdio MCP servers currently require enabled access, so an agent that needs one cannot run under the restricted policy."
+  environmentTemplate:
+    verified: "2026-12-05"
+    steps:
+      - "Create an environment template holding the restricted network policy with POST /v1/agents/environments/templates, as in the first code block."
+      - "Save the returned template ID in the application's configuration."
+      - "In every production session create request, set environment.environment_template_id to that ID and leave environment.network out, as in the second code block."
+      - "After changing the template, create a new session from it rather than reusing an existing one."
+    code:
+      - lang: bash
+        label: Create an environment template (curl)
+        url: https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/environments/subresources/templates/methods/create
+        text: |
+          curl https://api.openai.com/v1/agents/environments/templates \
+            -X POST \
+            -H 'OpenAI-Beta: agents=v1' \
+            -H "Authorization: Bearer $OPENAI_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "name": "<template-name>",
+              "network": {
+                "access": "restricted",
+                "allowed_domains": ["<package-mirror-host>", "<task-api-host>"]
+              }
+            }'
+      - lang: json
+        label: POST /v1/agents/sessions, from the template
+        url: https://developers.openai.com/api/docs/guides/agents-api/sessions/approvals
+        text: |
+          {
+            "environment": {
+              "type": "openai_hosted",
+              "environment_template_id": "<template-id>"
+            }
+          }
+    note: "Omitted settings inherit the template and a session's network override cannot broaden its policy; templates apply only to OpenAI-hosted environments."
+  vaultIds:
+    verified: "2026-12-05"
+    steps:
+      - "Create one vault per end user or tenant, recording that user or tenant in metadata, as in the code below."
+      - "Add that user's MCP credential to the vault as static_bearer, or mcp_oauth for an OAuth grant, with mcp_server_url set to the MCP server's URL."
+      - "When creating a session for that user, pass only that user's vault ID in vault_ids."
+      - "Use the same server URL in the agent's mcp tool entry, with connection_origin set to service."
+    code:
+      - lang: python
+        label: Python SDK, per-user vault and session
+        url: https://developers.openai.com/api/docs/guides/agents-api/tools/vaults
+        text: |
+          import os
+
+          from openai import OpenAI
+
+          client = OpenAI()
+
+          vault = client.beta.agents.vaults.create(
+              name="<user-or-tenant-name> MCP credentials",
+              metadata={"external_user_id": "<user-id>"},
+          )
+          client.beta.agents.vaults.credentials.create(
+              vault.id,
+              name="<credential-name>",
+              auth={
+                  "type": "static_bearer",
+                  "mcp_server_url": "<mcp-server-url>",
+                  "token": os.environ["MCP_ACCESS_TOKEN"],
+              },
+          )
+          session = client.beta.agents.sessions.create(
+              agent={
+                  "model": "<model>",
+                  "tools": [
+                      {
+                          "type": "mcp",
+                          "server_label": "<server-label>",
+                          "transport": {"type": "http", "server_url": "<mcp-server-url>"},
+                          "allowed_tools": ["<approved-tool>"],
+                          "connection_origin": "service",
+                      }
+                  ],
+              },
+              environment={"type": "none"},
+              input="<task>",
+              vault_ids=[vault.id],
+          )
+    note: "Retrieving a vault or credential never returns its secret values, and environment-origin HTTP MCP connections do not use vault credentials."
+  sandboxSecretHosts:
+    verified: "2026-12-05"
+    steps:
+      - "Create a credential of type environment_variable in the vault with POST /v1/vaults/{vault_id}/credentials, as in the first code block."
+      - "Set auth.secret_name to the variable sandbox code reads and auth.secret_value to the secret, read from your application's secret store."
+      - "Set auth.networking.type to limited and auth.networking.allowed_hosts to the one exact API host that needs the secret."
+      - "Attach the vault to an openai_hosted session with vault_ids and restricted network access whose allowed_domains include that host, as in the second code block."
+      - "Give each attached credential its own secret_name and leave that name out of environment.env."
+    code:
+      - lang: python
+        label: Python SDK, environment_variable credential
+        url: https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/vaults/subresources/credentials/methods/create
+        text: |
+          import os
+
+          from openai import OpenAI
+
+          client = OpenAI()
+
+          client.beta.agents.vaults.credentials.create(
+              "<vault-id>",
+              name="<credential-name>",
+              auth={
+                  "type": "environment_variable",
+                  "secret_name": "SERVICE_API_KEY",
+                  "secret_value": os.environ["SERVICE_API_KEY"],
+                  "networking": {"type": "limited", "allowed_hosts": ["<api-host>"]},
+              },
+          )
+      - lang: json
+        label: POST /v1/agents/sessions, vault and network
+        url: https://developers.openai.com/api/docs/guides/agents-api/tools/vaults
+        text: |
+          {
+            "vault_ids": ["<vault-id>"],
+            "environment": {
+              "type": "openai_hosted",
+              "network": {
+                "access": "restricted",
+                "allowed_domains": ["<api-host>"]
+              }
+            }
+          }
+    note: "The proxy supplies the secret only to HTTPS destinations on port 443 or 8443, and sandbox code cannot use it for local work such as signing a request."
+  mcpAllowedTools:
+    verified: "2026-12-05"
+    steps:
+      - "List the tools each MCP server publishes and record the ones approved for the agent."
+      - "In each mcp entry in agent.tools, set allowed_tools to that approved list, as in the code below."
+    code:
+      - lang: json
+        label: agent.tools mcp entry with allowed_tools
+        url: https://developers.openai.com/api/docs/guides/agents-api/tools/mcp
+        text: |
+          {
+            "type": "mcp",
+            "server_label": "<server-label>",
+            "transport": {
+              "type": "http",
+              "server_url": "<mcp-server-url>"
+            },
+            "allowed_tools": ["<approved-tool-1>", "<approved-tool-2>"],
+            "connection_origin": "service"
+          }
+  webSearch:
+    verified: "2026-12-05"
+    steps:
+      - "Leave web_search out of agent.tools for every agent whose task does not need the web."
+      - "For an agent that needs it, add a web_search entry with mode set to live."
+      - "Set allowed_domains on that entry to the known source domains, up to 100, as in the code below."
+    code:
+      - lang: json
+        label: agent.tools web_search entry
+        url: https://developers.openai.com/api/docs/guides/agents-api/tools/web-search
+        text: |
+          {
+            "type": "web_search",
+            "mode": "live",
+            "allowed_domains": ["<source-domain-1>", "<source-domain-2>"]
+          }
+  automationsTool:
+    verified: "2026-12-05"
+    steps:
+      - "Leave {\"type\": \"automations\"} out of agent.tools in every saved agent and session create request."
+      - "List the project's automations with GET /v1/agents/automations."
+      - "Delete each automation that no approved workflow owns with DELETE /v1/agents/automations/{automation_id}."
+    note: "Pausing or deleting an automation does not stop work a session has already accepted, so cancel that session's active turn as well."
+  functionApproval:
+    verified: "2026-12-05"
+    steps:
+      - "Define each consequential action as a function tool in agent.tools, with a JSON Schema for its arguments."
+      - "On agent.session.requires_action, read the pending function_call entries from session.required_actions."
+      - "Show the function name and arguments to an authenticated person in your application and record the decision against turn_id and call_id."
+      - "After approval, run the function and send agent.session.input.tool_result with success true and the output, as in the code below."
+      - "On denial, or no answer by your deadline, send success false with an error, or cancel the turn."
+      - "After a delay or disconnect, retrieve the session and check the call is still pending before submitting."
+    code:
+      - lang: python
+        label: Python SDK, result after a person's decision
+        url: https://developers.openai.com/api/docs/guides/agents-api/tools/functions
+        text: |
+          import json
+
+          from openai import OpenAI
+
+          client = OpenAI()
+
+
+          def submit_after_review(session_id, action, approved, run_function):
+              result = {
+                  "type": "agent.session.input.tool_result",
+                  "turn_id": action["turn_id"],
+                  "call_id": action["call_id"],
+              }
+              if approved:
+                  result.update(success=True, output=json.dumps(run_function(action["arguments"])))
+              else:
+                  result.update(success=False, error="The approver denied this call.")
+              client.beta.agents.sessions.events.create(session_id, events=[result])
+    note: "A pending function action has no result deadline field, so your application sets the deadline."
+  computerUseApproval:
+    verified: "2026-12-05"
+    steps:
+      - "On agent.session.requires_action, retrieve the session and find computer_use_approval_request entries whose request.type is browser_origin_access."
+      - "Show the requested origin and reason to the authorised user and collect approve, deny or cancel."
+      - "Send agent.session.input.computer_use_approval_request_result with the same request_id and a browser_origin_access response carrying that decision, as in the code below."
+      - "When nobody answers, send deny or cancel."
+      - "If delivery fails, retry with the same decision."
+    code:
+      - lang: bash
+        label: Origin access response (curl)
+        url: https://developers.openai.com/api/docs/guides/agents-api/tools/computer-use
+        text: |
+          curl --fail-with-body "https://api.openai.com/v1/agents/sessions/<session-id>/events" \
+            -H "OpenAI-Beta: agents=v1" \
+            -H "Authorization: Bearer $OPENAI_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "events": [{
+                "type": "agent.session.input.computer_use_approval_request_result",
+                "request_id": "<request-id>",
+                "response": { "type": "browser_origin_access", "decision": "<approve-deny-or-cancel>" }
+              }]
+            }'
+    note: "Origin approval does not confirm the individual actions that follow, and enabling network access or automatic review does not answer these requests."
+  sessionReview:
+    verified: "2026-12-05"
+    steps:
+      - "Create the session with a new OpenAI-hosted environment from an environment template, not by reusing one through environment_id."
+      - "Set review to \"auto_review\" in the POST /v1/agents/sessions request, as in the code below."
+      - "Keep the environment's restricted network policy and vault credential controls in place."
+      - "Put consequential effects in function tools that your application has a person approve."
+      - "Keep handling browser origin-access and sign-in requests in your application."
+    code:
+      - lang: python
+        label: Python SDK, review="auto_review"
+        url: https://developers.openai.com/api/docs/guides/agents-api/sessions/approvals
+        text: |
+          from openai import OpenAI
+
+          client = OpenAI()
+
+          session = client.beta.agents.sessions.create(
+              agent_id="<agent-id>",
+              environment={
+                  "type": "openai_hosted",
+                  "environment_template_id": "<template-id>",
+              },
+              review="auto_review",
+              input="<task>",
+          )
+    note: "Review tokens are billed on top of the agent's model usage, and a self-hosted executor must run in a container that lets Codex create a sandbox."
+  savedAgents:
+    verified: "2026-12-05"
+    steps:
+      - "Create each production agent definition once with POST /v1/agents, setting name and metadata with its owner and change reference, as in the code below."
+      - "Store the returned agent ID in the application's configuration."
+      - "Start every production session with agent_id instead of an inline agent definition."
+      - "Make changes by updating the saved agent, which applies them to new sessions only."
+      - "List sessions with GET /v1/agents/sessions filtered by agent_id and reconcile them against the saved agents."
+    code:
+      - lang: python
+        label: Python SDK, saved agent and session
+        url: https://developers.openai.com/api/docs/guides/agents-api/configuration
+        text: |
+          from openai import OpenAI
+
+          client = OpenAI()
+
+          agent = client.beta.agents.create(
+              name="<agent-name>",
+              model="<model>",
+              instructions="<instructions>",
+              metadata={"owner": "<owning-team>", "change_ref": "<change-reference>"},
+          )
+          session = client.beta.agents.sessions.create(
+              agent_id=agent.id,
+              environment={"type": "none"},
+              input="<task>",
+          )
+    note: "Metadata holds up to 16 string pairs, with keys up to 64 and values up to 512 characters."
+  traceExport:
+    verified: "2026-12-05"
+    steps:
+      - "Give the collector a key for the session's project with api.traces.read."
+      - "On each agent.session.idle webhook, request GET /v1/agents/sessions/{session_id}/traces with order=asc, as in the code below."
+      - "While has_more is true, request the next page with last_id as after, keeping the same order."
+      - "Send each page's OTLP payload to your collector's OTLP/HTTP endpoint before fetching the next page."
+    code:
+      - lang: bash
+        label: Export one page of session traces (curl)
+        url: https://developers.openai.com/api/docs/guides/agents-api/tracing
+        text: |
+          curl --fail-with-body \
+            "https://api.openai.com/v1/agents/sessions/<session-id>/traces?limit=20&order=asc" \
+            -H "Authorization: Bearer $OPENAI_API_KEY" \
+            -H "OpenAI-Beta: agents=v1" \
+            --output trace-page.json && \
+          jq '{resourceSpans: [.data[].otlp.resourceSpans[]]}' trace-page.json > traces.otlp.json
+    note: "Trace export must be enabled for the organization, and traces are built after a turn ends, so an export includes only traces ready at that moment."
+  sessionWebhooks:
+    verified: "2026-12-05"
+    steps:
+      - "Open the project's webhook settings (platform.openai.com/settings/project/webhooks) and select Create."
+      - "Enter a name and the public URL of your handler."
+      - "Select the Agents API events agent.session.created, agent.session.action_required, agent.session.in_progress, agent.session.idle and agent.session.failed."
+      - "Save the signing secret shown after creation in your secret store as OPENAI_WEBHOOK_SECRET."
+      - "In the handler, verify each request's signature before processing and answer failures with 400, as in the code below."
+    code:
+      - lang: python
+        label: FastAPI handler, signature verified
+        url: https://developers.openai.com/api/docs/guides/agents-api/sessions/webhooks
+        text: |
+          import json
+          import os
+
+          from fastapi import FastAPI, Request, Response
+          from openai import AsyncOpenAI, InvalidWebhookSignatureError
+
+          app = FastAPI()
+          webhooks = AsyncOpenAI(webhook_secret=os.environ["OPENAI_WEBHOOK_SECRET"])
+
+
+          @app.post("/webhooks/openai")
+          async def handle_webhook(request: Request):
+              payload = await request.body()
+              try:
+                  webhooks.webhooks.verify_signature(payload=payload, headers=request.headers)
+              except (InvalidWebhookSignatureError, ValueError):
+                  return Response("Invalid signature", status_code=400)
+              event = json.loads(payload)
+              print("session event:", event["type"], event["data"]["id"])
+              return Response(status_code=200)
+    note: "The signing secret is shown once at creation, and the webhook omits call IDs and arguments, so the handler retrieves the session for them."
+  orgAuditLogs:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization owner, create an Admin API key (platform.openai.com/settings/organization/admin-keys) for the collector only."
+      - "Store it in the collector's secret store as OPENAI_ADMIN_KEY."
+      - "Schedule the collector to list GET /v1/organization/audit_logs from its last run, as in the code below."
+      - "Send each event to the SIEM and record the latest effective_at for the next run."
+    code:
+      - lang: python
+        label: Python SDK, Admin API audit logs
+        url: https://developers.openai.com/api/docs/guides/admin-apis
+        text: |
+          import os
+
+          from openai import OpenAI
+
+          client = OpenAI(admin_api_key=os.environ["OPENAI_ADMIN_KEY"])
+
+          last_run = 0  # Unix seconds of the previous collection
+
+          for audit_log in client.admin.organization.audit_logs.list(
+              effective_at={"gt": last_run},
+              limit=100,
+          ):
+              print(audit_log.id)
+    note: "Admin API keys cannot call non-administration endpoints such as sessions, but they can manage the organization's users, projects and keys, so only the collector holds this one."
+  cancelTurn:
+    verified: "2026-12-05"
+    steps:
+      - "Add an operator stop control to the application, keyed by session ID."
+      - "Wire it to send agent.session.input.cancel to POST /v1/agents/sessions/{session_id}/events, as in the code below."
+      - "Check the session events for agent.session.turn.cancelled."
+    code:
+      - lang: bash
+        label: Cancel the active turn (curl)
+        url: https://developers.openai.com/api/docs/guides/agents-api/sessions
+        text: |
+          curl "https://api.openai.com/v1/agents/sessions/<session-id>/events" \
+            -H "OpenAI-Beta: agents=v1" \
+            -H "Authorization: Bearer $OPENAI_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"events":[{"type":"agent.session.input.cancel"}]}'
+    note: "Closing an event stream does not cancel the task, and the session and its previous work remain available after a cancel."
+  deleteSession:
+    verified: "2026-12-05"
+    steps:
+      - "When the conversation the session serves ends, save the outputs and turn usage the application keeps."
+      - "List the session's artifacts and delete each one, as in the code below."
+      - "Delete the session with DELETE /v1/agents/sessions/{session_id}."
+      - "If deletion returns 409 while setup or a turn finishes, cancel the turn or wait, then retry with a limit on attempts."
+    code:
+      - lang: python
+        label: Python SDK, artifacts then session
+        url: https://developers.openai.com/api/docs/guides/agents-api/sessions/manage
+        text: |
+          from openai import OpenAI
+
+          client = OpenAI()
+          session_id = "<session-id>"
+
+          for artifact in client.beta.agents.sessions.artifacts.list(session_id):
+              client.beta.agents.sessions.artifacts.delete(artifact.id, session_id=session_id)
+
+          client.beta.agents.sessions.delete(session_id)
+    note: "After deletion the session and its turns cannot be retrieved through the API, and physical cleanup can continue in the background."
+  projectSpendLimit:
+    verified: "2026-12-05"
+    steps:
+      - "Go to Project settings (platform.openai.com/settings/) for the agent project and select Limits."
+      - "In Spend, select Edit spend limit."
+      - "Enter the Monthly spend limit."
+      - "Turn on Enforce a hard limit."
+      - "Select Save."
+      - "To manage the same hard limit and alerts below it as code, apply the Terraform below with an Admin API key."
+    code:
+      - lang: terraform
+        label: Terraform, project hard limit and alert
+        url: https://registry.terraform.io/providers/openai/openai/latest/docs/resources/project_spend_limit
+        text: |
+          variable "monthly_limit_cents" {
+            type = number
+          }
+
+          variable "alert_threshold_cents" {
+            type = number
+          }
+
+          resource "openai_project_spend_limit" "agent_project" {
+            project_id       = "<project-id>"
+            threshold_amount = var.monthly_limit_cents
+            currency         = "USD"
+            interval         = "month"
+          }
+
+          resource "openai_project_spend_alert" "monthly" {
+            project_id                      = "<project-id>"
+            threshold_amount                = var.alert_threshold_cents
+            currency                        = "USD"
+            interval                        = "month"
+            notification_channel_type       = "email"
+            notification_channel_recipients = ["<alerts-mailbox>"]
+          }
+    note: "openai_project_spend_limit sets the project hard limit through POST /v1/organization/projects/{project_id}/spend_limit, enforcement is not instantaneous, and alerts never stop requests."
+  maxConcurrentSubagents:
+    verified: "2026-12-05"
+    steps:
+      - "Leave multi_agent out of the agent definition and session create request unless the task delegates."
+      - "For an agent that delegates, set multi_agent.enabled to true and max_concurrent_subagents to the smallest number the task needs, as in the code below."
+      - "After changing a saved agent's limit, start new sessions, since the setting applies at session creation."
+    code:
+      - lang: json
+        label: agent.multi_agent, at most two subagents
+        url: https://developers.openai.com/api/docs/guides/agents-api/multi-agent
+        text: |
+          {
+            "multi_agent": {
+              "enabled": true,
+              "max_concurrent_subagents": 2
+            }
+          }
+    note: "The limit excludes the coordinating agent, and when delegation is enabled without it the default is 6."

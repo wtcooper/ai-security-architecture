@@ -1,0 +1,350 @@
+product: toolOpenaiMcpTunnel
+settings:
+  tunnelPermissions:
+    verified: "2026-12-05"
+    steps:
+      - "Open Organization roles (platform.openai.com/settings/organization/people/roles) and create a role named tunnel-managers."
+      - "In Permissions, set its Tunnels row to Read and Manage."
+      - "Create a second role named tunnel-runtime-users and set its Tunnels row to Read and Use."
+      - "Open Organization groups (platform.openai.com/settings/organization/people/groups) and pick the IdP-synced group for each job."
+      - "Use each group's Roles action to assign its tunnel role."
+      - "Remove every other user and group from custom roles that grant Tunnels Manage or Use, leaving the Owner role as it is."
+      - "Allow up to 30 minutes for the assignment to propagate, then have affected members create new runtime or admin keys and rerun tunnel-client doctor --explain."
+    code:
+      - lang: terraform
+        label: Terraform, tunnel roles on SCIM groups
+        url: https://developers.openai.com/api/docs/guides/terraform/projects-and-access
+        text: |
+          resource "openai_role" "tunnel_managers" {
+            role_name   = "tunnel-managers"
+            permissions = ["api.organization.tunnel.read", "api.organization.tunnel.write"]
+          }
+
+          resource "openai_role" "tunnel_runtime_users" {
+            role_name   = "tunnel-runtime-users"
+            permissions = ["api.organization.tunnel.read", "api.organization.tunnel.use"]
+          }
+
+          data "openai_group" "tunnel_managers" {
+            group_id = "<managers-scim-group-id>"
+          }
+
+          data "openai_group" "tunnel_runtime_users" {
+            group_id = "<runtime-users-scim-group-id>"
+          }
+
+          resource "openai_group_role" "tunnel_managers" {
+            group_id = data.openai_group.tunnel_managers.group_id
+            role_id  = openai_role.tunnel_managers.role_id
+          }
+
+          resource "openai_group_role" "tunnel_runtime_users" {
+            group_id = data.openai_group.tunnel_runtime_users.group_id
+            role_id  = openai_role.tunnel_runtime_users.role_id
+          }
+    note: "Tunnel permissions apply to the whole Platform organization, not a project, and the UI labels Read, Manage and Use map to api.organization.tunnel.read, .write and .use."
+  tunnelAssociations:
+    verified: "2026-12-05"
+    steps:
+      - "As a member with Tunnels Read and Manage, open Platform tunnel settings (platform.openai.com/settings/organization/tunnels)."
+      - "In the tunnel's associations, keep the Platform organization that owns or manages the tunnel."
+      - "Add the corporate ChatGPT workspace that should list the tunnel when creating apps."
+      - "Add another Platform organization only where a reviewed Codex or Responses API flow calls the private MCP server from it."
+      - "Remove every other organization and workspace from the tunnel's associations."
+      - "Or set the same lists with tunnel-client admin tunnels update, which replaces them, as in the code below."
+    code:
+      - lang: bash
+        label: tunnel-client, replace the tunnel's associations
+        url: https://github.com/openai/tunnel-client/blob/master/docs/enterprise-customer-onboarding.md
+        text: |
+          # OPENAI_ADMIN_KEY holds an admin key; its principal needs Tunnels Manage.
+          tunnel-client admin tunnels update "<tunnel_id>" \
+            --organization-id "<owning-org-id>" \
+            --workspace-id "<corporate-workspace-id>"
+    note: "Adding an organization or workspace keeps the same tunnel_id and private MCP endpoint, so each association is one more OpenAI context that can reach the server."
+  runtimeApiKey:
+    verified: "2026-12-05"
+    steps:
+      - "As a member of the tunnel-runtime-users group, open Runtime API keys (platform.openai.com/settings/organization/api-keys)."
+      - "Create a Restricted key and select Tunnels Read and Use."
+      - "Store the key in the host's secret store and mount it as a file, such as /run/secrets/control-plane-api-key."
+      - "Set control_plane.api_key in the profile to the file: reference, as in the code below."
+      - "Remove OPENAI_ADMIN_KEY, OPENAI_API_KEY and any literal key from the daemon's environment, flags and profile."
+      - "Run tunnel-client doctor --profile <name> --explain, then tunnel-client run --profile <name>."
+    code:
+      - lang: yaml
+        label: Profile YAML, runtime key from a file
+        url: https://github.com/openai/tunnel-client/blob/master/docs/configuration.md
+        text: |
+          control_plane:
+            tunnel_id: "<tunnel_id>"
+            api_key: file:/run/secrets/control-plane-api-key
+    note: "Without CONTROL_PLANE_API_KEY or control_plane.api_key the client falls back to OPENAI_API_KEY, and it accepts literal values only for compatibility."
+  awsWorkloadIdentity:
+    verified: "2026-12-05"
+    steps:
+      - "Enable outbound identity federation in the AWS account that runs tunnel-client and record the issuer URL AWS returns."
+      - "Grant the tunnel-client role sts:GetWebIdentityToken for audience https://api.openai.com/v1 with a 300-second maximum lifetime."
+      - "Go to Organization Settings › Security › Workload Identity Provider and create a provider with OIDC Issuer URL set to that issuer and Audience https://api.openai.com/v1."
+      - "Create a service account mapping with Key set to sub and Value set to the tunnel-client role's ARN."
+      - "Set Project and Service account to a project service account that has Tunnels Read and Use."
+      - "In the tunnel-client profile, set control_plane.aws_identity_provider_id and aws_service_account_id, as in the code below."
+      - "Remove control_plane.api_key, CONTROL_PLANE_API_KEY and OPENAI_API_KEY from the host."
+      - "Run tunnel-client doctor --profile <name> --explain, then restart tunnel-client run --profile <name>."
+    code:
+      - lang: yaml
+        label: Profile YAML, AWS workload identity
+        url: https://github.com/openai/tunnel-client/blob/master/docs/configuration.md
+        text: |
+          control_plane:
+            tunnel_id: "<tunnel_id>"
+            aws_identity_provider_id: "<provider-id>"
+            aws_service_account_id: "<service-account-id>"
+    note: "AWS workload identity supports only the global ordinary-TLS endpoint, so it cannot be combined with control-plane mTLS or a residency endpoint."
+  maxApiKeyLifetime:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization administrator, open Platform settings (platform.openai.com/settings/organization/general)."
+      - "Set the maximum API key lifetime for the organization to 90 days."
+      - "Open the Platform settings of the project that holds the tunnel runtime keys and set its maximum API key lifetime to 90 days or less."
+      - "Before a runtime key expires, create its replacement as a Restricted key with Tunnels Read and Use."
+      - "Point control_plane.api_key at the replacement and restart tunnel-client."
+      - "Delete the old key on the API keys page."
+    note: "No API is documented for this limit, and it binds only keys created after it is set, so existing runtime keys keep their validity window until deleted."
+  controlPlaneMtls:
+    verified: "2026-12-05"
+    steps:
+      - "Open Organization settings › Security › Mutual TLS (platform.openai.com/settings/organization/security/mtls)."
+      - "Upload the PEM trust anchor of your internal CA, named for the authority and its rotation generation."
+      - "Issue tunnel-client a client certificate and private key from that CA and mount both files on the host."
+      - "Set control_plane.client_cert and control_plane.client_key in the profile, as in the code below, keeping the runtime API key."
+      - "Allow outbound HTTPS from the host to mtls.api.openai.com:443."
+      - "Run tunnel-client doctor --profile <name> --explain, then restart tunnel-client run --profile <name>."
+      - "Activate the certificate for the project that owns the runtime key."
+      - "Check that /readyz on the tunnel host still reports ready."
+    code:
+      - lang: yaml
+        label: Profile YAML, control-plane mTLS
+        url: https://github.com/openai/tunnel-client/blob/master/docs/configuration.md
+        text: |
+          control_plane:
+            tunnel_id: "<tunnel_id>"
+            api_key: file:/run/secrets/control-plane-api-key
+            client_cert: file:/run/secrets/control-plane-client.crt
+            client_key: file:/run/secrets/control-plane-client.key
+    note: "With the default base URL the client then calls mtls.api.openai.com, loads the certificate only at startup (restart after rotation), and fails with certificate_required if the project requires mTLS and none is presented."
+  mcpClientCert:
+    verified: "2026-12-05"
+    steps:
+      - "Issue tunnel-client a client certificate and private key that the MCP server trusts, and mount both files on the host."
+      - "Configure the MCP server to accept requests only with a valid client certificate."
+      - "Pass --mcp.client-cert and --mcp.client-key, or set MCP_CLIENT_CERT and MCP_CLIENT_KEY, to the two files, as in the code below."
+      - "For a channel that needs its own certificate, add client-cert and client-key to its channel-qualified --mcp.server-url."
+      - "Restart tunnel-client and run a tool call through the tunnel."
+    code:
+      - lang: bash
+        label: tunnel-client, MCP-side mTLS
+        url: https://github.com/openai/tunnel-client/blob/master/docs/configuration.md
+        text: |
+          tunnel-client run \
+            --control-plane.tunnel-id "<tunnel_id>" \
+            --control-plane.api-key "env:CONTROL_PLANE_API_KEY" \
+            --mcp.client-cert "/etc/tunnel-client/mtls/default-client.crt" \
+            --mcp.client-key "/etc/tunnel-client/mtls/default-client.key" \
+            --mcp.server-url "channel=main,url=<mcp-server-url>"
+    note: "This applies only to http-streamable bindings, since stdio has no TLS hop, and both files are required together."
+  pollChannels:
+    verified: "2026-12-05"
+    steps:
+      - "List the channels this client serves, normally main."
+      - "Set control_plane.poll_channels in the profile to that list, as in the code below, or pass --control-plane.poll-channel once per channel."
+      - "Leave harpoon out unless this client serves a reviewed Harpoon target."
+      - "Remove CONTROL_PLANE_POLL_CHANNELS from the host's environment unless it holds the same list."
+      - "Run tunnel-client doctor --profile <name> --explain, then restart tunnel-client run --profile <name>."
+    code:
+      - lang: yaml
+        label: Profile YAML, poll only main
+        url: https://github.com/openai/tunnel-client/blob/master/docs/configuration.md
+        text: |
+          control_plane:
+            tunnel_id: "<tunnel_id>"
+            api_key: env:CONTROL_PLANE_API_KEY
+            poll_channels: [main]
+    note: "When the list is omitted the client keeps legacy unscoped polling, and once set it is an allowlist that rejects channels without a local handler."
+  mcpBindings:
+    verified: "2026-12-05"
+    steps:
+      - "List the approved MCP servers this tunnel serves, one channel each, with the first on main."
+      - "Set mcp.server_urls in the profile to their HTTPS URLs, as in the code below, or mcp.commands for an approved stdio server."
+      - "Remove any other --mcp.server-url, --mcp.command, MCP_SERVER_URL or MCP_COMMAND from the host's unit or container spec."
+      - "Run tunnel-client doctor --profile <name> --explain, then restart tunnel-client run --profile <name>."
+    code:
+      - lang: yaml
+        label: Profile YAML, one approved HTTPS binding
+        url: https://github.com/openai/tunnel-client/blob/master/docs/configuration.md
+        text: |
+          mcp:
+            server_urls:
+              - channel: main
+                url: "<approved-mcp-server-url>"
+    note: "Flags, then environment variables, take precedence over the profile, so a binding left on the command line or in the environment still decides what the tunnel reaches."
+  harpoonTargets:
+    verified: "2026-12-05"
+    steps:
+      - "Leave --harpoon.target, HARPOON_TARGETS and harpoon.targets unset on clients that serve no reviewed private REST endpoint."
+      - "For a reviewed endpoint, add one labelled HTTPS target under harpoon.targets, as in the code below."
+      - "Leave --harpoon.allow-plaintext-http and HARPOON_ALLOW_PLAINTEXT_HTTP unset."
+      - "Add harpoon to control_plane.poll_channels only on the client that serves that target."
+      - "Run tunnel-client doctor --profile <name> --explain, then restart tunnel-client run --profile <name>."
+    code:
+      - lang: yaml
+        label: Profile YAML, one labelled Harpoon target
+        url: https://github.com/openai/tunnel-client/blob/master/docs/configuration.md
+        text: |
+          control_plane:
+            poll_channels: [main, harpoon]
+          harpoon:
+            targets:
+              - label: "<label>"
+                url: "<reviewed-https-endpoint>"
+                description: "<description>"
+    note: "Startup OAuth discovery can also auto-register targets, by default on loopback, RFC 1918 and IPv6 ULA hosts, and any registered target enables the harpoon channel."
+  oauthTrustedOrigins:
+    verified: "2026-12-05"
+    steps:
+      - "Find the authorization server origin that the MCP server's protected-resource metadata advertises."
+      - "Set mcp.oauth_trusted_origins in the profile to that exact origin only, as in the code below."
+      - "Remove other origins from --mcp.oauth-trusted-origin flags and MCP_OAUTH_TRUSTED_ORIGINS, which replace the profile list."
+      - "Run tunnel-client doctor --profile <name> --explain, then restart tunnel-client run --profile <name>."
+      - "Validate OAuth discovery and one authenticated MCP request through the tunnel."
+    code:
+      - lang: yaml
+        label: Profile YAML, trusted OAuth origin
+        url: https://github.com/openai/tunnel-client/blob/master/docs/configuration.md
+        text: |
+          mcp:
+            oauth_trusted_origins:
+              - "<authorization-server-origin>"
+    note: "Trust matches scheme, host and port exactly, covers no subdomains and authorizes discovery only, and older releases reject the YAML key, so a mixed-version rollout uses MCP_OAUTH_TRUSTED_ORIGINS until every client is upgraded."
+  outboundProxy:
+    verified: "2026-12-05"
+    steps:
+      - "Pass --http-proxy, or set TUNNEL_CLIENT_HTTP_PROXY, to the corporate proxy URL, as in the code below."
+      - "Pass --ca-bundle, or set CA_BUNDLE, to the proxy's PEM root CA bundle."
+      - "Pass --control-plane.http-proxy or --mcp.http-proxy only where that hop must use a different proxy."
+      - "Allow the proxy to reach api.openai.com:443, or mtls.api.openai.com:443 with control-plane mTLS."
+      - "Run tunnel-client doctor --profile <name> --explain, then restart tunnel-client."
+    code:
+      - lang: bash
+        label: tunnel-client, corporate proxy and CA bundle
+        url: https://github.com/openai/tunnel-client/blob/master/docs/configuration.md
+        text: |
+          tunnel-client run \
+            --http-proxy "<proxy-url>" \
+            --ca-bundle /etc/ssl/proxy-root.pem \
+            --control-plane.tunnel-id "<tunnel_id>" \
+            --control-plane.api-key "env:CONTROL_PLANE_API_KEY" \
+            --mcp.server-url "<mcp-server-url>"
+    note: "The CA bundle adds to system trust, an explicit proxy flag makes that target ignore HTTP_PROXY, HTTPS_PROXY and NO_PROXY, and stdio bindings ignore proxy settings."
+  healthListenAddr:
+    verified: "2026-12-05"
+    steps:
+      - "Set health.listen_addr in the profile to 127.0.0.1:8080, as in the code below."
+      - "Remove --health.listen-addr and HEALTH_LISTEN_ADDR from the host's unit or container spec."
+      - "Where an orchestrator must probe /healthz and /readyz, set HEALTH_LISTEN_ADDR=:8080 only on a trusted container, Pod or operator network."
+      - "Restart tunnel-client and check that port 8080 on the host does not answer from another machine."
+    code:
+      - lang: yaml
+        label: Profile YAML, loopback health listener
+        url: https://github.com/openai/tunnel-client/blob/master/docs/configuration.md
+        text: |
+          health:
+            listen_addr: 127.0.0.1:8080
+    note: "The same listener serves /healthz, /readyz, /metrics and the admin UI at /ui."
+  allowRemoteUi:
+    verified: "2026-12-05"
+    steps:
+      - "Remove --allow-remote-ui from the tunnel-client run command."
+      - "Remove ALLOW_REMOTE_UI from the host's environment, unit file and container spec."
+      - "Remove admin_ui.allow_remote from every tunnel-client profile."
+      - "Restart tunnel-client."
+      - "Open the admin UI only from the tunnel host, at http://127.0.0.1:8080/ui."
+    note: "The recommended value is the default, so it is applied by leaving the flag, the variable and the profile key unset."
+  rawPayloadLogging:
+    verified: "2026-12-05"
+    steps:
+      - "Remove --log.http-raw-unsafe and LOG_HTTP_RAW_UNSAFE from the tunnel-client host."
+      - "Remove --harpoon.capture-payloads and HARPOON_CAPTURE_PAYLOADS from the host."
+      - "Remove log.http_raw_unsafe and harpoon.capture_payloads from every tunnel-client profile."
+      - "Restart tunnel-client."
+      - "For a controlled debugging session, set one of them on a single client, then remove it and restart when the session ends."
+    note: "Both default to false, so they are applied by leaving the flags, variables and profile keys unset."
+  structuredLogs:
+    verified: "2026-12-05"
+    steps:
+      - "Set log.format to json and log.file to a path your log shipper reads, as in the code below."
+      - "Set log.level to info."
+      - "Configure the host's log shipper to forward that file to the SIEM."
+      - "Scrape GET /metrics on the loopback health listener with a collector on the same host."
+      - "Restart tunnel-client run --profile <name>."
+    code:
+      - lang: yaml
+        label: Profile YAML, JSON logs to a file
+        url: https://github.com/openai/tunnel-client/blob/master/docs/configuration.md
+        text: |
+          log:
+            level: info
+            format: json
+            file: /var/log/tunnel-client/tunnel-client.ndjson
+    note: "Without log.file the client writes to stdout, and without log.format it uses Go's default logger."
+  platformAuditLogs:
+    verified: "2026-12-05"
+    steps:
+      - "As an organization owner, create an Admin API key (platform.openai.com/settings/organization/admin-keys) for the collector only."
+      - "Store it in the collector's secret store as OPENAI_ADMIN_KEY."
+      - "Schedule the collector to list GET /v1/organization/audit_logs from its last run, filtered to tunnel and api_key event types, as in the code below."
+      - "Send each event to the SIEM and record the latest effective_at for the next run."
+      - "Alert on tunnel.created, tunnel.updated and tunnel.deleted events that match no approved change."
+      - "Alert on api_key.created, api_key.updated and api_key.deleted events for tunnel runtime keys."
+    code:
+      - lang: python
+        label: Python SDK, tunnel and key audit events
+        url: https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/audit_logs/methods/list
+        text: |
+          import os
+
+          from openai import OpenAI
+
+          client = OpenAI(admin_api_key=os.environ["OPENAI_ADMIN_KEY"])
+
+          last_run = 0  # Unix seconds of the previous collection
+
+          for audit_log in client.admin.organization.audit_logs.list(
+              effective_at={"gt": last_run},
+              event_types=[
+                  "tunnel.created",
+                  "tunnel.updated",
+                  "tunnel.deleted",
+                  "api_key.created",
+                  "api_key.updated",
+                  "api_key.deleted",
+              ],
+              limit=100,
+          ):
+              print(audit_log.id, audit_log.type)
+    note: "Tunnel traffic itself is not a Compliance Platform event, so this log records changes to tunnels and keys, not the requests they carry."
+  deleteTunnel:
+    verified: "2026-12-05"
+    steps:
+      - "Stop the tunnel-client process, or scale its deployment to zero."
+      - "Delete the tunnel in Platform tunnel settings (platform.openai.com/settings/organization/tunnels), or with tunnel-client admin tunnels delete, as in the code below."
+      - "Delete the tunnel's runtime key on the Runtime API keys page (platform.openai.com/settings/organization/api-keys)."
+      - "Check the organization audit log for the tunnel.deleted event."
+    code:
+      - lang: bash
+        label: tunnel-client, delete the tunnel
+        url: https://github.com/openai/tunnel-client/blob/master/docs/enterprise-customer-onboarding.md
+        text: |
+          # OPENAI_ADMIN_KEY holds an admin key; its principal needs Tunnels Manage.
+          tunnel-client admin tunnels delete "<tunnel_id>" --confirm
+    note: "Delete needs an admin key and --confirm, because the runtime key can only read its own tunnel."

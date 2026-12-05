@@ -1,0 +1,683 @@
+product: toolOpenaiAgentsSdk
+settings:
+  workloadIdentityFederation:
+    verified: "2026-12-05"
+    steps:
+      - "Go to OpenAI Platform › Organization Settings › Security › Workload Identity Provider and create a provider for the agent workload's issuer, entering Name, OIDC Issuer URL and Audience."
+      - "Open the provider details page and configure a service account mapping whose Key and Value match only that agent workload, such as its sub claim."
+      - "Set Project and Service account to the agent workload's own project service account."
+      - "Set Permissions to the API permissions the workload's model calls need."
+      - "Repeat the mapping for each other agent workload."
+      - "At start-up, build an AsyncOpenAI client with workload_identity and pass it to set_default_openai_client, as in the code below."
+      - "Remove OPENAI_API_KEY from the deployment."
+    code:
+      - lang: python
+        label: AsyncOpenAI workload identity, SDK default client
+        url: https://github.com/openai/openai-python/blob/main/README.md#workload-identity-authentication
+        text: |
+          import os
+
+          from agents import set_default_openai_client
+          from openai import AsyncOpenAI
+          from openai.auth import k8s_service_account_token_provider
+
+          client = AsyncOpenAI(
+              workload_identity={
+                  "identity_provider_id": os.environ["OPENAI_IDENTITY_PROVIDER_ID"],
+                  "service_account_id": os.environ["OPENAI_SERVICE_ACCOUNT_ID"],
+                  "provider": k8s_service_account_token_provider(
+                      "/var/run/secrets/kubernetes.io/serviceaccount/token"
+                  ),
+              },
+          )
+          set_default_openai_client(client)
+    note: "OpenAI issues a token only when exactly one enabled mapping matches, so keep one mapping per agent workload and service account."
+  runContextGrant:
+    verified: "2026-12-05"
+    steps:
+      - "Define a context type holding the authenticated caller's ID and the scopes its grant covers."
+      - "Give each tool an is_enabled callable that returns False when the grant in RunContextWrapper.context does not cover it, as in the code below."
+      - "Give each handoff that needs a grant the same is_enabled check."
+      - "Pass the caller's context on every Runner.run call with context=."
+      - "Inside each tool, check the requested record against the caller before acting."
+    code:
+      - lang: python
+        label: Python SDK, is_enabled over the caller's grant
+        url: https://openai.github.io/openai-agents-python/tools/
+        text: |
+          from dataclasses import dataclass
+
+          from agents import Agent, AgentBase, RunContextWrapper, Runner, function_tool
+
+
+          @dataclass
+          class CallerGrant:
+              user_id: str
+              scopes: frozenset[str]
+
+
+          def can_write_records(ctx: RunContextWrapper[CallerGrant], agent: AgentBase) -> bool:
+              return "records:write" in ctx.context.scopes
+
+
+          @function_tool(is_enabled=can_write_records)
+          async def update_record(ctx: RunContextWrapper[CallerGrant], record_id: str, value: str) -> str:
+              """Update one record as the calling user."""
+              raise NotImplementedError("<update the record as ctx.context.user_id>")
+
+
+          agent = Agent[CallerGrant](name="<agent-name>", tools=[update_record])
+
+
+          async def handle(grant: CallerGrant, text: str) -> str:
+              result = await Runner.run(agent, text, context=grant)
+              return result.final_output
+    note: "The runner re-checks is_enabled before invoking a local function tool, but it does not authorize the arguments, and the context object is never sent to the model."
+  setTraceProcessors:
+    verified: "2026-12-05"
+    steps:
+      - "Write a TracingExporter whose export method sends each batch to the firm's trace collector."
+      - "At application start-up, before the first run, call set_trace_processors with a BatchTraceProcessor wrapping that exporter, as in the code below."
+      - "Register the exporter only through set_trace_processors, not add_trace_processor, which keeps the OpenAI exporter registered."
+      - "Run one agent and check that its trace reaches the collector."
+      - "In TypeScript, call setTraceProcessors with your processor at start-up."
+    code:
+      - lang: python
+        label: Python SDK, replace the default processors
+        url: https://openai.github.io/openai-agents-python/tracing/
+        text: |
+          from agents import set_trace_processors
+          from agents.tracing.processor_interface import TracingExporter
+          from agents.tracing.processors import BatchTraceProcessor
+
+
+          class CollectorExporter(TracingExporter):
+              """Sends each batch of traces and spans to the firm's collector."""
+
+              def export(self, items):
+                  payloads = [item.export() for item in items]
+                  # Send payloads to the collector with your organisation's client here.
+
+
+          set_trace_processors([BatchTraceProcessor(CollectorExporter())])
+    note: "Processors are independent observers, so where export depends on redaction, do the redaction inside this exporter rather than in a separate processor."
+  traceIncludeSensitiveData:
+    verified: "2026-12-05"
+    steps:
+      - "Set OPENAI_AGENTS_TRACE_INCLUDE_SENSITIVE_DATA=false in the application's environment before it starts, as in the first code block."
+      - "Set trace_include_sensitive_data=False on every RunConfig the application builds, as in the second code block."
+      - "In TypeScript, construct the Runner with traceIncludeSensitiveData: false, as in the third code block."
+      - "Run one agent and check that its generation and function spans carry no inputs or outputs."
+    code:
+      - lang: bash
+        label: Process environment
+        url: https://openai.github.io/openai-agents-python/tracing/
+        text: |
+          export OPENAI_AGENTS_TRACE_INCLUDE_SENSITIVE_DATA=false
+      - lang: python
+        label: Python SDK, RunConfig
+        url: https://openai.github.io/openai-agents-python/tracing/
+        text: |
+          from agents import RunConfig
+
+          run_config = RunConfig(trace_include_sensitive_data=False)
+      - lang: typescript
+        label: TypeScript SDK, Runner config
+        url: https://openai.github.io/openai-agents-js/guides/running-agents/
+        text: |
+          import { Runner } from '@openai/agents';
+
+          const runner = new Runner({ traceIncludeSensitiveData: false });
+    note: "Responses model spans then omit the request input and response output, though calls to an official OpenAI endpoint still record the response_id."
+  tracingDisabled:
+    verified: "2026-12-05"
+    steps:
+      - "Remove OPENAI_AGENTS_DISABLE_TRACING from the production environment."
+      - "Remove set_tracing_disabled(True) from start-up code."
+      - "Remove tracing_disabled=True from every RunConfig, and tracingDisabled: true from TypeScript Runner configs."
+      - "Set NODE_ENV to a value other than test in production TypeScript processes, since test also disables tracing."
+      - "Install your own exporter with set_trace_processors so that traces go to your collector."
+    note: "Tracing is on by default, and the SDK documents it as unavailable to organizations that use OpenAI's APIs under Zero Data Retention."
+  dontLogData:
+    verified: "2026-12-05"
+    steps:
+      - "Set OPENAI_AGENTS_DONT_LOG_MODEL_DATA=1 and OPENAI_AGENTS_DONT_LOG_TOOL_DATA=1 in the production process environment, as in the code below."
+      - "Remove any setting of either variable to 0 or false from production deployment files."
+    code:
+      - lang: bash
+        label: Process environment
+        url: https://openai.github.io/openai-agents-python/config/
+        text: |
+          export OPENAI_AGENTS_DONT_LOG_MODEL_DATA=1
+          export OPENAI_AGENTS_DONT_LOG_TOOL_DATA=1
+    note: "Both default to 1, and setting either to 0 can expose raw model or tool data in logs, exception messages and exception chains."
+  encryptedSession:
+    verified: "2026-12-05"
+    steps:
+      - "Install the encrypt extra with pip install 'openai-agents[encrypt]'."
+      - "Generate a master key once with Fernet.generate_key() and store it in your secret manager."
+      - "Inject the key into the application as SESSION_ENCRYPTION_KEY and load the same key on every start."
+      - "Create one EncryptedSession per case, with the case ID as session_id and ttl set to the case's retention in seconds, as in the code below."
+      - "Keep the session database in a different store from the key."
+      - "Pass the session to Runner.run only for that case's runs."
+    code:
+      - lang: python
+        label: Python SDK, EncryptedSession per case
+        url: https://openai.github.io/openai-agents-python/sessions/encrypted_session/
+        text: |
+          import os
+
+          from agents import SQLiteSession
+          from agents.extensions.memory import EncryptedSession
+
+          CASE_RETENTION_SECONDS = 30 * 86400  # set to the case's retention period
+
+          case_id = "<case-id>"
+          encryption_key = os.environ["SESSION_ENCRYPTION_KEY"]
+
+          underlying = SQLiteSession(case_id, "<conversations-db-path>")
+          session = EncryptedSession(
+              session_id=case_id,
+              underlying_session=underlying,
+              encryption_key=encryption_key,
+              ttl=CASE_RETENTION_SECONDS,
+          )
+    note: "Changing the key does not re-encrypt stored records, and generating a new key at start-up makes existing history unreadable."
+  needsApproval:
+    verified: "2026-12-05"
+    steps:
+      - "Set needs_approval=True, or an async callable over the arguments, on every function_tool that changes records, moves money or sends data out, as in the first code block."
+      - "Set needs_approval on Agent.as_tool for agent tools that do the same."
+      - "After each run, read result.interruptions and convert the result with result.to_state()."
+      - "Show each pending call's tool name and arguments to an authenticated reviewer."
+      - "Call state.approve(interruption) or state.reject(interruption) for each call, leaving always_approve at False."
+      - "Resume with Runner.run on the original top-level agent and the state."
+      - "In TypeScript, set needsApproval: true on the tool() definition, as in the second code block."
+    code:
+      - lang: python
+        label: Python SDK, needs_approval and resume
+        url: https://openai.github.io/openai-agents-python/human_in_the_loop/
+        text: |
+          from agents import Agent, Runner, function_tool
+
+
+          @function_tool(needs_approval=True)
+          async def issue_refund(order_id: str, amount_cents: int) -> str:
+              """Refund an order."""
+              raise NotImplementedError("<call the payments system>")
+
+
+          agent = Agent(name="<agent-name>", tools=[issue_refund])
+
+
+          async def run_with_review(text: str, reviewer_approves) -> str:
+              result = await Runner.run(agent, text)
+              while result.interruptions:
+                  state = result.to_state()
+                  for interruption in result.interruptions:
+                      if reviewer_approves(interruption.name, interruption.arguments):
+                          state.approve(interruption, always_approve=False)
+                      else:
+                          state.reject(interruption)
+                  result = await Runner.run(agent, state)
+              return result.final_output
+      - lang: typescript
+        label: TypeScript SDK, needsApproval
+        url: https://openai.github.io/openai-agents-js/guides/human-in-the-loop/
+        text: |
+          import { tool } from '@openai/agents';
+          import { z } from 'zod';
+
+          const issueRefund = tool({
+            name: 'issue_refund',
+            description: 'Refund an order',
+            parameters: z.object({ orderId: z.string(), amountCents: z.number() }),
+            needsApproval: true,
+            execute: async ({ orderId, amountCents }) => {
+              throw new Error('<call the payments system>');
+            },
+          });
+    note: "Keep paused RunState snapshots in server storage, since RunState.from_json and from_string do not authenticate a snapshot or the person submitting it."
+  shellApplyPatchApproval:
+    verified: "2026-12-05"
+    steps:
+      - "Construct each local ShellTool with needs_approval=True and no on_approval callback, as in the code below."
+      - "Construct each ApplyPatchTool with needs_approval=True and no on_approval callback."
+      - "Resolve each pending call with state.approve(interruption) or state.reject(interruption), leaving always_approve and always_reject at False."
+      - "In TypeScript, pass needsApproval: true to shellTool() and applyPatchTool()."
+    code:
+      - lang: python
+        label: Python SDK, ShellTool and ApplyPatchTool
+        url: https://openai.github.io/openai-agents-python/tools/
+        text: |
+          from agents import Agent, ApplyPatchTool, ShellTool
+
+
+          def build_agent(run_shell, editor) -> Agent:
+              """run_shell is your shell executor and editor your ApplyPatchEditor."""
+              return Agent(
+                  name="<agent-name>",
+                  tools=[
+                      ShellTool(executor=run_shell, needs_approval=True),
+                      ApplyPatchTool(editor=editor, needs_approval=True),
+                  ],
+              )
+    note: "A sticky always_approve decision for shell or apply_patch matches by tool type and name, so it can carry to another agent's tool after a handoff."
+  mcpRequireApproval:
+    verified: "2026-12-05"
+    steps:
+      - "On each local MCPServerStdio, MCPServerSse or MCPServerStreamableHttp, set require_approval to a per-tool map with \"always\" for every tool that writes or sends, as in the code below."
+      - "Set tool_filter on the same server to the approved tool names, since tools left out of the map run without approval."
+      - "On each HostedMCPTool for a connector that changes data, set require_approval to \"always\" in tool_config."
+      - "Resolve the resulting interruptions with state.approve or state.reject and resume the run."
+    code:
+      - lang: python
+        label: Python SDK, local and hosted MCP approval
+        url: https://openai.github.io/openai-agents-python/mcp/
+        text: |
+          from agents import HostedMCPTool
+          from agents.mcp import MCPServerStreamableHttp, create_static_tool_filter
+
+          server = MCPServerStreamableHttp(
+              name="<server-name>",
+              params={"url": "<mcp-server-url>"},
+              tool_filter=create_static_tool_filter(
+                  allowed_tool_names=["<read-tool>", "<write-tool>"]
+              ),
+              require_approval={"<write-tool>": "always", "<read-tool>": "never"},
+          )
+
+          hosted = HostedMCPTool(
+              tool_config={
+                  "type": "mcp",
+                  "server_label": "<server-label>",
+                  "server_url": "<mcp-server-url>",
+                  "require_approval": "always",
+              },
+          )
+    note: "A local MCP require_approval callable does not receive the call's arguments, so a per-tool decision is the finest grain the server offers."
+  toolInputGuardrails:
+    verified: "2026-12-05"
+    steps:
+      - "Write a tool_input_guardrail that reads the caller from data.context.context, the tool name and data.context.tool_arguments and asks your policy, as in the code below."
+      - "Return ToolGuardrailFunctionOutput.reject_content for a forbidden call and ToolGuardrailFunctionOutput.allow() otherwise."
+      - "Attach it with tool_input_guardrails=[...] on every consequential function_tool."
+      - "On local MCP servers, set tool_input_guardrails on the server so it applies to every tool the server exposes."
+    code:
+      - lang: python
+        label: Python SDK, policy tool input guardrail
+        url: https://openai.github.io/openai-agents-python/guardrails/
+        text: |
+          import json
+
+          from agents import ToolGuardrailFunctionOutput, function_tool, tool_input_guardrail
+
+
+          def policy_allows(caller, tool_name: str, args: dict) -> bool:
+              """Your organisation's decision for this caller, tool and arguments."""
+              return False
+
+
+          @tool_input_guardrail
+          def enforce_policy(data):
+              caller = data.context.context
+              args = json.loads(data.context.tool_arguments or "{}")
+              if not policy_allows(caller, data.context.tool_name, args):
+                  return ToolGuardrailFunctionOutput.reject_content("This call is not permitted by policy.")
+              return ToolGuardrailFunctionOutput.allow()
+
+
+          @function_tool(tool_input_guardrails=[enforce_policy])
+          def update_record(record_id: str, value: str) -> str:
+              """Update one record in the system of record."""
+              raise NotImplementedError("<update the record>")
+    note: "Hosted tools and handoffs do not run through the function-tool pipeline, so these guardrails do not cover them."
+  preApprovalToolInputGuardrails:
+    verified: "2026-12-05"
+    steps:
+      - "Set RunConfig.tool_execution to ToolExecutionConfig(pre_approval_tool_input_guardrails=True) on every run that has approval-gated tools, as in the code below."
+      - "Pass that run_config to each Runner.run call."
+    code:
+      - lang: python
+        label: Python SDK, ToolExecutionConfig
+        url: https://openai.github.io/openai-agents-python/running_agents/
+        text: |
+          from agents import RunConfig, ToolExecutionConfig
+
+          run_config = RunConfig(
+              tool_execution=ToolExecutionConfig(pre_approval_tool_input_guardrails=True),
+          )
+    note: "Calls that pass the pre-approval check are checked again after approval, immediately before the tool runs."
+  inputGuardrailBlocking:
+    verified: "2026-12-05"
+    steps:
+      - "Decorate the injection and policy guardrails with @input_guardrail(run_in_parallel=False), as in the code below."
+      - "Attach them to the starting agent's input_guardrails, since input guardrails run only for the first agent."
+      - "Catch InputGuardrailTripwireTriggered around Runner.run and return a refusal to the caller."
+      - "In TypeScript, set runInParallel: false on each InputGuardrail."
+    code:
+      - lang: python
+        label: Python SDK, blocking input guardrail
+        url: https://openai.github.io/openai-agents-python/guardrails/
+        text: |
+          from agents import (
+              Agent,
+              GuardrailFunctionOutput,
+              RunContextWrapper,
+              TResponseInputItem,
+              input_guardrail,
+          )
+
+
+          async def looks_like_injection(input: str | list[TResponseInputItem]) -> bool:
+              """Call your injection classifier here."""
+              raise NotImplementedError("<injection classifier>")
+
+
+          @input_guardrail(run_in_parallel=False)
+          async def injection_guardrail(
+              ctx: RunContextWrapper, agent: Agent, input: str | list[TResponseInputItem]
+          ) -> GuardrailFunctionOutput:
+              flagged = await looks_like_injection(input)
+              return GuardrailFunctionOutput(output_info=None, tripwire_triggered=flagged)
+
+
+          agent = Agent(name="<agent-name>", input_guardrails=[injection_guardrail])
+    note: "Output guardrails always run after the agent completes and take no run_in_parallel setting."
+  toolOutputGuardrails:
+    verified: "2026-12-05"
+    steps:
+      - "Write a tool_output_guardrail that passes data.output to your injection classifier, as in the code below."
+      - "Return ToolGuardrailFunctionOutput.reject_content when the classifier flags the result, and ToolGuardrailFunctionOutput.allow() otherwise."
+      - "Attach it with tool_output_guardrails=[...] on every function_tool that returns external content."
+      - "On local MCP servers that return external content, set tool_output_guardrails on the server."
+    code:
+      - lang: python
+        label: Python SDK, injection tool output guardrail
+        url: https://openai.github.io/openai-agents-python/guardrails/
+        text: |
+          from agents import ToolGuardrailFunctionOutput, function_tool, tool_output_guardrail
+
+
+          def looks_like_injection(text: str) -> bool:
+              """Call your injection classifier here."""
+              raise NotImplementedError("<injection classifier>")
+
+
+          @tool_output_guardrail
+          def screen_output(data):
+              if looks_like_injection(str(data.output or "")):
+                  return ToolGuardrailFunctionOutput.reject_content("Tool output withheld by policy.")
+              return ToolGuardrailFunctionOutput.allow()
+
+
+          @function_tool(tool_output_guardrails=[screen_output])
+          def fetch_page(url: str) -> str:
+              """Fetch an external page."""
+              raise NotImplementedError("<fetch the page>")
+    note: "Hosted tools such as WebSearchTool and HostedMCPTool do not run through the function-tool pipeline, so their results are not screened this way."
+  staticToolFilter:
+    verified: "2026-12-05"
+    steps:
+      - "List the approved tool names for each MCP server."
+      - "Set tool_filter on each server to create_static_tool_filter(allowed_tool_names=[...]) with that list, as in the first code block."
+      - "In TypeScript, set toolFilter to createMCPToolStaticFilter({ allowed: [...] }), as in the second code block."
+    code:
+      - lang: python
+        label: Python SDK, create_static_tool_filter
+        url: https://openai.github.io/openai-agents-python/mcp/
+        text: |
+          from agents.mcp import MCPServerStreamableHttp, create_static_tool_filter
+
+          server = MCPServerStreamableHttp(
+              name="<server-name>",
+              params={"url": "<mcp-server-url>"},
+              tool_filter=create_static_tool_filter(
+                  allowed_tool_names=["<approved-tool-1>", "<approved-tool-2>"]
+              ),
+          )
+      - lang: typescript
+        label: TypeScript SDK, createMCPToolStaticFilter
+        url: https://openai.github.io/openai-agents-js/guides/mcp/
+        text: |
+          import { MCPServerStreamableHttp, createMCPToolStaticFilter } from '@openai/agents';
+
+          const server = new MCPServerStreamableHttp({
+            url: '<mcp-server-url>',
+            toolFilter: createMCPToolStaticFilter({
+              allowed: ['<approved-tool-1>', '<approved-tool-2>'],
+            }),
+          });
+  toolNotFoundBehavior:
+    verified: "2026-12-05"
+    steps:
+      - "Remove tool_not_found_behavior=\"return_error_to_model\" from every RunConfig in the application."
+      - "Catch ModelBehaviorError around Runner.run and end the request with an error to the caller."
+    note: "The default raises ModelBehaviorError, so leaving the field unset needs no code."
+  strictMode:
+    verified: "2026-12-05"
+    steps:
+      - "Remove strict_mode=False from every @function_tool decorator in the application."
+      - "In code review, reject new tools that set strict_mode=False."
+    note: "strict_mode defaults to True, so leaving it unset needs no code."
+  maxTurns:
+    verified: "2026-12-05"
+    steps:
+      - "Pass max_turns on every Runner.run, run_sync and run_streamed call, set to a number sized to the workflow, as in the first code block."
+      - "Remove every max_turns=None."
+      - "Catch MaxTurnsExceeded and end the request with an error, or handle it with error_handlers[\"max_turns\"]."
+      - "In TypeScript, pass maxTurns to run() and never null, as in the second code block."
+    code:
+      - lang: python
+        label: Python SDK, max_turns
+        url: https://openai.github.io/openai-agents-python/running_agents/
+        text: |
+          from agents import Agent, MaxTurnsExceeded, Runner
+
+          WORKFLOW_MAX_TURNS = 8  # sized to this workflow
+
+
+          async def handle(agent: Agent, text: str) -> str:
+              try:
+                  result = await Runner.run(agent, text, max_turns=WORKFLOW_MAX_TURNS)
+              except MaxTurnsExceeded:
+                  return "<stopped: turn limit reached>"
+              return result.final_output
+      - lang: typescript
+        label: TypeScript SDK, maxTurns
+        url: https://openai.github.io/openai-agents-js/guides/running-agents/
+        text: |
+          import { Agent, run } from '@openai/agents';
+
+          const agent = new Agent({ name: '<agent-name>', instructions: '<instructions>' });
+          const result = await run(agent, '<input>', { maxTurns: 8 });
+  toolConcurrencyAndTimeout:
+    verified: "2026-12-05"
+    steps:
+      - "Set RunConfig.tool_execution to ToolExecutionConfig(max_function_tool_concurrency=N) with a cap the downstream systems tolerate, as in the code below."
+      - "Set timeout, in seconds, on every function_tool that calls a remote system."
+      - "Pass that run_config to each Runner.run call."
+    code:
+      - lang: python
+        label: Python SDK, concurrency cap and timeout
+        url: https://openai.github.io/openai-agents-python/running_agents/
+        text: |
+          from agents import RunConfig, ToolExecutionConfig, function_tool
+
+
+          @function_tool(timeout=30)
+          async def query_inventory(sku: str) -> str:
+              """Look up stock for one SKU in the inventory system."""
+              raise NotImplementedError("<call the inventory system>")
+
+
+          run_config = RunConfig(
+              tool_execution=ToolExecutionConfig(max_function_tool_concurrency=2),
+          )
+    note: "By default a timed-out call returns a model-visible error; timeout_behavior=\"raise_exception\" fails the run instead."
+  sandboxClient:
+    verified: "2026-12-05"
+    steps:
+      - "Install the Docker extra with pip install 'openai-agents[docker]', or the extra of your hosted sandbox provider."
+      - "For every sandbox agent whose commands follow untrusted input, set RunConfig.sandbox to a SandboxRunConfig with DockerSandboxClient or a hosted sandbox client, as in the code below."
+      - "Set DockerSandboxClientOptions image to the image the workload needs."
+      - "Remove UnixLocalSandboxClient from those agents' production run configs."
+    code:
+      - lang: python
+        label: Python SDK, DockerSandboxClient
+        url: https://openai.github.io/openai-agents-python/sandbox/clients/
+        text: |
+          from docker import from_env as docker_from_env
+          from agents.run import RunConfig
+          from agents.sandbox import SandboxRunConfig
+          from agents.sandbox.sandboxes.docker import DockerSandboxClient, DockerSandboxClientOptions
+
+          run_config = RunConfig(
+              sandbox=SandboxRunConfig(
+                  client=DockerSandboxClient(docker_from_env()),
+                  options=DockerSandboxClientOptions(image="python:3.14-slim"),
+              ),
+          )
+    note: "On macOS, Unix-local uses sandbox-exec for filesystem limits only, and on Linux it adds no OS-level confinement."
+  inheritHostEnvironment:
+    verified: "2026-12-05"
+    steps:
+      - "Construct every UnixLocalSandboxClient with inherit_host_environment=False, as in the code below."
+      - "Set host_environment_allowlist to the few variables commands need, or omit it to use the SDK's default allowlist."
+    code:
+      - lang: python
+        label: Python SDK, UnixLocalSandboxClient
+        url: https://openai.github.io/openai-agents-python/sandbox/clients/
+        text: |
+          from agents.sandbox.sandboxes.unix_local import UnixLocalSandboxClient
+
+          client = UnixLocalSandboxClient(
+              inherit_host_environment=False,
+              host_environment_allowlist={"PATH", "LANG", "SSL_CERT_FILE"},
+          )
+    note: "This filters inherited variables only and adds no OS-level confinement, and values from Manifest.environment are still applied after the filter."
+  dockerNetworkMode:
+    verified: "2026-12-05"
+    steps:
+      - "For each Docker sandbox that needs no network, set network_mode=\"none\" in DockerSandboxClientOptions, as in the first code block."
+      - "Remove exposed_ports from those options."
+      - "In TypeScript, set networkMode: 'none' in the DockerSandboxClient constructor or the per-run sandbox.options, as in the second code block."
+    code:
+      - lang: python
+        label: Python SDK, DockerSandboxClientOptions
+        url: https://openai.github.io/openai-agents-python/sandbox/clients/
+        text: |
+          from agents.sandbox.sandboxes.docker import DockerSandboxClientOptions
+
+          options = DockerSandboxClientOptions(
+              image="python:3.14-slim",
+              network_mode="none",
+          )
+      - lang: typescript
+        label: TypeScript SDK, DockerSandboxClient
+        url: https://openai.github.io/openai-agents-js/guides/sandbox-agents/clients/
+        text: |
+          import { DockerSandboxClient } from '@openai/agents/sandbox/local';
+
+          const client = new DockerSandboxClient({
+            image: 'node:22-bookworm-slim',
+            networkMode: 'none',
+          });
+    note: "\"none\" is the only supported explicit mode, it cannot be combined with exposed ports, and it is reapplied when the SDK replaces the container on resume."
+  hostedShellNetworkPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "Have an organization admin add your package mirror and the task's hosts to the org allow list in the dashboard."
+      - "Set the ShellTool environment to container_auto with network_policy type allowlist and allowed_domains listing only those hosts, as in the code below."
+      - "Bind each secret with domain_secrets to its own domain, reading the value from your secret store."
+      - "Leave executor, needs_approval and on_approval unset on the hosted ShellTool."
+    code:
+      - lang: python
+        label: Python SDK, hosted ShellTool allowlist
+        url: https://developers.openai.com/api/docs/guides/tools-shell
+        text: |
+          import os
+
+          from agents import Agent, ShellTool
+
+          agent = Agent(
+              name="<agent-name>",
+              tools=[
+                  ShellTool(
+                      environment={
+                          "type": "container_auto",
+                          "network_policy": {
+                              "type": "allowlist",
+                              "allowed_domains": ["<package-mirror-host>", "<task-api-host>"],
+                              "domain_secrets": [
+                                  {
+                                      "domain": "<task-api-host>",
+                                      "name": "API_KEY",
+                                      "value": os.environ["TASK_API_KEY"],
+                                  }
+                              ],
+                          },
+                      }
+                  )
+              ],
+          )
+    note: "A request fails if allowed_domains names a host outside the organization allow list, and the model sees only the secret's placeholder name."
+  runCancel:
+    verified: "2026-12-05"
+    steps:
+      - "Start operator-controllable runs with Runner.run_streamed."
+      - "Wire the operator stop control and a run-time ceiling to result.cancel(), or result.cancel(mode=\"after_turn\") to let the current turn finish, as in the first code block."
+      - "After cancelling, keep consuming result.stream_events() until it ends so cleanup runs."
+      - "In TypeScript, pass an AbortSignal as signal to run() and abort it from the stop control or a timer, as in the second code block."
+    code:
+      - lang: python
+        label: Python SDK, cancel on stop or ceiling
+        url: https://openai.github.io/openai-agents-python/streaming/
+        text: |
+          import asyncio
+
+          from agents import Agent, Runner
+
+          RUN_CEILING_SECONDS = 300
+
+
+          async def run_with_stop(agent: Agent, text: str, stop: asyncio.Event) -> None:
+              result = Runner.run_streamed(agent, input=text)
+
+              async def cancel_on_stop_or_ceiling() -> None:
+                  try:
+                      await asyncio.wait_for(stop.wait(), timeout=RUN_CEILING_SECONDS)
+                  except asyncio.TimeoutError:
+                      pass
+                  result.cancel()
+
+              watcher = asyncio.create_task(cancel_on_stop_or_ceiling())
+              events = result.stream_events()
+              exhausted = False
+              try:
+                  async for event in events:
+                      pass  # forward events to the application here
+                  else:
+                      exhausted = True
+              finally:
+                  watcher.cancel()
+                  if not exhausted:
+                      result.cancel()
+                      await events.aclose()
+                      async for _event in result.stream_events():
+                          pass
+      - lang: typescript
+        label: TypeScript SDK, AbortSignal
+        url: https://openai.github.io/openai-agents-js/guides/running-agents/
+        text: |
+          import { Agent, run } from '@openai/agents';
+
+          const agent = new Agent({ name: '<agent-name>', instructions: '<instructions>' });
+          const controller = new AbortController(); // the stop control calls controller.abort()
+          const ceiling = setTimeout(() => controller.abort(), 300_000);
+          try {
+            await run(agent, '<input>', { signal: controller.signal });
+          } finally {
+            clearTimeout(ceiling);
+          }
+    note: "Cancellation cannot undo tool effects that already happened, and leaving the event loop early without cancel() lets the run keep calling models and tools."

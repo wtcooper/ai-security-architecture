@@ -1142,7 +1142,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | LangChain and LangGraph | langchain | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-11-21 |  |
 | LM Studio | lmstudio | Local model runtime | 2026-09 | 12/12 | _none_ | 13 | 2026-10-30 |  |
 | Lovable (builder agent, built-in backend and publishing) | lovable | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 42 | 2026-11-25 |  |
-| Meta Muse | meta | Persistent managed agents | 2026-10 | 16/16 | _none_ | 6 | 2026-10-30 |  |
+| Meta Muse | meta | Persistent managed agents | 2026-10 | 16/16 | _none_ | 6 | 2026-12-05 |  |
 | Microsoft Agent Framework | microsoft | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-11-21 |  |
 | Apps in Copilot Studio and Copilot Cowork | microsoft | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 21 | 2026-11-25 |  |
 | Microsoft Copilot in Edge (Microsoft 365 Copilot Chat in the Edge for Business side pane, Cowork browser use) | microsoft | Browser AI agents & extensions | 2026-10 | 16/16 | _none_ | 18 | 2026-11-21 |  |
@@ -1152,7 +1152,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | MLflow Tracking Server and Model Registry | mlflow | Model training & release pipeline | 2026-09 | 12/13 | AI Telemetry Logging and Monitoring | 29 | 2026-10-30 |  |
 | Hermes Agent | nous | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 38 | 2026-10-30 |  |
 | Ollama | ollama | Local model runtime | 2026-09 | 12/12 | _none_ | 19 | 2026-10-30 |  |
-| OpenAI Agents API | openai | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 27 | 2026-11-25 |  |
+| OpenAI Agents API | openai | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 27 | 2026-12-05 |  |
 | OpenAI Agents SDK | openai | Single agent workflow | 2026-09 | 20/20 | _none_ | 24 | 2026-10-30 |  |
 | ChatGPT Sites | openai | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 20 | 2026-11-25 |  |
 | ChatGPT Enterprise (chatgpt.com) | openai | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 27 | 2026-12-05 |  |
@@ -1161,7 +1161,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Codex cloud | openai | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 19 | 2026-12-05 |  |
 | Codex SDK | openai | Multi-agent workflow | 2026-09 | 23/23 | _none_ | 28 | 2026-12-05 |  |
 | OpenAI Dots | openai | Persistent managed agents | 2026-10 | 16/16 | _none_ | 18 | 2026-12-05 |  |
-| Secure MCP Tunnel (tunnel-client) | openai | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 18 | 2026-10-30 |  |
+| Secure MCP Tunnel (tunnel-client) | openai | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 18 | 2026-12-05 |  |
 | OpenClaw | openclaw | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 37 | 2026-10-30 |  |
 | opencode | opencode | First-party coding & desktop agents | 2026-11 | 17/18 | Multi-factor Authentication | 19 | 2026-11-21 |  |
 | Replit (Replit Agent, databases and Deployments) | replit | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 33 | 2026-11-25 |  |
