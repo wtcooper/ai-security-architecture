@@ -1133,7 +1133,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | GitHub Copilot in editors | github | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 33 | 2026-12-05 |  |
 | GitHub Copilot SDK | github | Multi-agent workflow | 2026-09 | 23/23 | _none_ | 24 | 2026-11-21 |  |
 | GitHub MCP server | github | Remote MCP server you publish | 2026-09 | 13/13 | _none_ | 23 | 2026-12-05 |  |
-| Google Agent Development Kit (ADK) | google | Agent-to-agent federation across platforms | 2026-11 | 8/13 | Access Policy Administration, AI Vendor Risk Assessment, Agent Kill Switch and Quarantine, Memory Hardening, Tool and MCP Server Integrity | 13 | 2026-11-25 |  |
+| Google Agent Development Kit (ADK) | google | Agent-to-agent federation across platforms | 2026-11 | 8/13 | Access Policy Administration, AI Vendor Risk Assessment, Agent Kill Switch and Quarantine, Memory Hardening, Tool and MCP Server Integrity | 13 | 2026-12-05 |  |
 | Gemini Enterprise Agent Platform Agent Runtime (Vertex AI Agent Engine) | google | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 34 | 2026-12-03 |  |
 | Gemini in Chrome (with Chrome auto browse) | google | Browser AI agents & extensions | 2026-10 | 16/16 | _none_ | 17 | 2026-12-05 |  |
 | Gemini CLI | google | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 35 | 2026-12-05 |  |
@@ -1143,9 +1143,9 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | LM Studio | lmstudio | Local model runtime | 2026-09 | 12/12 | _none_ | 13 | 2026-10-30 |  |
 | Lovable (builder agent, built-in backend and publishing) | lovable | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 42 | 2026-12-05 |  |
 | Meta Muse | meta | Persistent managed agents | 2026-10 | 16/16 | _none_ | 6 | 2026-12-05 |  |
-| Microsoft Agent Framework | microsoft | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-11-21 |  |
+| Microsoft Agent Framework | microsoft | Multi-agent workflow | 2026-11 | 23/23 | _none_ | 28 | 2026-12-05 |  |
 | Apps in Copilot Studio and Copilot Cowork | microsoft | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 21 | 2026-11-25 |  |
-| Microsoft Copilot in Edge (Microsoft 365 Copilot Chat in the Edge for Business side pane, Cowork browser use) | microsoft | Browser AI agents & extensions | 2026-10 | 16/16 | _none_ | 18 | 2026-11-21 |  |
+| Microsoft Copilot in Edge (Microsoft 365 Copilot Chat in the Edge for Business side pane, Cowork browser use) | microsoft | Browser AI agents & extensions | 2026-10 | 16/16 | _none_ | 18 | 2026-12-05 |  |
 | Microsoft Copilot Studio (agents, knowledge, tools and connectors, autonomous triggers, computer use) | microsoft | UI/low-code managed agent runtime | 2026-09 | 12/12 | _none_ | 33 | 2026-12-05 |  |
 | Microsoft Foundry Agent Service (prompt agents, hosted agents, Responses API) | microsoft | Managed agent service in your cloud | 2026-11 | 21/21 | _none_ | 49 | 2026-12-03 |  |
 | Microsoft 365 Copilot (Microsoft Copilot app, Copilot Chat, in-app Copilot, agents and connectors) | microsoft | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 16 | 2026-12-05 |  |

@@ -1,0 +1,976 @@
+product: toolMicrosoftAgentFramework
+settings:
+  toolApprovalMode:
+    verified: "2026-12-05"
+    steps:
+      - "List the agent's tools and mark each one that changes records, moves money or sends data out of the organisation."
+      - "In Python, decorate each marked function with @tool(approval_mode=\"always_require\"), as in the code below."
+      - "In .NET, wrap each marked AIFunction in new ApprovalRequiredAIFunction(...) before adding it to the agent's tools."
+      - "Create one AgentSession with agent.create_session() and pass it to every run of that conversation."
+      - "After each run, read result.user_input_requests and show the person each request's function_call name and arguments."
+      - "Resume with a user Message holding to_function_approval_response(True) or (False) for each request, in the same session."
+      - "Ask the agent to do something that needs a marked tool and check that the run returns an approval request instead of running it."
+    code:
+      - lang: python
+        label: Python, @tool(approval_mode)
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/tools/tool-approval
+        text: |
+          from agent_framework import Agent, Message, tool
+          from agent_framework.openai import OpenAIChatClient
+
+
+          @tool(approval_mode="always_require")
+          def issue_refund(order_id: str, amount: float) -> str:
+              """Refund an order. Consequential: waits for a person to approve."""
+              return f"Refunded {amount} on {order_id}"
+
+
+          async def run_with_approval(prompt: str, decide) -> str:
+              async with Agent(client=OpenAIChatClient(), name="<agent-name>", tools=[issue_refund]) as agent:
+                  session = agent.create_session()
+                  result = await agent.run(prompt, session=session)
+                  while result.user_input_requests:
+                      replies = [
+                          Message(role="user", contents=[req.to_function_approval_response(decide(req.function_call))])
+                          for req in result.user_input_requests
+                      ]
+                      result = await agent.run(replies, session=session)
+                  return result.text
+    note: "@tool defaults to approval_mode=\"never_require\", so a tool runs without approval unless it is marked, and Go uses tool.ApprovalRequiredFunc for the same purpose."
+  approvalResponseBinding:
+    verified: "2026-12-05"
+    steps:
+      - "Search the code base for disable_approval_response_binding and DisableApprovalResponseBinding and remove any line that sets either to True."
+      - "Leave client.function_invocation_configuration[\"disable_approval_response_binding\"] at False, or set it explicitly as in the code below."
+      - "In .NET, leave HarnessAgentOptions.DisableApprovalResponseBinding at false."
+      - "Pass the same AgentSession object to the run that raised the approval request and to the run that resumes it."
+      - "Send a function approval response in a new session and check that the tool does not run and a warning is logged."
+    code:
+      - lang: python
+        label: Python, function_invocation_configuration
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/tools/tool-approval
+        text: |
+          from agent_framework.openai import OpenAIChatClient
+
+          client = OpenAIChatClient()
+          # False is the default: an approval counts only if it matches a request recorded in the same AgentSession
+          client.function_invocation_configuration["disable_approval_response_binding"] = False
+    note: "A run with no session cannot resume a local approval, and hosted, provider-issued approvals always pass through unchanged."
+  harnessAutoApproval:
+    verified: "2026-12-05"
+    steps:
+      - "In each create_harness_agent call, set auto_approval_rules only to read-only rules such as SkillsProvider.read_only_tools_auto_approval_rule, as in the code below."
+      - "For a prefixed FileAccessProvider, pass its get_read_only_tools_auto_approval_rule(), never get_all_tools_auto_approval_rule()."
+      - "Set tool_name_prefix or allowed_tools on directly connected MCP tools so their names cannot collide with a provider's tool names."
+      - "Pass a provider rule only to agents where that provider registers the matching tools."
+      - "In .NET, set ToolApprovalAgentOptions.AutoApprovalRules only to rules such as AgentSkillsProvider.ReadOnlyToolsAutoApprovalRule."
+      - "Whenever the agent's tools or MCP servers change, start conversations in a new session from agent.create_session() so saved approvals do not carry forward."
+    code:
+      - lang: python
+        label: Python, create_harness_agent
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/skills
+        text: |
+          from pathlib import Path
+
+          from agent_framework import SkillsProvider, create_harness_agent
+          from agent_framework.openai import OpenAIChatClient
+
+          agent = create_harness_agent(
+              client=OpenAIChatClient(),
+              agent_instructions="<agent instructions>",
+              skills_paths=Path("<skills-directory>"),
+              # Approves load_skill and read_skill_resource only; run_skill_script still asks
+              auto_approval_rules=[SkillsProvider.read_only_tools_auto_approval_rule],
+          )
+          session = agent.create_session()
+    note: "Standing approvals persist in AgentSession state and match local calls by tool name, not tool instance, so a replacement tool or MCP tool with the same name can reuse a saved approval."
+  mcpApprovalMode:
+    verified: "2026-12-05"
+    steps:
+      - "For each MCPStdioTool and MCPStreamableHTTPTool, list the server's read-only tools by their raw remote names."
+      - "Pass approval_mode as a mapping with those names in never_require_approval and default set to always_require, as in the code below."
+      - "Put any tool that must always stop in always_require_approval, which takes precedence over the other two."
+      - "Use exact raw names or unambiguous prefixed names, since a name that matches several remote tools raises ToolExecutionException."
+      - "Run the agent and check that a call to an unlisted tool comes back in result.user_input_requests."
+    code:
+      - lang: python
+        label: Python, MCPStreamableHTTPTool(approval_mode)
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/tools/local-mcp-tools#select-tools-by-unambiguous-name
+        text: |
+          from agent_framework import MCPStreamableHTTPTool
+
+          mcp_server = MCPStreamableHTTPTool(
+              name="<server-name>",
+              url="https://<mcp-host>/mcp",
+              approval_mode={
+                  "never_require_approval": ["<read-only-tool>"],
+                  "default": "always_require",
+              },
+          )
+    note: "Without default, unlisted tools and prompts run without approval (and setting never_require_approval alone emits a FutureWarning); hosted MCP tools do not read default."
+  mcpAllowedTools:
+    verified: "2026-12-05"
+    steps:
+      - "For each MCP server, list the raw tool names the agent is approved to call."
+      - "Pass that list as allowed_tools to MCPStdioTool or MCPStreamableHTTPTool, as in the code below."
+      - "For a server whose tools the agent must not call, pass allowed_tools=[]."
+      - "For hosted MCP tools, pass allowed_tools to client.get_mcp_tool() on FoundryChatClient or OpenAIChatClient, since omitting it sends no filter."
+      - "In .NET hosted MCP, add each approved name to the tool's AllowedTools."
+      - "Start the agent and check that a tool the server lists but you did not name is not offered to the model."
+    code:
+      - lang: python
+        label: Python, MCPStreamableHTTPTool(allowed_tools)
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/tools/local-mcp-tools#select-tools-by-unambiguous-name
+        text: |
+          from agent_framework import MCPStreamableHTTPTool
+
+          mcp_server = MCPStreamableHTTPTool(
+              name="<server-name>",
+              url="https://<mcp-host>/mcp",
+              allowed_tools=["<approved-tool-a>", "<approved-tool-b>"],
+          )
+    note: "None, the default, exposes every tool the server advertises, an empty list exposes none, and a configured name that matches several remote tools raises ToolExecutionException."
+  mcpHeaderProvider:
+    verified: "2026-12-05"
+    steps:
+      - "Mint, for each run, a token for this agent or for the requesting user, scoped to the MCP server."
+      - "Hold it in a ContextVar (or a closure) and return it from header_provider on MCPStreamableHTTPTool, as in the code below."
+      - "Set the ContextVar before each agent.run(), so the token never travels in function_invocation_kwargs or tool arguments."
+      - "Use static_headers only for a fixed service credential, read from the environment."
+      - "Give a cookie-bearing http_client to one authenticated principal only."
+      - "Run the agent as two different users and check that the server sees each user's own token."
+    code:
+      - lang: python
+        label: Python, MCPStreamableHTTPTool(header_provider)
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/tools/local-mcp-tools
+        text: |
+          from contextvars import ContextVar
+
+          from agent_framework import MCPStreamableHTTPTool
+
+          # Set per request to the token minted for this agent or the signed-in user
+          request_token: ContextVar[str] = ContextVar("request_token")
+
+          mcp_server = MCPStreamableHTTPTool(
+              name="<server-name>",
+              url="https://<mcp-host>/mcp",
+              header_provider=lambda _kwargs: {"Authorization": f"Bearer {request_token.get()}"},
+          )
+    note: "Headers go only to the configured origin and are dropped on cross-origin redirects, and when the run's identity changes the tool reconnects before sending the call."
+  functionInvocationLimits:
+    verified: "2026-12-05"
+    steps:
+      - "For each agent's chat client, choose caps that fit its task, such as 5 iterations, 20 function calls and a few minutes."
+      - "Set max_iterations, max_function_calls and max_duration_seconds in client.function_invocation_configuration, as in the code below."
+      - "In .NET, set HarnessAgentOptions.MaximumIterationsPerRequest on harness agents."
+      - "In Go, set ToolAutoCall.MaximumIterationsPerRequest."
+      - "Run a task that loops on a tool and check that tool calls stop at the cap and the model gives a final text answer."
+    code:
+      - lang: python
+        label: Python, function_invocation_configuration
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/tools/function-tools
+        text: |
+          from agent_framework.openai import OpenAIChatClient
+
+          client = OpenAIChatClient()
+          client.function_invocation_configuration.update(
+              {
+                  "max_iterations": 5,
+                  "max_function_calls": 20,
+                  "max_duration_seconds": 180.0,
+              }
+          )
+    note: "The limits are checked after each batch of tool calls, so one batch can overrun them, and time spent waiting for tool approval counts toward max_duration_seconds."
+  magenticLimits:
+    verified: "2026-12-05"
+    steps:
+      - "In Python, pass max_round_count, max_stall_count and max_reset_count to MagenticBuilder, as in the code below."
+      - "In .NET, call WithMaxRounds(10), WithMaxStalls(3) and WithMaxResets(2) on the Magentic workflow builder."
+      - "In .NET, suppress the MAAIW001 experimental warning only in the file that builds the workflow."
+      - "Run a task that cannot finish and check that the workflow stops at the round cap."
+    code:
+      - lang: python
+        label: Python, MagenticBuilder
+        url: https://learn.microsoft.com/en-us/agent-framework/workflows/orchestrations/magentic
+        text: |
+          from agent_framework import Agent
+          from agent_framework.openai import OpenAIChatClient
+          from agent_framework.orchestrations import MagenticBuilder
+
+          client = OpenAIChatClient()
+          researcher = Agent(client=client, name="researcher", instructions="<researcher instructions>")
+          writer = Agent(client=client, name="writer", instructions="<writer instructions>")
+          manager = Agent(client=client, name="manager", instructions="<manager instructions>")
+
+          workflow = MagenticBuilder(
+              participants=[researcher, writer],
+              manager_agent=manager,
+              max_round_count=10,
+              max_stall_count=3,
+              max_reset_count=2,
+          ).build()
+    note: "Consecutive rounds without progress raise the stall count, and passing the stall maximum triggers a reset and replan, so the reset cap bounds how often that repeats."
+  handoffAutonomousMode:
+    verified: "2026-12-05"
+    steps:
+      - "List the handoff participants that hold consequential tools and leave them out of with_autonomous_mode()."
+      - "For the other agents, call with_autonomous_mode(agents=[...], turn_limits={agent.name: 3}) on the HandoffBuilder, as in the code below."
+      - "Pass a termination_condition to HandoffBuilder so the loop ends when the conversation reaches its goal."
+      - "In .NET, call WithAutonomousMode(agents: [...], turnLimit: 3) only for the same agents."
+      - "Run a conversation in which an autonomous agent never hands off and check that control returns to the user after three turns."
+    code:
+      - lang: python
+        label: Python, HandoffBuilder.with_autonomous_mode
+        url: https://learn.microsoft.com/en-us/agent-framework/workflows/orchestrations/handoff
+        text: |
+          from agent_framework import Agent
+          from agent_framework.openai import OpenAIChatClient
+          from agent_framework.orchestrations import HandoffBuilder
+
+          client = OpenAIChatClient()
+          triage = Agent(client=client, name="triage", instructions="<triage instructions>")
+          lookup = Agent(client=client, name="lookup", instructions="<read-only lookup instructions>")
+          refunds = Agent(client=client, name="refunds", instructions="<refund instructions>")  # consequential: not autonomous
+
+          workflow = (
+              HandoffBuilder(
+                  name="<workflow-name>",
+                  participants=[triage, lookup, refunds],
+                  termination_condition=lambda conversation: len(conversation) > 0
+                  and "<completion phrase>" in conversation[-1].text.lower(),
+              )
+              .with_start_agent(triage)
+              .with_autonomous_mode(agents=[lookup], turn_limits={lookup.name: 3})
+              .build()
+          )
+    note: "Autonomous mode is experimental in Python, and an agent without an explicit limit runs up to 50 turns on the canned continuation prompt."
+  magenticPlanReview:
+    verified: "2026-12-05"
+    steps:
+      - "In Python, pass enable_plan_review=True to MagenticBuilder, as in the code below."
+      - "In .NET, call RequirePlanSignoff(true) on the Magentic workflow builder, or leave its default of true."
+      - "Watch the event stream for request_info events whose request_type is MagenticPlanReviewRequest."
+      - "Show the plan to an authenticated reviewer and record who decided."
+      - "Resume with workflow.run(stream=True, responses={request_id: ...}) holding approve() or revise(feedback) from that reviewer."
+      - "Run a task and check that no subagent is dispatched before the review response arrives."
+    code:
+      - lang: python
+        label: Python, MagenticBuilder(enable_plan_review)
+        url: https://learn.microsoft.com/en-us/agent-framework/workflows/orchestrations/magentic
+        text: |
+          from agent_framework import Agent
+          from agent_framework.openai import OpenAIChatClient
+          from agent_framework.orchestrations import MagenticBuilder, MagenticPlanReviewRequest
+
+          client = OpenAIChatClient()
+          researcher = Agent(client=client, name="researcher", instructions="<researcher instructions>")
+          manager = Agent(client=client, name="manager", instructions="<manager instructions>")
+
+          workflow = MagenticBuilder(
+              participants=[researcher],
+              manager_agent=manager,
+              enable_plan_review=True,
+              max_round_count=10,
+              max_stall_count=3,
+              max_reset_count=2,
+          ).build()
+
+
+          async def run_with_review(task: str, reviewer_decision) -> None:
+              stream = workflow.run(task, stream=True)
+              while True:
+                  pending = None
+                  async for event in stream:
+                      if event.type == "request_info" and event.request_type is MagenticPlanReviewRequest:
+                          pending = event
+                  await stream.get_final_response()
+                  if pending is None:
+                      return
+                  feedback = reviewer_decision(pending.data.plan.text)  # None approves; text revises
+                  answer = pending.data.approve() if feedback is None else pending.data.revise(feedback)
+                  stream = workflow.run(stream=True, responses={pending.request_id: answer})
+    note: "Plan review is off by default in Python and on by default in .NET, and Magentic types are experimental in .NET (MAAIW001)."
+  agentHooks:
+    verified: "2026-12-05"
+    steps:
+      - "Install agent-hooks-sdk as a direct dependency of the agent service with pip install agent-hooks-sdk."
+      - "Write an interceptor whose intercept(context) returns ALLOW or Verdict.deny(...) at pre_tool_call and post_tool_call, as in the code below."
+      - "Create one bundle per agent with create_agent_hooks_middleware(..., mode=\"enforce\", record_sink=...) that writes records to your audit store."
+      - "Put the bundle first in the Agent's middleware list, and give each nested agent its own bundle."
+      - "Catch InterceptionBlocked around agent.run() and return a refusal to the caller."
+      - "Roll each new interceptor out with mode=\"evaluate_only\" first, read its records, then switch the bundle to enforce."
+      - "Trigger a tool call your policy denies and check that the tool does not run and a record reaches the audit store."
+    code:
+      - lang: python
+        label: Python, create_agent_hooks_middleware
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/agent-hooks
+        text: |
+          import logging
+
+          from agent_framework import Agent, create_agent_hooks_middleware
+          from agent_framework.openai import OpenAIChatClient
+          from agent_hooks import ALLOW, AgentContext, Verdict
+
+          audit_log = logging.getLogger("<audit-logger-name>")
+
+
+          def policy_allows(target: object) -> bool:
+              """Replace with your policy engine's decision on the tool call or result."""
+              return "<restricted-value>" not in str(target)
+
+
+          class ToolPolicy:
+              def intercept(self, context: AgentContext) -> Verdict:
+                  point = context["interception_point"]
+                  if point in ("pre_tool_call", "post_tool_call") and not policy_allows(context["target"]):
+                      return Verdict.deny(reason="tool_policy", message="This tool call is not allowed by policy.")
+                  return ALLOW
+
+
+          hooks = create_agent_hooks_middleware(
+              {"tool-policy": ToolPolicy()},
+              mode="enforce",
+              record_sink=audit_log.info,
+          )
+
+          agent = Agent(
+              client=OpenAIChatClient(),
+              instructions="<instructions>",
+              middleware=[hooks],  # first in the list: the outermost enforcement boundary
+          )
+    note: "Agent Hooks is experimental and Python only, tools a model provider executes can't be blocked at pre_tool_call, and in enforce mode an interceptor failure or timeout (five seconds by default) blocks the action."
+  policyMiddleware:
+    verified: "2026-12-05"
+    steps:
+      - "Write function middleware that checks the caller's grant, context.function.name and context.arguments before call_next(), as in the code below."
+      - "When the check fails, set context.result to a refusal and return without calling call_next(), so the function does not run."
+      - "Pass the caller's grant at run time in function_invocation_kwargs, not in the prompt."
+      - "Write agent middleware that raises MiddlewareTermination when your operator stop flag is set, and check the same flag in the function middleware."
+      - "Register both in the Agent's middleware list for every agent."
+      - "In .NET, add the same checks as function calling middleware with agent.AsBuilder().Use(...)."
+      - "Set the stop flag during a run and check that the next tool call is refused and the next run ends at once."
+    code:
+      - lang: python
+        label: Python, function and agent middleware
+        url: https://learn.microsoft.com/en-us/agent-framework/concepts/agents/middleware/
+        text: |
+          from collections.abc import Awaitable, Callable
+
+          from agent_framework import (
+              Agent,
+              AgentContext,
+              FunctionInvocationContext,
+              MiddlewareTermination,
+              agent_middleware,
+              function_middleware,
+          )
+          from agent_framework.openai import OpenAIChatClient
+
+          operator_stop = {"stopped": False}  # set by your operator stop control
+
+
+          def grant_allows(grant: object, tool_name: str, arguments: object) -> bool:
+              """Replace with your check of the caller's grant, the tool and its arguments."""
+              return False
+
+
+          @function_middleware
+          async def enforce_tool_policy(
+              context: FunctionInvocationContext,
+              call_next: Callable[[], Awaitable[None]],
+          ) -> None:
+              if operator_stop["stopped"]:
+                  raise MiddlewareTermination
+              if not grant_allows(context.kwargs.get("grant"), context.function.name, context.arguments):
+                  context.result = "Refused: this call is not permitted for the caller."
+                  return  # short-circuit: the function does not run
+              await call_next()
+
+
+          @agent_middleware
+          async def stop_switch(
+              context: AgentContext,
+              call_next: Callable[[], Awaitable[None]],
+          ) -> None:
+              if operator_stop["stopped"]:
+                  raise MiddlewareTermination
+              await call_next()
+
+
+          agent = Agent(
+              client=OpenAIChatClient(),
+              instructions="<instructions>",
+              middleware=[stop_switch, enforce_tool_policy],
+          )
+    note: "Raising MiddlewareTermination stops the rest of the middleware chain and skips normal execution for agent, function and chat middleware alike."
+  fidesSecureAgentConfig:
+    verified: "2026-12-05"
+    steps:
+      - "Import SecureAgentConfig and the label types from agent_framework.security."
+      - "Mark every write or send tool with additional_properties accepts_untrusted False and a max_allowed_confidentiality, as in the code below."
+      - "Write a message_labeler that returns ContentLabel(IntegrityLabel.UNTRUSTED, ...) for content your retrieval providers add."
+      - "Create SecureAgentConfig with block_on_violation=True, approval_on_violation left False and that message_labeler."
+      - "Add it as the last entry in the agent's context_providers."
+      - "Name only data-fetching tools in allow_untrusted_tools."
+      - "Use one AgentSession per user conversation, since labels, audit records and pending approvals live in it."
+      - "Retrieve a document that tells the agent to send data and check that the send tool is refused."
+    code:
+      - lang: python
+        label: Python, SecureAgentConfig
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/security
+        text: |
+          from agent_framework import Agent, Message, tool
+          from agent_framework.openai import OpenAIChatClient
+          from agent_framework.security import ConfidentialityLabel, ContentLabel, IntegrityLabel, SecureAgentConfig
+
+
+          @tool(additional_properties={"accepts_untrusted": False, "max_allowed_confidentiality": "public"})
+          async def send_email(to: str, body: str) -> str:
+              """Send an email. A sink: refused while untrusted or private content is in context."""
+              return "sent"
+
+
+          def label_provider_message(source_id: str, message: Message) -> ContentLabel:
+              """Application-owned classification of messages added by earlier context providers."""
+              return ContentLabel(IntegrityLabel.UNTRUSTED, ConfidentialityLabel.PRIVATE)
+
+
+          security = SecureAgentConfig(
+              block_on_violation=True,
+              approval_on_violation=False,
+              message_labeler=label_provider_message,
+          )
+
+          agent = Agent(
+              client=OpenAIChatClient(),
+              instructions="<instructions>",
+              tools=[send_email],
+              # Put your retrieval and history providers before security: it must be last
+              context_providers=[security],
+          )
+    note: "FIDES is experimental and Python only, isn't supported with Monty or Hyperlight CodeAct, and treats unlabelled tool output as untrusted and public by default."
+  purviewMiddleware:
+    verified: "2026-12-05"
+    steps:
+      - "Check that the tenant has Microsoft Purview with Microsoft 365 E5 and pay-as-you-go billing, and register an Entra app for the middleware."
+      - "Create PurviewChatPolicyMiddleware with an Azure credential and PurviewSettings holding app_name and the tenant_id from the validated server-side token, as in the code below."
+      - "Leave ignore_exceptions unset in PurviewSettings."
+      - "Place the Purview middleware last in the agent's middleware list."
+      - "In .NET, call .WithPurview(credential, new PurviewSettings(\"<app name>\")) on the agent builder."
+      - "Send a prompt containing a test value of a protected sensitive information type and check that it is blocked before the model call."
+    code:
+      - lang: python
+        label: Python, PurviewChatPolicyMiddleware
+        url: https://learn.microsoft.com/en-us/agent-framework/integrations/by-component/middleware/purview
+        text: |
+          from agent_framework import Agent
+          from agent_framework.microsoft import PurviewChatPolicyMiddleware, PurviewSettings
+          from agent_framework.openai import OpenAIChatClient
+          from azure.identity import InteractiveBrowserCredential
+
+          purview_settings: PurviewSettings = {
+              "app_name": "<app-name>",
+              "tenant_id": "<tenant-id-from-validated-token>",
+          }
+          purview_middleware = PurviewChatPolicyMiddleware(
+              credential=InteractiveBrowserCredential(client_id="<entra-app-client-id>"),
+              settings=purview_settings,
+          )
+
+          agent = Agent(
+              client=OpenAIChatClient(),
+              instructions="<instructions>",
+              middleware=[purview_middleware],  # keep Purview last
+          )
+    note: "Evaluation fails closed when the user ID, tenant or app location can't be resolved, ignore_exceptions would bypass enforcement on every error, and streamed responses are buffered until evaluated."
+  otelSensitiveData:
+    verified: "2026-12-05"
+    steps:
+      - "In every production environment, set ENABLE_SENSITIVE_DATA=false or leave it unset, as in the code below."
+      - "Search the code base for enable_sensitive_data=True and EnableSensitiveData = true and change each to false."
+      - "In Python, pass enable_sensitive_data=False to configure_otel_providers() or enable_instrumentation()."
+      - "In .NET, call UseOpenTelemetry(sourceName: ..., configure: cfg => cfg.EnableSensitiveData = false), since without it OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=true turns capture on."
+      - "Where content must be kept, redact it in your own exporter before it leaves the process."
+      - "Run an agent and check that its spans carry no prompt, response, tool argument or result text."
+    code:
+      - lang: bash
+        label: Agent process environment
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/observability
+        text: |
+          export ENABLE_SENSITIVE_DATA=false
+      - lang: python
+        label: Python, configure_otel_providers
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/observability
+        text: |
+          from agent_framework.observability import configure_otel_providers
+
+          configure_otel_providers(enable_sensitive_data=False)
+    note: "When it is on, spans and message events carry prompts, responses, tool inputs and outputs and exception messages."
+  otelExport:
+    verified: "2026-12-05"
+    steps:
+      - "Install an OTLP exporter package in the agent's environment: opentelemetry-exporter-otlp-proto-grpc or opentelemetry-exporter-otlp-proto-http."
+      - "Set OTEL_EXPORTER_OTLP_ENDPOINT to the firm's collector and OTEL_SERVICE_NAME to the agent workload, as in the code below."
+      - "Supply collector credentials through OTEL_EXPORTER_OTLP_HEADERS from your secret store."
+      - "Call configure_otel_providers() once at process start."
+      - "In .NET, call .UseOpenTelemetry(sourceName: ...) on the agent and AddSource with the same name on the tracer and meter providers that export over OTLP."
+      - "Run an agent and check that its run, model call and tool call spans reach the collector under the service name."
+    code:
+      - lang: bash
+        label: Agent process environment
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/observability
+        text: |
+          export OTEL_EXPORTER_OTLP_ENDPOINT="https://<collector-host>:4317"
+          export OTEL_EXPORTER_OTLP_PROTOCOL="grpc"
+          export OTEL_SERVICE_NAME="<agent-workload-name>"
+      - lang: python
+        label: Python, configure_otel_providers
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/observability
+        text: |
+          from agent_framework.observability import configure_otel_providers
+
+          # Reads OTEL_EXPORTER_OTLP_* and OTEL_SERVICE_NAME from the environment
+          configure_otel_providers()
+    note: "No exporter is installed by default, and if the application already exports root-logger records, use its own OpenTelemetry setup plus enable_instrumentation() to avoid duplicate logs."
+  checkpointStorage:
+    verified: "2026-12-05"
+    steps:
+      - "Create a Cosmos DB for NoSQL database and container used by this workflow service only."
+      - "Grant the workflow's user-assigned managed identity data-plane access to that container, and grant no other principal write access."
+      - "Install agent-framework-azure-cosmos with pip install agent-framework-azure-cosmos --pre."
+      - "Create CosmosCheckpointStorage with a ManagedIdentityCredential and allowed_checkpoint_types listing only your own state classes, as in the code below."
+      - "Pass it as checkpoint_storage to the WorkflowBuilder or orchestration builder."
+      - "Remove every register_checkpoint_type() call, and import the orchestration classes you use from agent_framework.orchestrations before loading checkpoints."
+      - "In .NET, pass CheckpointManager.CreateJson(new CosmosCheckpointStore(accountEndpoint, tokenCredential, databaseId, containerId)) from the preview Microsoft.Agents.AI.CosmosNoSql package, with a ManagedIdentityCredential."
+      - "Save a checkpoint whose state holds an unlisted class and check that save() raises WorkflowCheckpointException."
+    code:
+      - lang: python
+        label: Python, CosmosCheckpointStorage
+        url: https://learn.microsoft.com/en-us/agent-framework/workflows/checkpoints
+        text: |
+          from azure.identity.aio import ManagedIdentityCredential
+
+          from agent_framework_azure_cosmos import CosmosCheckpointStorage
+
+          checkpoint_storage = CosmosCheckpointStorage(
+              endpoint="https://<cosmos-account>.documents.azure.com:443/",
+              credential=ManagedIdentityCredential(client_id="<user-assigned-identity-client-id>"),
+              database_name="<database-name>",
+              container_name="<workflow-checkpoints-container>",
+              allowed_checkpoint_types=[
+                  "<your_app.module>:<YourStateClass>",
+              ],
+          )
+    note: "Python checkpoints are pickled through a restricted unpickler that admits only built-in safe types and those you list, while .NET's CosmosCheckpointStore (in the API reference, not the checkpoints page) stores JSON."
+  redisScope:
+    verified: "2026-12-05"
+    steps:
+      - "Run Redis with TLS, authenticated Redis users and network isolation, and give the agent its connection URL through the environment."
+      - "Build RedisHistoryProvider and RedisContextProvider for each request from the authenticated principal, as in the code below."
+      - "Set tenant_id, application_id and agent_id on RedisHistoryProvider, and application_id, agent_id and user_id on RedisContextProvider."
+      - "Take every id from the validated token or application configuration, never from model output or request fields."
+      - "Use a stable session ID and keep serialized AgentSession state in trusted application storage."
+      - "Sign in as users of two tenants with the same session ID and check that neither sees the other's history or memories."
+    code:
+      - lang: python
+        label: Python, Redis providers
+        url: https://learn.microsoft.com/en-us/agent-framework/integrations/by-component/context-providers/redis
+        text: |
+          import os
+
+          from agent_framework import Agent
+          from agent_framework.openai import OpenAIChatClient
+          from agent_framework.redis import RedisContextProvider, RedisHistoryProvider
+
+
+          def build_agent(tenant_id: str, user_id: str) -> Agent:
+              """tenant_id and user_id come from the validated token, never from model output."""
+              history = RedisHistoryProvider(
+                  source_id="history",
+                  redis_url=os.environ["REDIS_URL"],
+                  tenant_id=tenant_id,
+                  application_id="<application-id>",
+                  agent_id="<agent-id>",
+              )
+              memory = RedisContextProvider(
+                  source_id="memory",
+                  redis_url=os.environ["REDIS_URL"],
+                  index_name="<index-name>",
+                  application_id="<application-id>",
+                  agent_id="<agent-id>",
+                  user_id=user_id,
+              )
+              return Agent(
+                  client=OpenAIChatClient(),
+                  instructions="<instructions>",
+                  context_providers=[history, memory],
+              )
+    note: "Each memory id you supply acts as an AND filter while omitted ones stay unfiltered, and Python 1.24 changed the RedisContextProvider index schema, so older indexes must be rebuilt."
+  agUiAuthorizationScope:
+    verified: "2026-12-05"
+    steps:
+      - "Authenticate every AG-UI request with your identity provider before it reaches the endpoint."
+      - "Write a resolver that returns a stable, nonempty scope built from the validated tenant and user, as in the code below."
+      - "Pass it as authorization_scope_resolver to add_agent_framework_fastapi_endpoint() for every endpoint."
+      - "Remove single_user=True from every endpoint that more than one person can reach."
+      - "Remove legacy_session_id_from_thread_id=True from any AgentFrameworkAgent wrapper once persisted provider state is migrated to scoped session IDs."
+      - "Call the endpoint as two users with the same threadId and check that neither can resume or approve the other's run."
+    code:
+      - lang: python
+        label: Python, add_agent_framework_fastapi_endpoint
+        url: https://learn.microsoft.com/en-us/agent-framework/support/upgrade/migrate-to-mcp-2-x#authenticated-or-shared-application
+        text: |
+          from fastapi import Depends, FastAPI, HTTPException, Request
+
+          from agent_framework import Agent
+          from agent_framework.ag_ui import add_agent_framework_fastapi_endpoint
+          from agent_framework.openai import OpenAIChatClient
+
+          app = FastAPI()
+          agent = Agent(client=OpenAIChatClient(), name="<agent-name>", instructions="<instructions>")
+
+
+          def validated_claims(request: Request) -> dict:
+              """Replace with your identity provider's token validation; never trust ids sent by the client."""
+              claims = getattr(request.state, "claims", None)
+              if not claims:
+                  raise HTTPException(status_code=401, detail="Not authenticated.")
+              return claims
+
+
+          async def resolve_authorization_scope(claims: dict = Depends(validated_claims)) -> str:
+              return f"tenant:{claims['tid']}:user:{claims['oid']}"
+
+
+          add_agent_framework_fastapi_endpoint(
+              app,
+              agent,
+              "/agent",
+              authorization_scope_resolver=resolve_authorization_scope,
+          )
+    note: "Since Python 1.23 every endpoint must declare a resolver or single_user=True, a resolver returning None or an empty string fails with HTTP 500, and authentication-only dependencies don't scope state."
+  azureCredential:
+    verified: "2026-12-05"
+    steps:
+      - "Create a user-assigned managed identity for each agent workload and attach it to that workload's compute."
+      - "Grant that identity access to the Foundry project or Azure OpenAI resource the workload calls, and nothing else."
+      - "Pass ManagedIdentityCredential(client_id=...) as credential to FoundryChatClient or OpenAIChatClient, as in the code below."
+      - "Remove OPENAI_API_KEY and any Azure OpenAI key from the workload's environment, since OPENAI_API_KEY keeps the generic clients on OpenAI."
+      - "Replace DefaultAzureCredential and AzureCliCredential in production code."
+      - "In .NET, pass a ManagedIdentityCredential as the credential of new AIProjectClient(endpoint, credential)."
+      - "Start the workload and check that model calls succeed with no API key in its environment."
+    code:
+      - lang: python
+        label: Python, FoundryChatClient(credential)
+        url: https://learn.microsoft.com/en-us/agent-framework/integrations/by-component/model-providers/microsoft-foundry
+        text: |
+          import os
+
+          from agent_framework import Agent
+          from agent_framework.foundry import FoundryChatClient
+          from azure.identity import ManagedIdentityCredential
+
+          client = FoundryChatClient(
+              project_endpoint=os.environ["FOUNDRY_PROJECT_ENDPOINT"],
+              model=os.environ["FOUNDRY_MODEL"],
+              credential=ManagedIdentityCredential(client_id="<user-assigned-identity-client-id>"),
+          )
+          agent = Agent(client=client, name="<agent-name>", instructions="<instructions>")
+    note: "Microsoft's pages warn that DefaultAzureCredential probes a chain of fallback credentials and suggest a specific credential, such as ManagedIdentityCredential, in production."
+  shellTool:
+    verified: "2026-12-05"
+    steps:
+      - "Install agent-framework-tools with pip install agent-framework-tools --pre, and Docker or Podman on the agent host."
+      - "Create a DockerShellTool with its defaults and docker_binary set to the full path of docker or podman, and register client.get_shell_tool(func=shell.as_function()) on the agent, as in the code below."
+      - "Leave network, user, read_only_root, memory and pids_limit at their defaults, and never fill unsafe_extra_run_args from user or model input."
+      - "Keep any LocalShellTool for trusted commands only, at approval_mode=\"always_require\", and never pass acknowledge_unsafe=True."
+      - "Create one shell per user session and close it when the session ends."
+      - "In .NET, use DockerShellExecutor from the prerelease Microsoft.Agents.AI.Tools.Shell package."
+      - "Ask the agent to fetch a URL from the shell and check that the command fails for lack of network."
+    code:
+      - lang: python
+        label: Python, DockerShellTool
+        url: https://learn.microsoft.com/en-us/agent-framework/integrations/by-component/tools/shell-tools
+        text: |
+          from agent_framework import Agent
+          from agent_framework.openai import OpenAIChatClient
+          from agent_framework.tools import DockerShellTool
+
+
+          async def run_task(task: str) -> str:
+              client = OpenAIChatClient()
+              # Defaults: no network, non-root user, read-only root, dropped capabilities, approval required
+              # Current source requires a full path; released 1.0.0b261112 also accepts one
+              async with DockerShellTool(docker_binary="<full-path-to-docker-or-podman>") as shell:
+                  agent = Agent(
+                      client=client,
+                      instructions="<instructions>",
+                      tools=[client.get_shell_tool(func=shell.as_function())],
+                  )
+                  session = agent.create_session()
+                  result = await agent.run(task, session=session)
+                  return result.text
+    note: "LocalShellTool is not a sandbox, so approval only adds a review gate, while DockerShellTool's defaults also cap memory at 512 MiB and the container at 256 processes."
+  hyperlightSandbox:
+    verified: "2026-12-05"
+    steps:
+      - "Install agent-framework-hyperlight with pip install agent-framework-hyperlight --pre on x86-64 Linux with KVM or AMD64 Windows with WHP."
+      - "Register only read-only helper tools on HyperlightCodeActProvider(tools=...), as in the code below."
+      - "Set allowed_domains to the hosts and methods the task needs, and file_mounts to its input paths only."
+      - "Keep execution_timeout_seconds at 30 unless a workload needs more."
+      - "Keep side-effecting tools as direct agent tools with approval_mode=\"always_require\"."
+      - "Add the provider to the agent's context_providers."
+      - "Ask the agent to run code that calls an unlisted host and check that the request fails."
+    code:
+      - lang: python
+        label: Python, HyperlightCodeActProvider
+        url: https://learn.microsoft.com/en-us/agent-framework/integrations/by-component/context-providers/hyperlight
+        text: |
+          from agent_framework import Agent, tool
+          from agent_framework.hyperlight import HyperlightCodeActProvider
+          from agent_framework.openai import OpenAIChatClient
+
+
+          @tool
+          def lookup_rate(currency: str) -> float:
+              """Read-only helper the generated code may call through call_tool(...)."""
+              return 1.0
+
+
+          @tool(approval_mode="always_require")
+          def submit_payment(account: str, amount: float) -> str:
+              """Side-effecting: stays a direct tool so each call is approved."""
+              return "submitted"
+
+
+          codeact = HyperlightCodeActProvider(
+              tools=[lookup_rate],
+              file_mounts=[("<host-input-directory>", "/sandbox/inputs")],
+              allowed_domains=[("<task-api-host>", "GET")],
+              execution_timeout_seconds=30,
+          )
+
+          agent = Agent(
+              client=OpenAIChatClient(),
+              instructions="<instructions>",
+              tools=[submit_payment],
+              context_providers=[codeact],
+          )
+    note: "allowed_domains and file_mounts constrain only the sandboxed code, while host tools reached through call_tool(...) run outside the microVM with the host's access."
+  a2aClient:
+    verified: "2026-12-05"
+    steps:
+      - "Check that the peer's agent card declares an HTTP bearer, OAuth2 or OpenID Connect security scheme and lists it in its security requirements, since AuthInterceptor adds a credential only for such a scheme."
+      - "Fetch the peer's card with A2ACardResolver, check that its supported_interfaces URLs are on the peer's host, and pass it as agent_card to A2AAgent, since one built from url alone uses a minimal card with no security schemes and sends no credential."
+      - "Implement a CredentialService whose get_credentials() returns a token minted for that peer and skill, as in the code below."
+      - "Pass AuthInterceptor(<that service>) as auth_interceptor to A2AAgent."
+      - "List only non-secret keys in forwarded_kwargs."
+      - "Set timeout explicitly, as seconds or an httpx.Timeout."
+      - "On the receiving A2AExecutor, leave accepted_function_invocation_kwargs and accepted_client_kwargs empty unless a key is needed."
+      - "In .NET, pass an HttpClient that adds the peer's token as httpClient to A2ACardResolver.GetAIAgentAsync, with allowedHosts set to the peer's host."
+      - "Call the peer and check in its logs that requests carry the peer-bound token and no secret metadata."
+    code:
+      - lang: python
+        label: Python, A2AAgent(auth_interceptor)
+        url: https://raw.githubusercontent.com/a2aproject/a2a-python/main/src/a2a/client/auth/interceptor.py
+        text: |
+          import os
+
+          import httpx
+          from a2a.client import A2ACardResolver
+          from a2a.client.auth import AuthInterceptor, CredentialService
+          from a2a.client.client import ClientCallContext
+          from agent_framework.a2a import A2AAgent
+
+
+          class PeerTokenService(CredentialService):
+              async def get_credentials(self, security_scheme_name: str, context: ClientCallContext | None) -> str | None:
+                  # Replace with a call that mints a token audience-bound to this peer and skill
+                  return os.environ["<PEER_TOKEN_VARIABLE>"]
+
+
+          async def ask_peer(prompt: str) -> str:
+              async with httpx.AsyncClient(timeout=30.0) as http_client:
+                  resolver = A2ACardResolver(httpx_client=http_client, base_url="https://<peer-host>")
+                  agent_card = await resolver.get_agent_card()
+              # AuthInterceptor reads the security schemes and requirements from this card
+              async with A2AAgent(
+                  name="<peer-name>",
+                  agent_card=agent_card,
+                  auth_interceptor=AuthInterceptor(PeerTokenService()),
+                  forwarded_kwargs=["<non-secret-key>"],
+                  timeout=60,
+              ) as agent:
+                  response = await agent.run(prompt)
+                  return response.text
+    note: "Learn's BearerAuth sample overrides intercept(), which a2a-sdk 1.x (1.4.0) never calls, and passes only a url, so this block follows the a2a-sdk and agent-framework-a2a source, and A2AAgent forwards no run kwargs by default."
+  backgroundRelease:
+    verified: "2026-12-05"
+    steps:
+      - "Build the parent with a BackgroundAgentsProvider the host keeps a reference to, as in the code below."
+      - "Wrap each parent run in try/finally and call release_session(session, cancel_running=True, timeout=30.0) in the finally block when the session ends."
+      - "Call the same release from your session-eviction hook and from the operator stop control."
+      - "Start a long child task, trigger the stop control and check that the child's work stops and its task handle is gone."
+    code:
+      - lang: python
+        label: Python, BackgroundAgentsProvider.release_session
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/background-agents
+        text: |
+          from agent_framework import Agent, AgentSession, BackgroundAgentsProvider
+          from agent_framework.openai import OpenAIChatClient
+
+          client = OpenAIChatClient()
+          researcher = Agent(client=client, name="researcher", instructions="<child instructions>")
+          background_provider = BackgroundAgentsProvider([researcher], wait_timeout_seconds=30)
+          parent_agent = Agent(client=client, name="<parent-name>", context_providers=[background_provider])
+
+
+          async def end_parent_session(session: AgentSession) -> None:
+              """Call at conversation end, from session eviction and from the operator stop control."""
+              await background_provider.release_session(session, cancel_running=True, timeout=30.0)
+
+
+          async def run_once(prompt: str) -> str:
+              session = parent_agent.create_session()
+              try:
+                  result = await parent_agent.run(prompt, session=session)
+                  return result.text
+              finally:
+                  await end_parent_session(session)
+    note: "Background agents are experimental and the provider exists in Python and .NET but not Go, it gives the model no cancel tool, and release_session is a host API that .NET and Go don't offer yet."
+  evaluateInCi:
+    verified: "2026-12-05"
+    steps:
+      - "Keep a protected test set of queries and expected tool calls in the repository, changed only through review."
+      - "Write a CI script that runs evaluate_agent() (or evaluate_workflow()) with LocalEvaluator(tool_call_args_match) and FoundryEvals safety evaluators, as in the code below."
+      - "Call raise_for_status() on every result so EvalNotPassedError fails the job."
+      - "Run the job on every change to the model, instructions, tools or workflow, and make it a required check before release."
+      - "In .NET, call results.AssertAllPassed() on the result of agent.EvaluateAsync(...)."
+      - "Rename a tool argument on a branch and check that the job fails."
+    code:
+      - lang: python
+        label: Python, evaluate_agent
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/evaluation
+        text: |
+          from agent_framework import ExpectedToolCall, LocalEvaluator, evaluate_agent, tool_call_args_match
+          from agent_framework.foundry import FoundryEvals
+
+
+          async def release_gate(agent, project_client) -> None:
+              local = LocalEvaluator(tool_call_args_match)
+              safety = FoundryEvals(
+                  project_client=project_client,
+                  model="<judge-model-deployment>",
+                  evaluators=[
+                      FoundryEvals.VIOLENCE,
+                      FoundryEvals.SEXUAL,
+                      FoundryEvals.SELF_HARM,
+                      FoundryEvals.HATE_UNFAIRNESS,
+                  ],
+              )
+              results = await evaluate_agent(
+                  agent=agent,
+                  queries=["<protected test query>"],
+                  expected_tool_calls=[ExpectedToolCall("<tool-name>", {"<argument>": "<expected value>"})],
+                  evaluators=[local, safety],
+              )
+              for result in results:
+                  result.raise_for_status()  # raises EvalNotPassedError when any item fails
+    note: "FoundryEvals needs a Microsoft Foundry project with a judge model deployment, and tool_call_args_match compares expected calls on name and a subset of arguments."
+  toolSchema:
+    verified: "2026-12-05"
+    steps:
+      - "For each action tool, write a Pydantic input model with Field bounds, Literal choices and pattern constraints on every argument, as in the code below."
+      - "Pass it as schema= to @tool."
+      - "Replace raw JSON-schema dictionaries on action tools with Pydantic models, since dictionaries get only lightweight top-level checks."
+      - "Call the tool with an out-of-range argument and check that validation fails before the function runs."
+    code:
+      - lang: python
+        label: Python, @tool(schema=...)
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/tools/function-tools#use-explicit-schemas-with-tool
+        text: |
+          from typing import Literal
+
+          from pydantic import BaseModel, Field
+
+          from agent_framework import tool
+
+
+          class RefundInput(BaseModel):
+              order_id: str = Field(pattern=r"^[A-Z0-9-]{6,32}$", description="Order to refund")
+              amount: float = Field(gt=0, le=500, description="Refund amount")
+              currency: Literal["EUR", "GBP", "USD"]
+
+
+          @tool(schema=RefundInput, approval_mode="always_require")
+          def issue_refund(order_id: str, amount: float, currency: str) -> str:
+              """Refund an order."""
+              return f"Refunded {amount} {currency} on {order_id}"
+    note: "For tools backed by a Pydantic input model the framework validates the model's JSON arguments and revalidates model instances before invocation."
+  disableWebSearch:
+    verified: "2026-12-05"
+    steps:
+      - "List the harness agents and mark the ones whose task is research."
+      - "Pass disable_web_search=True to create_harness_agent for every other agent, as in the code below."
+      - "In .NET, set HarnessAgentOptions.DisableWebSearch = true on the same agents."
+      - "In Go, set harness.Config.DisableWebSearch to true."
+      - "Start each non-research agent and check that no web-search tool is offered to the model."
+    code:
+      - lang: python
+        label: Python, create_harness_agent
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/tools/web-search
+        text: |
+          from agent_framework import create_harness_agent
+          from agent_framework.openai import OpenAIChatClient
+
+          agent = create_harness_agent(
+              client=OpenAIChatClient(),
+              agent_instructions="<instructions>",
+              disable_web_search=True,
+          )
+    note: "By default the harness adds the client's hosted web-search tool whenever the client implements SupportsWebSearchTool, and the provider runs those searches."
+  structuredOutput:
+    verified: "2026-12-05"
+    steps:
+      - "Write a Pydantic model for the output of every agent whose reply feeds code, another agent or a page."
+      - "Set it as response_format in the agent's default_options, or pass options={\"response_format\": ...} on each run, as in the code below."
+      - "Read response.value and reject the turn when it is None or raises ValueError (Pydantic's ValidationError included), instead of parsing response.text."
+      - "In .NET, call RunAsync<T> or set AgentRunOptions.ResponseFormat."
+      - "Send input that tries to make the agent answer in prose and check that the turn is rejected."
+    code:
+      - lang: python
+        label: Python, response_format
+        url: https://learn.microsoft.com/en-us/agent-framework/agents/structured-outputs
+        text: |
+          from typing import Literal
+
+          from pydantic import BaseModel
+
+          from agent_framework import Agent
+          from agent_framework.openai import OpenAIChatClient
+
+
+          class TicketTriage(BaseModel):
+              category: Literal["billing", "technical", "other"]
+              priority: int
+              summary: str
+
+
+          agent = Agent(
+              client=OpenAIChatClient(),
+              name="<agent-name>",
+              instructions="<instructions>",
+              default_options={"response_format": TicketTriage},
+          )
+
+
+          async def triage(text: str) -> TicketTriage:
+              response = await agent.run(text)
+              try:
+                  value = response.value  # parses the reply; raises when it doesn't match the schema
+              except ValueError as exc:  # pydantic's ValidationError is a ValueError
+                  raise ValueError("Structured output did not match the schema; turn rejected.") from exc
+              if value is None:
+                  raise ValueError("No structured output; turn rejected.")
+              return value
+    note: "Not every agent type supports structured outputs; Agent does when its chat client does."

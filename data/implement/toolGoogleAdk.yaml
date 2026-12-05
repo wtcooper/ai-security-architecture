@@ -1,0 +1,443 @@
+product: toolGoogleAdk
+settings:
+  agentRegistryRemoteAgent:
+    verified: "2026-12-05"
+    steps:
+      - "Enable the Agent Registry API in the Google Cloud project and register each peer agent there."
+      - "Install the client with pip install \"google-adk[a2a,agent-identity]\"; a core-only install raises ImportError on AgentRegistry."
+      - "Set GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION in the agent's environment and sign in with gcloud auth application-default login."
+      - "Create AgentRegistry(project_id=..., location=...) once at start-up."
+      - "Replace each RemoteA2aAgent built from a URL with registry.get_remote_a2a_agent(agent_name=...), using the full projects/.../locations/.../agents/... resource name, as in the code below."
+      - "In Go, replace it with registry.RemoteAgent(ctx, agentName) from the agentregistry package."
+      - "Add the returned agents to sub_agents and remove the hard-coded agent card URLs from the code."
+      - "Run registry.list_agents() and check that every peer the agent uses appears in the list."
+    code:
+      - lang: python
+        label: Python, AgentRegistry.get_remote_a2a_agent
+        url: https://adk.dev/integrations/agent-registry/
+        text: |
+          import os
+
+          from google.adk.agents.llm_agent import LlmAgent
+          from google.adk.integrations.agent_registry import AgentRegistry
+
+          project_id = os.environ["GOOGLE_CLOUD_PROJECT"]
+          location = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
+          registry = AgentRegistry(project_id=project_id, location=location)
+
+          peer_agent = registry.get_remote_a2a_agent(
+              agent_name=f"projects/{project_id}/locations/{location}/agents/<agent-id>"
+          )
+
+          root_agent = LlmAgent(
+              model="<model-name>",
+              name="<agent_name>",
+              instruction="<instruction>",
+              sub_agents=[peer_agent],
+          )
+    note: "The Agent Registry client is marked Preview, and it needs ADK Python 1.26.0 or ADK Go 2.1.0 or later."
+  remoteAgentHttpClient:
+    verified: "2026-12-05"
+    steps:
+      - "For each remote agent, write an httpx.Auth class that adds an Authorization: Bearer header from a credential that peer accepts, as in the code below, which uses the agent's Application Default Credentials."
+      - "Create a separate httpx.AsyncClient for each remote agent with auth= that class and timeout=httpx.Timeout(...) set."
+      - "Pass that client as httpx_client= to registry.get_remote_a2a_agent(...) for that agent only."
+      - "In Go, pass agentregistry.WithA2AHTTPClient(httpClient) to registry.RemoteAgent, or WithA2AHeaders for static headers."
+      - "In Go, set the timeout on the client's Transport rather than http.Client.Timeout, which would cut off a streaming response."
+      - "Call each peer once and check in the peer's request logs that the call arrived with the expected identity."
+    code:
+      - lang: python
+        label: Python, get_remote_a2a_agent(httpx_client=...)
+        url: https://adk.dev/integrations/agent-registry/
+        text: |
+          import os
+
+          import google.auth
+          import httpx
+          from google.adk.integrations.agent_registry import AgentRegistry
+          from google.auth.transport.requests import Request
+
+
+          class GoogleAuth(httpx.Auth):
+              def __init__(self):
+                  self.creds, _ = google.auth.default()
+
+              def auth_flow(self, request):
+                  if not self.creds.valid:
+                      self.creds.refresh(Request())
+                  request.headers["Authorization"] = f"Bearer {self.creds.token}"
+                  yield request
+
+
+          project_id = os.environ["GOOGLE_CLOUD_PROJECT"]
+          location = os.environ.get("GOOGLE_CLOUD_LOCATION", "global")
+          registry = AgentRegistry(project_id=project_id, location=location)
+
+          # One client per remote agent; do not share it with other peers
+          peer_client = httpx.AsyncClient(auth=GoogleAuth(), timeout=httpx.Timeout(60.0))
+          peer_agent = registry.get_remote_a2a_agent(
+              f"projects/{project_id}/locations/{location}/agents/<agent-id>",
+              httpx_client=peer_client,
+          )
+    note: "The page's sample loads Application Default Credentials, and when auth_scheme is omitted get_remote_a2a_agent also attaches a GcpAuthProviderScheme from the peer's Agent Registry auth provider binding, if it has one (agent_registry.py)."
+  gcpAuthProviderScheme:
+    verified: "2026-12-05"
+    steps:
+      - "Enable the Agent Identity API (agentidentity.googleapis.com), configure the OAuth client application and create a 3-legged OAuth auth provider."
+      - "In the OAuth client, add the auth provider's redirect URI https://agentidentitycredentials.googleapis.com/v1/projects/<project-id>/locations/<location>/authProviders/<auth-provider-name>/oauthcallback."
+      - "Set the continue URI, as the auth provider's Default continue URI or as continue_uri in code, to https://vertexaisearch.cloud.google.com/validateUserId."
+      - "Add a2a-sdk[http-server]>=1.0.0, google-cloud-aiplatform[agent_engines,adk]>=1.156.0 and google-adk[a2a,agent-identity,mcp]>2.7.1 to the deployment requirements."
+      - "Pass auth_scheme=GcpAuthProviderScheme(name=..., scopes=[...], continue_uri=...) to each McpToolset or AuthenticatedFunctionTool that acts for the user, as in the code below."
+      - "Call CredentialManager.register_auth_provider(GcpAuthProvider()) inside the function that builds the Runner, not only at module level."
+      - "Pass agent_executor_builder=lambda: A2aAgentExecutor(runner=build_runner) to A2aAgent, rather than a custom AgentExecutor."
+      - "Append an AgentInterface with protocol_version=PROTOCOL_VERSION_0_3 and protocol_binding=TransportProtocol.HTTP_JSON to agent_card.supported_interfaces, beside the default 1.0 interface."
+      - "After deployment, grant the Agent Identity User role (roles/agentidentity.user) on the auth provider to the deployed agent's principal with gcloud agent-identity auth-providers add-iam-policy-binding."
+      - "When registering the agent in Gemini Enterprise, click Preview agent details › Next, then Skip & Finish, so the agent requests access dynamically."
+    code:
+      - lang: python
+        label: Python, GcpAuthProviderScheme with McpToolset
+        url: https://docs.cloud.google.com/gemini/enterprise/docs/register-and-manage-an-a2a-agent#auth-manager
+        text: |
+          from a2a.types import AgentInterface, AgentSkill
+          from a2a.utils.constants import PROTOCOL_VERSION_0_3, TransportProtocol
+          from google.adk.a2a.executor.a2a_agent_executor import A2aAgentExecutor
+          from google.adk.agents import LlmAgent
+          from google.adk.auth.credential_manager import CredentialManager
+          from google.adk.integrations.agent_identity import GcpAuthProvider, GcpAuthProviderScheme
+          from google.adk.runners import Runner
+          from google.adk.sessions.in_memory_session_service import InMemorySessionService
+          from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams
+          from google.adk.tools.mcp_tool.mcp_toolset import McpToolset
+          from vertexai.agent_engines.templates.a2a import A2aAgent, create_agent_card
+
+          CONTINUE_URI = "https://vertexaisearch.cloud.google.com/validateUserId"
+
+          mcp_tools = McpToolset(
+              connection_params=StreamableHTTPConnectionParams(url="https://<mcp-server-host>/mcp"),
+              auth_scheme=GcpAuthProviderScheme(
+                  name="projects/<project-id>/locations/<location>/authProviders/<auth-provider-name>",
+                  scopes=["<oauth-scope>"],
+                  continue_uri=CONTINUE_URI,
+              ),
+          )
+          adk_agent = LlmAgent(model="<model-name>", name="<agent_name>", instruction="<instruction>", tools=[mcp_tools])
+
+
+          def build_runner() -> Runner:
+              # Register inside the deployed worker process
+              CredentialManager.register_auth_provider(GcpAuthProvider())
+              return Runner(app_name=adk_agent.name, agent=adk_agent, session_service=InMemorySessionService())
+
+
+          agent_card = create_agent_card(
+              agent_name="<agent-display-name>",
+              description="<agent-description>",
+              skills=[AgentSkill(id="<skill-id>", name="<skill-name>", description="<skill-description>", tags=[])],
+          )
+          # create_agent_card adds the 1.0 interface; Gemini Enterprise also needs 0.3
+          agent_card.supported_interfaces.append(
+              AgentInterface(protocol_binding=TransportProtocol.HTTP_JSON, protocol_version=PROTOCOL_VERSION_0_3, url="")
+          )
+
+          a2a_agent = A2aAgent(
+              agent_card=agent_card,
+              agent_executor_builder=lambda: A2aAgentExecutor(runner=build_runner),
+          )
+    note: "Gemini Enterprise documents this path for A2A agents on Agent Runtime, while adk.dev still marks the Agent Identity auth manager as Preview."
+  remoteAgentCard:
+    verified: "2026-12-05"
+    steps:
+      - "Fetch the peer's agent card from its well-known path (AGENT_CARD_WELL_KNOWN_PATH) once, outside the agent."
+      - "Review the card's url, skills and security entries with the peer's owner."
+      - "Commit the reviewed card as a JSON file in the agent's repository."
+      - "Pass the file path, or an AgentCard object built from it, as agent_card= to RemoteA2aAgent instead of the URL, as in the code below."
+      - "When the peer publishes a new card, review the change and update the committed file through the normal change process."
+    code:
+      - lang: python
+        label: Python, RemoteA2aAgent(agent_card=<file>)
+        url: https://adk.dev/a2a/quickstart-consuming/
+        text: |
+          from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
+
+          peer_agent = RemoteA2aAgent(
+              name="<peer_agent_name>",
+              description="<what the peer does>",
+              # Reviewed copy committed with the agent, not the peer's live URL
+              agent_card="<path/to/reviewed-agent-card.json>",
+          )
+    note: "Use this only where the peer is not resolved from Agent Registry, which supplies the registered card itself."
+  publishedAgentCard:
+    verified: "2026-12-05"
+    steps:
+      - "Serve the agent once with to_a2a(root_agent) and save the generated card from /.well-known/agent-card.json."
+      - "Edit the saved card so that its name, description, url and skills are the ones approved for publication."
+      - "Commit the approved card as a JSON file with the agent."
+      - "Pass its path, or an AgentCard object, as agent_card= to to_a2a, as in the code below."
+      - "Set the card's url to the address the agent is served at, because to_a2a does not rewrite a supplied card."
+      - "For adk api_server --a2a, place the approved agent.json in the agent's folder instead."
+      - "Start the server and fetch /.well-known/agent-card.json to check that it returns the approved card."
+    code:
+      - lang: python
+        label: Python, to_a2a(agent_card=...)
+        url: https://adk.dev/a2a/quickstart-exposing/
+        text: |
+          from google.adk.a2a.utils.agent_to_a2a import to_a2a
+
+          # root_agent is the ADK agent being exposed
+          a2a_app = to_a2a(root_agent, port=8001, agent_card="<path/to/approved-agent-card.json>")
+    note: "When agent_card is supplied, to_a2a uses it as-is and ignores security_schemes and default_skill_security (src/google/adk/a2a/utils/agent_to_a2a.py), so the approved card declares its own security schemes."
+  requestInterceptors:
+    verified: "2026-12-05"
+    steps:
+      - "Write a before_request function that returns an ADK Event to abort a request policy does not allow, and otherwise returns the message and ParametersConfig."
+      - "Write an after_request function that returns the Event unchanged, a modified Event, or None to drop it."
+      - "Wrap both in a RequestInterceptor, as in the code below."
+      - "Pass config=A2aRemoteAgentConfig(request_interceptors=[...]) to every RemoteA2aAgent the agent creates."
+      - "Send a request the policy refuses and check that the abort Event comes back and the peer receives nothing."
+    code:
+      - lang: python
+        label: Python, A2aRemoteAgentConfig(request_interceptors)
+        url: https://github.com/google/adk-python/blob/main/src/google/adk/a2a/agent/config.py
+        text: |
+          from google.adk.a2a.agent import A2aRemoteAgentConfig, RequestInterceptor
+          from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
+          from google.adk.events.event import Event
+          from google.genai import types
+
+          BLOCKED_TERMS = ("<blocked-term>",)
+
+
+          def _text(content) -> str:
+              return " ".join(p.text or "" for p in (content.parts or [])) if content else ""
+
+
+          async def before_request(ctx, a2a_request, params):
+              if any(term in _text(ctx.user_content) for term in BLOCKED_TERMS):
+                  refusal = types.Content(role="model", parts=[types.Part(text="Request blocked by policy.")])
+                  return Event(author=ctx.agent.name, invocation_id=ctx.invocation_id, content=refusal), params
+              return a2a_request, params
+
+
+          async def after_request(ctx, a2a_response, event):
+              if any(term in _text(event.content) for term in BLOCKED_TERMS):
+                  return None  # drop the event
+              return event
+
+
+          peer_agent = RemoteA2aAgent(
+              name="<peer_agent_name>",
+              agent_card="<path/to/reviewed-agent-card.json>",
+              config=A2aRemoteAgentConfig(
+                  request_interceptors=[RequestInterceptor(before_request=before_request, after_request=after_request)]
+              ),
+          )
+    note: "The consuming quickstart documents request_interceptors, before_request and after_request, and links the config.py source that defines RequestInterceptor."
+  executeInterceptors:
+    verified: "2026-12-05"
+    steps:
+      - "Write a before_agent function that inspects the incoming RequestContext and raises to refuse it, or returns it to continue."
+      - "Write an after_event function that returns the A2A event, a changed event, or None to drop it before it is enqueued."
+      - "Wrap them in an ExecuteInterceptor and set A2aAgentExecutorConfig(execute_interceptors=[...]), as in the code below."
+      - "Pass a factory that builds A2aAgentExecutor(runner=..., config=...) to to_a2a as agent_executor_factory, a parameter defined in src/google/adk/a2a/utils/agent_to_a2a.py."
+      - "Send a request the policy refuses and check that the agent does not run."
+    code:
+      - lang: python
+        label: Python, A2aAgentExecutorConfig(execute_interceptors)
+        url: https://github.com/google/adk-python/blob/main/src/google/adk/a2a/executor/config.py
+        text: |
+          from google.adk.a2a.executor.a2a_agent_executor import A2aAgentExecutor
+          from google.adk.a2a.executor.config import A2aAgentExecutorConfig, ExecuteInterceptor
+          from google.adk.a2a.utils.agent_to_a2a import to_a2a
+
+          BLOCKED_TERMS = ("<blocked-term>",)
+
+
+          async def before_agent(context):
+              if any(term in context.get_user_input() for term in BLOCKED_TERMS):
+                  raise PermissionError("Request refused by policy")
+              return context
+
+
+          async def after_event(executor_context, a2a_event, adk_event):
+              parts = adk_event.content.parts if adk_event.content and adk_event.content.parts else []
+              if any(term in (p.text or "") for p in parts for term in BLOCKED_TERMS):
+                  return None  # drop the outgoing event
+              return a2a_event
+
+
+          policy = ExecuteInterceptor(before_agent=before_agent, after_event=after_event)
+
+          # root_agent is the ADK agent being exposed
+          a2a_app = to_a2a(
+              root_agent,
+              port=8001,
+              agent_executor_factory=lambda runner: A2aAgentExecutor(
+                  runner=runner, config=A2aAgentExecutorConfig(execute_interceptors=[policy])
+              ),
+          )
+    note: "The exposing quickstart documents execute_interceptors and its three hooks, and links the config.py source that defines ExecuteInterceptor."
+  modelArmorPromptTemplate:
+    verified: "2026-12-05"
+    steps:
+      - "In the Google Cloud console, go to the Model Armor page and check that the project shown is the one Model Armor is activated on."
+      - "Click Create Template and specify the Template ID."
+      - "In the Location type section, select the region the agent's templates will share."
+      - "In the Filter version section select the filter version or alias and, under Select modality, select text."
+      - "In the Detections section, turn on prompt injection and jailbreak detection, then click Create."
+      - "Install ADK 2.8.0 or later with pip install 'google-adk[gcp]'."
+      - "Register ModelArmorPlugin(config=ModelArmorConfig(prompt_template_name=...)) on the App, with the template's full projects/.../locations/.../templates/... path, as in the code below."
+      - "Send a known injection prompt and check that the reply is the input blocked message."
+    code:
+      - lang: cli
+        label: gcloud model-armor templates create (prompt)
+        url: https://docs.cloud.google.com/model-armor/manage-templates
+        text: |
+          gcloud model-armor templates create "<prompt-template-id>" --project="<project-id>" --location="<location>" \
+            --pi-and-jailbreak-filter-settings-enforcement=enabled \
+            --pi-and-jailbreak-filter-settings-confidence-level=HIGH
+      - lang: python
+        label: Python, ModelArmorConfig(prompt_template_name)
+        url: https://adk.dev/integrations/model-armor/
+        text: |
+          from google.adk.apps import App
+          from google.adk.integrations.model_armor import ModelArmorConfig, ModelArmorPlugin
+
+          # root_agent is the application's ADK agent
+          app = App(
+              name="<app_name>",
+              root_agent=root_agent,
+              plugins=[
+                  ModelArmorPlugin(
+                      config=ModelArmorConfig(
+                          prompt_template_name="projects/<project-id>/locations/<location>/templates/<prompt-template-id>",
+                      )
+                  )
+              ],
+          )
+    note: "The plugin skips tool results (function_response parts) when screening prompts, and a short template name raises ValueError when the plugin is constructed."
+  modelArmorResponseTemplate:
+    verified: "2026-12-05"
+    steps:
+      - "In the Google Cloud console, go to the Model Armor page and click Create Template."
+      - "Specify the Template ID and, in the Location type section, select the same region as the prompt template."
+      - "In the Filter version section select the filter version or alias and, under Select modality, select text."
+      - "In the Detections section, select Sensitive Data Protection detection and configure its settings, then click Create."
+      - "Set response_template_name in the same ModelArmorConfig to the template's full projects/.../locations/.../templates/... path, as in the code below."
+      - "Ask the agent to repeat a test value the template detects and check that the reply is the output blocked message."
+    code:
+      - lang: cli
+        label: gcloud model-armor templates create (response)
+        url: https://docs.cloud.google.com/model-armor/manage-templates
+        text: |
+          gcloud model-armor templates create "<response-template-id>" --project="<project-id>" --location="<location>" \
+            --basic-config-filter-enforcement=enabled
+      - lang: python
+        label: Python, ModelArmorConfig(response_template_name)
+        url: https://adk.dev/integrations/model-armor/
+        text: |
+          from google.adk.apps import App
+          from google.adk.integrations.model_armor import ModelArmorConfig, ModelArmorPlugin
+
+          # root_agent is the application's ADK agent
+          app = App(
+              name="<app_name>",
+              root_agent=root_agent,
+              plugins=[
+                  ModelArmorPlugin(
+                      config=ModelArmorConfig(
+                          prompt_template_name="projects/<project-id>/locations/<location>/templates/<prompt-template-id>",
+                          response_template_name="projects/<project-id>/locations/<location>/templates/<response-template-id>",
+                      )
+                  )
+              ],
+          )
+    note: "Both templates must be in the same region, because the plugin reads the location from the path to pick a regional endpoint and raises ValueError on a mismatch."
+  modelArmorBlockOnFailure:
+    verified: "2026-12-05"
+    steps:
+      - "Search the code for block_on_screening_failure and remove any line that sets it to False."
+      - "Leave ModelArmorConfig(block_on_screening_failure=...) at its default of True, or set it explicitly, as in the code below."
+      - "With Model Armor unreachable from a test environment, send a prompt and check that the reply is the blocked message."
+    code:
+      - lang: python
+        label: Python, ModelArmorConfig(block_on_screening_failure)
+        url: https://adk.dev/integrations/model-armor/
+        text: |
+          from google.adk.integrations.model_armor import ModelArmorConfig, ModelArmorPlugin
+
+          plugin = ModelArmorPlugin(
+              config=ModelArmorConfig(
+                  prompt_template_name="projects/<project-id>/locations/<location>/templates/<prompt-template-id>",
+                  response_template_name="projects/<project-id>/locations/<location>/templates/<response-template-id>",
+                  block_on_screening_failure=True,  # the default
+              )
+          )
+    note: "A blocked turn carries custom_metadata['model_armor_blocked'], so the application can tell a policy block from a real answer."
+  maxLlmCalls:
+    verified: "2026-12-05"
+    steps:
+      - "Count the model calls the longest legitimate run of the workflow makes and choose a cap at or below 500."
+      - "Create RunConfig(max_llm_calls=...) with that cap, as in the code below."
+      - "Pass it as run_config= to every runner.run_async() or runner.run_live() call."
+      - "Search the code and deployment settings for max_llm_calls and ADK_MAX_LLM_CALLS and remove any value of 0 or below."
+    code:
+      - lang: python
+        label: Python, RunConfig(max_llm_calls)
+        url: https://adk.dev/runtime/runconfig/
+        text: |
+          from google.adk.agents.run_config import RunConfig
+
+          MAX_LLM_CALLS = 200  # sized to the workflow, from 1 to 500
+
+          config = RunConfig(max_llm_calls=MAX_LLM_CALLS)
+
+
+          async def run_turn(runner, user_id: str, session_id: str, message):
+              async for event in runner.run_async(
+                  user_id=user_id, session_id=session_id, new_message=message, run_config=config
+              ):
+                  yield event
+    note: "ADK Python also reads the default from the ADK_MAX_LLM_CALLS environment variable (src/google/adk/agents/run_config.py), so a value set there changes every run without a RunConfig."
+  otlpTracesEndpoint:
+    verified: "2026-12-05"
+    steps:
+      - "Get the OTLP/HTTP traces endpoint of the organisation's OpenTelemetry collector."
+      - "For adk web or adk api_server, export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT and OTEL_SERVICE_NAME before starting the server, as in the first block below."
+      - "In application code, set the same variables and call maybe_set_otel_providers() at start-up, as in the second block below."
+      - "Run the agent once and check that invoke_agent, generate_content and execute_tool spans reach the collector under the service name."
+    code:
+      - lang: bash
+        label: adk web / adk api_server, OTLP environment
+        url: https://adk.dev/observability/traces/
+        text: |
+          export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="https://<collector-host>:4318/v1/traces"
+          export OTEL_SERVICE_NAME="<agent-name>"
+          adk api_server "<path/to/agents_dir>"
+      - lang: python
+        label: Python, maybe_set_otel_providers()
+        url: https://adk.dev/observability/traces/
+        text: |
+          import os
+
+          from google.adk.telemetry.setup import maybe_set_otel_providers
+
+          os.environ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = "https://<collector-host>:4318/v1/traces"
+          os.environ["OTEL_SERVICE_NAME"] = "<agent-name>"
+          maybe_set_otel_providers()
+    note: "Setting OTEL_EXPORTER_OTLP_ENDPOINT instead sends metrics and logs to the same collector as well as traces."
+  cloudRunAuthenticatedAccess:
+    verified: "2026-12-05"
+    steps:
+      - "Run adk deploy cloud_run with --project, --region and the agent path."
+      - "After the ADK flags, add the -- separator followed by --no-allow-unauthenticated, as in the code below."
+      - "If the prompt Allow unauthenticated invocations to [your-service-name] (y/N)? appears, enter N."
+      - "For Go, deploy with adkgo deploy cloudrun, which uses --no-allow-unauthenticated by default."
+      - "Call the service once without a token and check that it is refused."
+      - "Call it again with -H \"Authorization: Bearer $TOKEN\", where TOKEN comes from gcloud auth print-identity-token, and check that it answers."
+    code:
+      - lang: cli
+        label: adk deploy cloud_run -- --no-allow-unauthenticated
+        url: https://adk.dev/deploy/cloud-run/
+        text: |
+          adk deploy cloud_run --project="<project-id>" --region="<region>" "<path/to/agent>" -- --no-allow-unauthenticated
+    note: "A gcloud run deploy command for the same agent must not carry --allow-unauthenticated, which the page says allows public access to the service."
