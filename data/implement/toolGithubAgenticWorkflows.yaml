@@ -1,0 +1,475 @@
+product: toolGithubAgenticWorkflows
+settings:
+  agentJobPermissions:
+    verified: "2026-12-05"
+    steps:
+    - "Open the workflow's Markdown file in .github/workflows/ and find its frontmatter between the --- lines."
+    - "Under permissions, list only the read scopes the task needs, such as contents: read, as in the code below."
+    - "Remove every write scope and add a safe-outputs entry, such as create-pull-request or add-comment, for each write the agent must make."
+    - "Run gh aw compile --strict and fix every error it reports."
+    - "Commit the .md file and its compiled .lock.yml together."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/permissions/
+      text: |
+        permissions:
+          contents: read
+          actions: read
+        safe-outputs:
+          create-issue:
+          add-comment:
+    note: "The compiler adds actions: read for its freshness check, and safe outputs run in separate jobs, so the agent job's own token never needs a write scope."
+  strictRepository:
+    verified: "2026-12-05"
+    steps:
+    - "In the repository, open .github/workflows/aw.json, or create it."
+    - "Add \"strict\": true at the top level as in the code below, keeping any other fields already in the file."
+    - "Run gh aw compile and fix every strict-mode error it reports for any workflow."
+    - "Commit aw.json together with the recompiled .lock.yml files."
+    code:
+    - lang: json
+      label: ".github/workflows/aw.json"
+      url: https://github.github.com/gh-aw/reference/frontmatter/#strict-mode-strict
+      text: |
+        {
+          "strict": true
+        }
+    note: "The repository setting accepts only true and enforces strict mode for every gh aw compile, so a workflow's strict: false no longer takes effect."
+  createPullRequestPolicy:
+    verified: "2026-12-05"
+    steps:
+    - "In the workflow's frontmatter, under safe-outputs, add create-pull-request with draft: true and max: 1, as in the code below."
+    - "Add allowed-branches with a single glob for the agent's branch prefix."
+    - "Set fallback-as-issue: false so that a blocked pull request is not turned into an issue."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/safe-outputs-pull-requests/#pull-request-creation-create-pull-request
+      text: |
+        safe-outputs:
+          create-pull-request:
+            draft: true
+            max: 1
+            allowed-branches:
+              - "<agent-branch-prefix>/*"
+            fallback-as-issue: false
+    note: "draft is a policy the agent cannot override at runtime, and max is a per-run quota shared by all agents and sub-agents in the run."
+  protectedFiles:
+    verified: "2026-12-05"
+    steps:
+    - "In the workflow's frontmatter, under safe-outputs › create-pull-request and push-to-pull-request-branch, set protected-files: request-review, as in the code below."
+    - "For a workflow that must never change dependency, CI or agent instruction files, set protected-files: blocked instead."
+    - "Remove any exclude entry that lists .github/, a manifest, a lockfile or an engine instruction file such as AGENTS.md or CLAUDE.md."
+    - "Check that .github/workflows/aw.json has no protected_files.exclude entries covering those paths."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    - "In a test run, have the agent change package.json and check that the pull request gets a REQUEST_CHANGES review listing the file."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/safe-outputs-pull-requests/#policy-options
+      text: |
+        safe-outputs:
+          create-pull-request:
+            protected-files: request-review
+          push-to-pull-request-branch:
+            protected-files: request-review
+    note: "request-review is the default, CHANGELOG.md is excluded by default, and an expression that resolves to an unrecognized value is treated as blocked."
+  reviewAllowedEvents:
+    verified: "2026-12-05"
+    steps:
+    - "In the review workflow's frontmatter, under safe-outputs › submit-pull-request-review, set allowed-events: [COMMENT], as in the code below."
+    - "Leave APPROVE out of the list."
+    - "Only where the workflow must block merges, add REQUEST_CHANGES and set supersede-older-reviews: true."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/safe-outputs-pull-requests/#submit-pr-review-submit-pull-request-review
+      text: |
+        safe-outputs:
+          submit-pull-request-review:
+            allowed-events: [COMMENT]
+    note: "GitHub recommends allowed-events: [COMMENT] so that bot reviews stay informative and non-blocking."
+  mergePullRequest:
+    verified: "2026-12-05"
+    steps:
+    - "Search the .md files in .github/workflows/ for a merge-pull-request entry under safe-outputs."
+    - "Remove each merge-pull-request entry, run gh aw compile and commit the .md and .lock.yml files."
+    - "Check that gh aw compile no longer prints the experimental feature warning for merge-pull-request."
+    - "Where a team has an approved exception, require allowed-base-branches with non-default destinations and required-approvers naming people whose accounts and credentials the agent cannot reach."
+    note: "No code block: the recommended state is the key's absence; when configured, the experimental handler always refuses merges to the default branch."
+  manualApproval:
+    verified: "2026-12-05"
+    steps:
+    - "In the repository, click Settings, then in the left sidebar click Environments."
+    - "Click New environment, enter a name for the environment, then click Configure environment."
+    - "Select Required reviewers and enter up to 6 people or teams who approve agent runs."
+    - "Select Prevent self-review, then click Save protection rules."
+    - "In the workflow's frontmatter, under on, set manual-approval to the environment name, as in the first code block."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    - "Start the workflow and check that the activation job waits for a reviewer's approval."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/triggers/#manual-approval-gates-manual-approval
+      text: |
+        on:
+          workflow_dispatch:
+          manual-approval: <environment-name>
+    - lang: bash
+      label: "GitHub REST API, environment with required reviewers"
+      url: https://docs.github.com/en/rest/deployments/environments#create-or-update-an-environment
+      text: |
+        TEAM_ID="<approver-team-id>"
+        gh api --method PUT \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/repos/<owner>/<repo>/environments/<environment-name>" \
+          --input - <<JSON
+        {
+          "prevent_self_review": true,
+          "reviewers": [
+            { "type": "Team", "id": ${TEAM_ID} }
+          ]
+        }
+        JSON
+    - lang: terraform
+      label: "Terraform integrations/github"
+      url: https://registry.terraform.io/providers/integrations/github/latest/docs/resources/repository_environment
+      text: |
+        resource "github_repository_environment" "agent_approval" {
+          repository          = "<repository-name>"
+          environment         = "<environment-name>"
+          prevent_self_review = true
+
+          reviewers {
+            teams = ["<approver-team-id>"]
+          }
+        }
+    note: "Naming an environment without protection rules requires nobody, and an approval does not bind a later checkout to the revision the reviewer inspected."
+  stagedMode:
+    verified: "2026-12-05"
+    steps:
+    - "In a new or changed workflow's frontmatter, add staged: true under safe-outputs, as in the code below."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    - "Run the workflow and open the run's step summary to read the Staged Mode preview of every write it would have made."
+    - "When the previews match what reviewers would accept, remove staged: true, recompile and commit."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/staged-mode/#enabling-staged-mode
+      text: |
+        safe-outputs:
+          staged: true
+          create-pull-request:
+    note: "Staging previews only built-in safe outputs: custom jobs, scripts, external MCP servers, custom credentials and memory persistence still act during a staged run."
+  agentSandbox:
+    verified: "2026-12-05"
+    steps:
+    - "In each workflow's frontmatter, check that sandbox.agent is awf as in the code below, or that sandbox is omitted, which defaults to awf."
+    - "Check that features has no dangerously-disable-sandbox-agent key and that strict is not set to false."
+    - "Keep \"strict\": true in .github/workflows/aw.json so that a disabled sandbox fails compilation."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/sandbox/#coding-agent-sandbox
+      text: |
+        sandbox:
+          agent: awf
+    note: "Turning the sandbox off needs features.dangerously-disable-sandbox-agent: true and strict: false, and is always rejected in strict mode."
+  agentRuntime:
+    verified: "2026-12-05"
+    steps:
+    - "For workflows that only trusted roles can trigger, leave sandbox.agent.runtime unset, which selects docker."
+    - "For workflows that untrusted actors can trigger, such as those with on.roles: all, set runtime: cloud-hypervisor on a GitHub-hosted Ubuntu x86_64 runner, as in the code below."
+    - "Or use runtime: nvx by following GitHub's NVX (preview) section: build the guest layer and download the attested AWF assets in a job listed under on.needs."
+    - "Use docker-sudo-iptables only for a workflow that needs sandbox.agent.allow-host-ports or published Actions service ports."
+    - "Run gh aw compile, which rejects unsupported runtime values and incompatible combinations, and commit the .md and .lock.yml files."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter, untrusted triggers"
+      url: https://github.github.com/gh-aw/reference/agent-runtimes/#cloud-hypervisor-preview
+      text: |
+        sandbox:
+          agent:
+            id: awf
+            runtime: cloud-hypervisor
+    note: "Both microVM runtimes are in preview: cloud-hypervisor needs a GitHub-hosted Ubuntu x86_64 runner with /dev/kvm, and nvx never falls back to another runtime."
+  networkAllowed:
+    verified: "2026-12-05"
+    steps:
+    - "In the workflow's frontmatter, add network.allowed starting with defaults, as in the code below."
+    - "Add your package mirror host, your AI gateway host where you use one, and each host the task needs."
+    - "Leave out bare * and broad wildcard entries."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    - "Run the workflow, then run gh aw audit with its run ID and read the Firewall Analysis section for blocked requests the task needs."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/network/#configuration
+      text: |
+        network:
+          allowed:
+            - defaults
+            - "<package-mirror-host>"
+            - "<ai-gateway-host>"
+            - "<task-host>"
+    note: "Listed domains also match their subdomains, and HTTP MCP servers connect through the MCP gateway outside the agent firewall, so this list does not cover them."
+  hostedWeb:
+    verified: "2026-12-05"
+    steps:
+    - "In a Claude or Codex workflow's frontmatter, under network, add hosted-web with an allowed list of documentation hostnames and max-uses, as in the code below."
+    - "Where the task needs no provider-hosted search or fetch, set hosted-web: false instead."
+    - "Use lowercase hostnames only, and do not combine allowed and blocked in hosted-web."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/network/#hosted-web-tools
+      text: |
+        engine: claude
+        network:
+          allowed:
+            - defaults
+          hosted-web:
+            allowed:
+              - "<documentation-host>"
+            max-uses: 5
+    note: "The hosted-web list is never derived from network.allowed, and when network is configured without hosted-web, gh-aw emits the hosted tools as disabled."
+  bashAllowlist:
+    verified: "2026-12-05"
+    steps:
+    - "In the workflow's frontmatter, under tools, set bash to the exact build, test and git commands the task needs, as in the code below."
+    - "Use a family wildcard such as git:* only for a command family the task needs, and never \":*\"."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/tools/#bash-tool-bash
+      text: |
+        tools:
+          bash: ["<build-command>", "<test-command>", "git status", "git diff"]
+    note: "Without a list the agent gets only the default safe commands, and create-pull-request adds the git checkout, branch, switch, add, rm, commit and merge commands."
+  threatDetectionBlocking:
+    verified: "2026-12-05"
+    steps:
+    - "In the workflow's frontmatter, under safe-outputs, add threat-detection with enabled: true and continue-on-error: false, as in the code below."
+    - "Check that the workflow does not set threat-detection: false, which takes precedence over imported workflows."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/threat-detection/#configuration-options
+      text: |
+        safe-outputs:
+          create-pull-request:
+          threat-detection:
+            enabled: true
+            continue-on-error: false
+    note: "With continue-on-error: false a detected threat, a detector failure or an invalid result fails the detection job and no safe output is applied."
+  threatDetectionSteps:
+    verified: "2026-12-05"
+    steps:
+    - "Pick the secret scanner and static analysis tool your pipeline already trusts, pinned to a version or commit SHA."
+    - "In the workflow's frontmatter, under safe-outputs › threat-detection, add steps that run them against /tmp/gh-aw/threat-detection/aw.patch, as in the code below."
+    - "Make each step exit with an error when its tool reports a finding."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/threat-detection/#advanced-configuration
+      text: |
+        safe-outputs:
+          create-pull-request:
+          threat-detection:
+            steps:
+              - name: Secret scan of the agent's patch
+                run: <secret-scanner-command> /tmp/gh-aw/threat-detection/aw.patch
+              - name: Static analysis of the agent's patch
+                run: <sast-command> /tmp/gh-aw/threat-detection/
+    note: "steps run before the AI analysis and post-steps after it, and both can read aw.patch, agent_output.json and prompt.txt under /tmp/gh-aw/threat-detection/."
+  copilotRequestsWrite:
+    verified: "2026-12-05"
+    steps:
+    - "In your organization, click Settings, then in the sidebar click Copilot, then click Policies."
+    - "Enable \"Copilot CLI\", then enable \"Allow use of Copilot CLI billed to the organization\"."
+    - "In each Copilot-engine workflow's frontmatter, add copilot-requests: write under permissions, as in the code below."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    - "Once runs succeed, delete any COPILOT_GITHUB_TOKEN repository secret, which gh-aw ignores for inference when the permission is set."
+    - "For Claude, Codex or Gemini workflows, configure engine.auth workload identity federation from the gh-aw Authentication reference instead of an API key secret."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/permissions/#special-permission-copilot-requests-write
+      text: |
+        permissions:
+          contents: read
+          copilot-requests: write
+    note: "It needs an organization-owned repository with centralized Copilot billing, and the Actions token can see fewer Copilot models than a member's token."
+  minIntegrity:
+    verified: "2026-12-05"
+    steps:
+    - "In the workflow's frontmatter, under tools.github, set min-integrity: approved, or merged where the agent should read only merged content, as in the code below."
+    - "List known abusive accounts under blocked-users."
+    - "Replace any lockdown: true with min-integrity: approved."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    - "After a run, check its logs for DIFC_FILTERED events to see which items were removed."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/integrity/#configuration-reference
+      text: |
+        tools:
+          github:
+            min-integrity: approved
+            blocked-users:
+              - "<abusive-login>"
+    note: "In private repositories every item counts as approved, so there approved removes nothing and only merged restricts the agent to reviewed content."
+  onRoles:
+    verified: "2026-12-05"
+    steps:
+    - "In the workflow's frontmatter, under on, leave roles unset or set it to [admin, maintainer, write] or a narrower list, as in the code below."
+    - "List each automation account the workflow must accept under on.bots by its login, and leave bots out when there are none."
+    - "Never set roles to all, or include read, on a workflow that has write safe outputs."
+    - "Run gh aw compile and commit the .md and .lock.yml files."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/triggers/#filtering-by-repository-access-roles-onroles-onskip-roles
+      text: |
+        on:
+          issues:
+            types: [opened]
+          roles: [admin, maintainer, write]
+          bots: ["<approved-bot>[bot]"]
+    note: "roles is an exact-match allowlist, so [write] alone rejects admins and maintainers, and strict mode rejects pull_request_target with all or read."
+  actionsLock:
+    verified: "2026-12-05"
+    steps:
+    - "Run gh aw compile, which records each action@version to SHA mapping in .github/aw/actions-lock.json."
+    - "Commit .github/aw/actions-lock.json in the same commit as the workflow .md and .lock.yml files."
+    - "Refresh pins only with gh aw update-actions, or by deleting the file and recompiling with a permissive token, and review the diff in the pull request."
+    - "Close Dependabot pull requests that bump github/gh-aw-actions instead of merging them, since pin updates come from gh aw compile."
+    - "Never edit SHAs in actions-lock.json or the .lock.yml files by hand."
+    note: "GitHub documents no API or policy for this file; committing it lets restricted tokens, such as the Copilot cloud agent's, reuse the reviewed pins."
+  otlpDefaultEndpoint:
+    verified: "2026-12-05"
+    steps:
+    - "Install the extension with gh extension install github/gh-aw and sign in to gh as an organization owner."
+    - "Put the collector's authentication header as key=value in a protected file."
+    - "Run gh aw env otel for your organization as in the code below, which tests an empty traces export before saving anything."
+    - "Check that GH_AW_DEFAULT_OTLP_ENDPOINT and GH_AW_DEFAULT_OTLP_HEADERS now appear as organization Actions secrets."
+    - "Add the collector host to network.allowed in each workflow's frontmatter, recompile and commit."
+    - "Check that no workflow sets observability.otlp: false or its own observability.otlp unless that is approved."
+    - "Run a workflow and check that its spans reach your collector."
+    code:
+    - lang: bash
+      label: "gh aw env otel, organization scope"
+      url: https://github.github.com/gh-aw/reference/open-telemetry/#configure-defaults-in-one-command
+      text: |
+        gh aw env otel --org <org> \
+          --endpoint https://<collector-host> \
+          --headers-stdin --yes < "<otlp-headers-file>"
+    note: "A workflow's own observability.otlp overrides the default entirely, and an endpoint without GH_AW_DEFAULT_OTLP_HEADERS is treated as unconfigured and fails the agent job."
+  artifactRetention:
+    verified: "2026-12-05"
+    steps:
+    - "In your organization, click Settings, then in the \"Security\" section of the sidebar select Secrets and variables, then click Actions."
+    - "Click the Variables tab, then click New organization variable."
+    - "In the Name field enter GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS, and in the Value field enter 90."
+    - "From the Repository access dropdown list, choose All repositories, then click Add variable."
+    - "Check that no repository's .github/workflows/aw.json sets artifact_retention_days, which takes precedence over the variable."
+    code:
+    - lang: bash
+      label: "gh aw env, organization defaults file"
+      url: https://github.github.com/gh-aw/reference/compiler-enterprise-environment-controls/#artifact-retention
+      text: |
+        gh aw env get org-defaults.yml --scope org --org <org>
+        # In org-defaults.yml, keep the existing keys and set:
+        #   default_artifact_retention_days: "90"
+        gh aw env update org-defaults.yml --scope org --org <org> --dry-run
+        gh aw env update org-defaults.yml --scope org --org <org>
+    - lang: terraform
+      label: "Terraform integrations/github"
+      url: https://registry.terraform.io/providers/integrations/github/latest/docs/resources/actions_organization_variable
+      text: |
+        resource "github_actions_organization_variable" "gh_aw_artifact_retention" {
+          variable_name = "GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS"
+          visibility    = "all"
+          value         = "90"
+        }
+    note: "Public repositories allow at most 90 days and private ones 400, and gh aw env update deletes any default left out of the file, so start from gh aw env get."
+  ghAwDisable:
+    verified: "2026-12-05"
+    steps:
+    - "On the on-call workstation, install the extension with gh extension install github/gh-aw and sign in to gh."
+    - "Add the commands in the code below to the on-call runbook as the stop for a misbehaving agent."
+    - "Name a workflow ID to stop one workflow; with no ID, every agentic workflow in the repository is disabled."
+    - "Check that the command exits with status zero, since a nonzero status means a listing, cancellation or disable failed."
+    - "Open the repository's Actions tab and cancel any queued run, which the command does not cover."
+    - "After the incident review, re-enable the workflows with gh aw enable."
+    code:
+    - lang: bash
+      label: "gh aw disable"
+      url: https://github.github.com/gh-aw/setup/cli/#disable
+      text: |
+        # Stop every agentic workflow in the repository and cancel in-progress runs
+        gh aw disable --repo <owner>/<repo>
+
+        # Stop one workflow
+        gh aw disable <workflow-id> --repo <owner>/<repo>
+    note: "Cancellation is acknowledged by GitHub rather than polled to completion, and runs started after the command lists them are not covered."
+  policyAllowCreatePullRequest:
+    verified: "2026-12-05"
+    steps:
+    - "In your organization, click Settings, then in the \"Security\" section of the sidebar select Secrets and variables, then click Actions, and click the Variables tab."
+    - "Check that GH_AW_POLICY_ALLOW_CREATE_PULL_REQUEST is not set, so agent pull requests stay allowed."
+    - "Add the first command in the code below to the incident runbook as the organization-wide stop for agent pull requests."
+    - "In each repository, check the Actions variables for GH_AW_POLICY_ALLOW_CREATE_PULL_REQUEST set to \"true\", which overrides the organization value, and record who approved it."
+    - "To lift the stop, delete the organization variable with the second command."
+    code:
+    - lang: bash
+      label: "GitHub CLI, organization variable"
+      url: https://github.github.com/gh-aw/reference/governance/#disabling-create-pull-request-org-wide
+      text: |
+        # Stop: workflows with safe-outputs.create-pull-request refuse to start their safe-outputs server
+        gh variable set GH_AW_POLICY_ALLOW_CREATE_PULL_REQUEST \
+          --org <org> --visibility all --body "false"
+
+        # Lift the stop
+        gh variable delete GH_AW_POLICY_ALLOW_CREATE_PULL_REQUEST --org <org>
+    note: "Any value other than \"false\", including unset, leaves create-pull-request enabled, and a repository variable wins over the organization's."
+  pullRequestExpires:
+    verified: "2026-12-05"
+    steps:
+    - "In the workflow's frontmatter, under safe-outputs › create-pull-request, set expires: 14, as in the code below."
+    - "Run gh aw compile, which generates .github/workflows/agentics-maintenance.yml, and commit it with the .md and .lock.yml files."
+    - "Check that .github/workflows/aw.json does not list close-expired-entities under maintenance.disabled_jobs."
+    - "Tell reviewers that unchecking the expires line in a pull request's body keeps it open."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/ephemerals/#pull-request-expiration
+      text: |
+        safe-outputs:
+          create-pull-request:
+            expires: 14
+    note: "Expiration applies only to pull requests in the same repository, and the generated maintenance workflow closes them on its schedule, daily for a 14-day expiry."
+  stopAfter:
+    verified: "2026-12-05"
+    steps:
+    - "In a trial or experimental workflow's frontmatter, under on, set stop-after to a deadline such as \"+7d\", as in the code below."
+    - "Run gh aw compile, which sets the deadline from the first compilation's time and keeps it on later recompiles, and commit the .md and .lock.yml files."
+    - "To extend a trial on purpose, run gh aw compile --refresh-stop-time and commit."
+    code:
+    - lang: yaml
+      label: "Workflow frontmatter (.github/workflows/<workflow>.md)"
+      url: https://github.github.com/gh-aw/reference/triggers/#stop-after-configuration-stop-after
+      text: |
+        on:
+          workflow_dispatch:
+          stop-after: "+7d"
+    note: "The smallest unit is hours, so minute-only values such as +30m are rejected; at the deadline new runs are prevented and runs in progress finish."

@@ -1,0 +1,340 @@
+product: toolCopilotChatGithub
+settings:
+  requireSaml:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise from the Enterprises page on GitHub.com and, at the top of the page, click Settings.
+    - Under Settings, click Authentication security.
+    - Under "SAML single sign-on", select Require SAML authentication.
+    - In the Sign on URL field, type the HTTPS single sign-on endpoint from your IdP configuration.
+    - In the Issuer field, type your SAML issuer URL.
+    - Under Public Certificate, paste the certificate your IdP signs SAML responses with.
+    - Click the pencil to the right of the signature and digest methods, then pick the Signature Method and Digest Method your IdP uses.
+    - Click Test SAML configuration and wait for it to succeed.
+    - Click Save, then click Download, Print or Copy to keep the recovery codes.
+    - In your IdP, require MFA in the sign-on policy of the GitHub Enterprise Cloud application.
+    note: These steps are for enterprises with personal accounts; an enterprise with managed users configures SAML on its own Enterprise Managed Users page, and GitHub documents no REST API or Terraform resource for this setting.
+  copilotLicences:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click People, then in the left sidebar click Enterprise teams.
+    - Click Create Enterprise team, enter the name and description, and click Create Enterprise team.
+    - Click the team, click Edit next to its name, and under "Manage members" click Identity provider group.
+    - Click Select group, choose the IdP group that grants Copilot, and click Update team.
+    - At the top of the enterprise page, click Billing and licensing, then in the left sidebar click Licensing.
+    - Click Manage next to "Copilot".
+    - Click the Enterprise Teams tab, then click Assign licenses.
+    - Search for the team, then click Add licenses.
+    code:
+    - lang: bash
+      label: GitHub REST API
+      url: https://docs.github.com/en/enterprise-cloud@latest/rest/copilot/copilot-user-management#add-enterprise-teams-to-the-copilot-subscription-for-an-enterprise
+      text: |
+        gh api --method POST \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/enterprises/<enterprise>/copilot/billing/selected_enterprise_teams" \
+          -f 'selected_enterprise_teams[]=<enterprise-team-name>'
+    note: Syncing a team with an IdP group needs Enterprise Managed Users and a team with no manually added members; the REST endpoint is in public preview.
+  copilotInTheCloud:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click AI controls.
+    - In the sidebar, click Copilot.
+    - Under "Features & clients", click Configure features & clients.
+    - For Copilot in the cloud, select Enabled for selected organizations.
+    - Click Manage organizations, then Select organizations; in the "Copilot in the cloud" dialog select the organizations to enable and click Save.
+    - Tell the owners of the selected organizations, who choose under Settings › Copilot › Cloud which repositories allow the agent.
+    code:
+    - lang: bash
+      label: GitHub REST API
+      url: https://docs.github.com/en/enterprise-cloud@latest/rest/copilot/copilot-coding-agent-management#set-the-coding-agent-policy-for-an-enterprise
+      text: |
+        ENTERPRISE="<enterprise>"
+
+        gh api --method PUT \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/enterprises/$ENTERPRISE/copilot/policies/coding_agent" \
+          -f policy_state=enabled_for_selected_orgs
+
+        gh api --method POST \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/enterprises/$ENTERPRISE/copilot/policies/coding_agent/organizations" \
+          -f 'organizations[]=<org-login>'
+    note: The policy covers chat and cloud sessions on the GitHub website and GitHub Mobile and cloud sandboxes started from Copilot CLI and the app, and replaced the separate cloud agent and Copilot Chat policies.
+  enterpriseAccessRestrictions:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click Settings.
+    - Under Settings, click Authentication security.
+    - In the "Enterprise access restrictions" section, copy the header value shown for your enterprise.
+    - In the same section, select Enable enterprise access restrictions.
+    - On your break-and-inspect proxy, inject the header sec-GitHub-allowed-enterprise with that value into all traffic to github.com/*, api.github.com/* and *.githubcopilot.com.
+    - From the corporate network, sign in to GitHub.com with a personal account and check that it gets a 403 naming your enterprise.
+    note: Needs Enterprise Managed Users and a proxy that can inject headers; the restriction does not cover SSH on port 22 or ssh.github.com, which GitHub says to block outright.
+  baseRepositoryPermissions:
+    verified: '2026-12-05'
+    steps:
+    - Before changing base permissions, give each engagement team access to its own repositories through team repository roles.
+    - In the upper-right corner of GitHub, click your profile picture, click Organizations, and select the organization.
+    - Under your organization name, click Settings.
+    - In the "Access" section of the sidebar, click Member privileges.
+    - Under "Base permissions", select the dropdown menu and choose the none permission level.
+    - Review the changes, then click Change default permission to confirm.
+    code:
+    - lang: bash
+      label: GitHub REST API
+      url: https://docs.github.com/en/rest/orgs/orgs#update-an-organization
+      text: |
+        gh api --method PATCH \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/orgs/<org>" \
+          -f default_repository_permission=none
+    note: Base permissions do not apply to outside collaborators, internal repositories keep a minimum of read even at none, and permissions for private forks are not updated automatically.
+  repositoryClassification:
+    verified: '2026-12-05'
+    steps:
+    - In the upper-right corner of GitHub, click your profile picture, click Organizations, and select the organization.
+    - Under your organization name, click Settings.
+    - In the sidebar, under "Code, planning, and automation", click Repository, then click Custom properties.
+    - Click New property and, in the "Name" field, type data_classification.
+    - Under "Type", select single select and add the allowed values public, internal and client-confidential.
+    - Select Require this property for all repositories and set the default value to client-confidential.
+    - Click Save property.
+    - On the "Set values" tab, select repositories, click Edit properties, choose each one's value and click Save changes.
+    code:
+    - lang: bash
+      label: GitHub REST API
+      url: https://docs.github.com/en/rest/orgs/custom-properties#create-or-update-a-custom-property-for-an-organization
+      text: |
+        gh api --method PUT \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/orgs/<org>/properties/schema/data_classification" \
+          --input - <<'JSON'
+        {
+          "value_type": "single_select",
+          "required": true,
+          "default_value": "client-confidential",
+          "description": "Data classification of the repository's contents",
+          "allowed_values": ["public", "internal", "client-confidential"]
+        }
+        JSON
+
+        gh api --method PATCH \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/orgs/<org>/properties/values" \
+          --input - <<'JSON'
+        {
+          "repository_names": ["<repo>"],
+          "properties": [{ "property_name": "data_classification", "value": "internal" }]
+        }
+        JSON
+    - lang: terraform
+      label: Terraform integrations/github
+      url: https://registry.terraform.io/providers/integrations/github/latest/docs/resources/organization_custom_properties
+      text: |
+        resource "github_organization_custom_properties" "data_classification" {
+          property_name  = "data_classification"
+          value_type     = "single_select"
+          required       = true
+          description    = "Data classification of the repository's contents"
+          default_value  = "client-confidential"
+          allowed_values = ["public", "internal", "client-confidential"]
+        }
+    note: Repositories without an explicit value inherit the default, so a strict default treats new repositories as client-confidential until someone classifies them, and rulesets can target repositories by the property.
+  contentExclusion:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click AI controls.
+    - In the sidebar, click Copilot, then click Content exclusion.
+    - Enter the rules in the code below, with "*" for the secret paths and one repository reference per client-restricted repository, and save them.
+    - In Copilot Chat on GitHub, ask about an excluded file and check that Copilot does not use its content.
+    code:
+    - lang: yaml
+      label: Content exclusion rules (enterprise)
+      url: https://docs.github.com/en/copilot/how-tos/configure-content-exclusion/exclude-content-from-copilot
+      text: |
+        "*":
+          - "*.pem"
+          - "*.key"
+          - "**/.env*"
+          - "secrets*"
+        "<repository-reference>":
+          - "/**"
+    - lang: bash
+      label: GitHub REST API
+      url: https://docs.github.com/en/enterprise-cloud@latest/rest/copilot/copilot-content-exclusion-management#set-copilot-content-exclusion-rules-for-an-enterprise
+      text: |
+        gh api --method PUT \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/enterprises/<enterprise>/copilot/content_exclusion" \
+          --input - <<'JSON'
+        {
+          "*": ["*.pem", "*.key", "**/.env*", "secrets*"],
+          "<repository-reference>": ["/**"]
+        }
+        JSON
+    note: The REST endpoint is in public preview and deletes any comments in the existing rules, and in agents exclusion blocks Copilot tools but might not detect indirect file access.
+  webSearch:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click AI controls.
+    - In the sidebar, click Copilot, then under "Features & clients" click Configure features & clients.
+    - Find Copilot can search the web, select its dropdown menu and click Enabled everywhere.
+    note: The policy covers IDEs and Copilot in the cloud sandboxes, and GitHub documents no REST API or managed-settings key for it.
+  mcpServersInCopilot:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click AI controls.
+    - In the sidebar, click MCP.
+    - Set MCP servers in Copilot to Enabled everywhere.
+    - Restrict which servers run with allowedMcpServers in copilot/managed-settings.json, as in the allowedMcpServers entry.
+    note: The policy alone lets any server run; the managed allowlist is what restricts them, and the policy does not govern the GitHub MCP server in third-party hosts.
+  allowedMcpServers:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise, click AI controls, and on the Agents tab check that "Configuration source" names the organization that owns your .github-private repository.
+    - In that .github-private repository, open copilot/managed-settings.json, or create it.
+    - Add allowedMcpServers with one serverUrl entry per approved remote server and one serverCommand entry per approved local server, as in the code below, and no serverName entries.
+    - Add a serverUrl entry for each Copilot connector you allow, using the connector URLs GitHub lists.
+    - Commit to the default branch, then reload AI controls › Agents and check that no "Copilot settings validation" section appears.
+    - For devices that must hold the list before sign-in, deliver the same key by MDM as a JSON string under HKEY_LOCAL_MACHINE\SOFTWARE\Policies\GitHubCopilot or the com.github.copilot domain, or as managed-settings.json.
+    - After the clients refresh (about an hour, or on restart), start a server not on the list and check that it is blocked.
+    code:
+    - lang: json
+      label: copilot/managed-settings.json
+      url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#allowedmcpservers
+      text: |
+        {
+          "allowedMcpServers": [
+            { "serverUrl": "https://<approved-mcp-host>/*" },
+            { "serverCommand": ["<command>", "<argument>"] },
+            { "serverUrl": "https://api.github.com/copilot-connectors/api/v1/connectors/<connector-id>/mcp" }
+          ]
+        }
+    note: A server must match every source that defines a list, built-in servers such as the GitHub MCP server stay allowed, a malformed list blocks all other servers, and the list does not cover servers defined in custom agent profiles.
+  requirePullRequest:
+    verified: '2026-12-05'
+    steps:
+    - In the upper-right corner of GitHub, click your profile picture, click Organizations, and select the organization.
+    - Under your organization name, click Settings.
+    - In the sidebar, under "Code, planning, and automation", click Repository, then click Rulesets.
+    - Click New ruleset, then click New branch ruleset.
+    - Under "Ruleset name", type a name, then click the enforcement status and select Active.
+    - In the "Target repositories" section, next to "Repository targeting criteria", select All repositories.
+    - In the "Target branches" section, select Add a target and include the default branch.
+    - In the "Branch protections" section, select Require a pull request before merging and set the required approving reviews to at least 1.
+    - Click Create.
+    code:
+    - lang: bash
+      label: GitHub REST API
+      url: https://docs.github.com/en/rest/orgs/rules#create-an-organization-repository-ruleset
+      text: |
+        gh api --method POST \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "/orgs/<org>/rulesets" \
+          --input - <<'JSON'
+        {
+          "name": "default-branch-review",
+          "target": "branch",
+          "enforcement": "active",
+          "conditions": {
+            "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] },
+            "repository_name": { "include": ["~ALL"], "exclude": [] }
+          },
+          "rules": [
+            {
+              "type": "pull_request",
+              "parameters": {
+                "required_approving_review_count": 1,
+                "dismiss_stale_reviews_on_push": false,
+                "require_code_owner_review": false,
+                "require_last_push_approval": false,
+                "required_review_thread_resolution": false
+              }
+            }
+          ]
+        }
+        JSON
+    - lang: terraform
+      label: Terraform integrations/github
+      url: https://registry.terraform.io/providers/integrations/github/latest/docs/resources/organization_ruleset
+      text: |
+        resource "github_organization_ruleset" "default_branch_review" {
+          name        = "default-branch-review"
+          target      = "branch"
+          enforcement = "active"
+
+          conditions {
+            ref_name {
+              include = ["~DEFAULT_BRANCH"]
+              exclude = []
+            }
+            repository_name {
+              include = ["~ALL"]
+              exclude = []
+            }
+          }
+
+          rules {
+            pull_request {
+              required_approving_review_count = 1
+            }
+          }
+        }
+    note: The rule on its own only requires a pull request to be opened, so the approval count of at least 1 is what forces a review.
+  oauthAppAccessRestrictions:
+    verified: '2026-12-05'
+    steps:
+    - In the upper-right corner of GitHub, click your profile picture, click Organizations, and select the organization.
+    - Under your organization name, click Settings.
+    - In the "Third-party Access" section of the sidebar, click OAuth app policy.
+    - Under "Third-party application access policy", click Setup application access restrictions.
+    - Review the information, then click Restrict third-party application access.
+    - For each pending request, click Review next to the application, then click Grant access only for apps you approve.
+    note: New organizations have the restriction on by default, turning it on revokes organization access for every OAuth app and SSH key authorized before, and users can still authorize privileged OAuth apps.
+  fineGrainedPatApproval:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click Policies, then click Personal access tokens.
+    - Select the Fine-grained tokens tab.
+    - Under Require approval of fine-grained personal access tokens, select Require approval.
+    - Click Save.
+    note: Only fine-grained tokens are subject to approval, and they can still read public resources without it, so classic tokens need the separate access restriction.
+  patMaxLifetime:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click Policies, then click Personal access tokens.
+    - Select the Fine-grained tokens tab.
+    - Under Set maximum lifetimes for personal access tokens, set the maximum lifetime to 90 days.
+    - Check Exempt administrators only if SCIM provisioning or automation still runs on an administrator's token.
+    - Click Save.
+    - Select the Tokens (classic) tab, set the maximum lifetime under Set maximum lifetimes for personal access tokens to 90 days, and click Save.
+    note: The policy blocks non-compliant tokens from your organizations without revoking them, organization owners can set a shorter lifetime, and GitHub documents no REST API or Terraform resource for it.
+  auditLogStreaming:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click Settings.
+    - Under "Settings", click Audit log, then under "Audit log" click Log streaming.
+    - Select the Configure stream dropdown and click your SIEM's destination (Amazon S3, Azure Blob Storage, Azure Event Hubs, Datadog, Google Cloud Storage or Splunk).
+    - On the configuration page, enter the destination's endpoint and credentials that the article lists for that provider.
+    - For Splunk, leave Enable SSL verification selected.
+    - Click Check endpoint and wait until GitHub confirms it can write to the destination.
+    - Click Save.
+    note: The stream carries audit and Git events for every organization from the time it is enabled, and the REST endpoint that creates streams needs credentials sealed with the enterprise's stream key, so the steps stay in the UI.
+  usageRecordsStreaming:
+    verified: '2026-12-05'
+    steps:
+    - Navigate to your enterprise and, at the top of the page, click AI controls.
+    - In the sidebar, click Copilot.
+    - In the "Billing & usage" section, enable the Copilot Usage Records Streaming policy.
+    - Check that Settings › Audit log › Log streaming has a stream configured; set one up if not.
+    - In your SIEM, restrict read access on the Copilot agent session events to your investigations team.
+    note: In public preview and only for enterprises on Enterprise Managed Users or GitHub Enterprise Cloud with data residency; GitHub documents no API or Terraform resource for the policy itself.
