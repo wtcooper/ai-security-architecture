@@ -1104,18 +1104,18 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Inspect | aisi | Agent sandbox for RL & evaluation | 2026-11 | 7/12 | Hardware-based Process Isolation, File Analysis, Control Access to AI Models and Data at Rest, System Vulnerability Assessment, Access Policy Administration | 19 | 2026-11-15 |  |
 | Claude Agent SDK | anthropic | Multi-agent workflow | 2026-10 | 23/23 | _none_ | 26 | 2026-12-05 |  |
-| Claude in Chrome (Claude for Chrome) | anthropic | Browser AI agents & extensions | 2026-09 | 16/16 | _none_ | 20 | 2026-11-21 |  |
+| Claude in Chrome (Claude for Chrome) | anthropic | Browser AI agents & extensions | 2026-09 | 16/16 | _none_ | 20 | 2026-12-05 |  |
 | Claude Code | anthropic | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 38 | 2026-12-03 |  |
 | Claude Code on the web (cloud sessions) | anthropic | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 25 | 2026-12-05 |  |
 | Claude Cowork | anthropic | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 29 | 2026-12-05 |  |
 | Claude Cowork in the cloud | anthropic | Coding & desktop session managed agent runtime | 2026-09 | 14/14 | _none_ | 21 | 2026-12-05 |  |
 | Claude (claude.ai) | anthropic | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 29 | 2026-12-03 |  |
 | Claude Desktop (local MCP servers, desktop extensions and device policy) | anthropic | Third-party coding & desktop agents | 2026-10 | 19/19 | _none_ | 27 | 2026-12-05 |  |
-| Claude Duet | anthropic | Persistent managed agents | 2026-10 | 16/16 | _none_ | 8 | 2026-10-30 |  |
-| Claude for Microsoft 365 (Excel, PowerPoint, Word, Outlook add-ins) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 19 | 2026-10-30 |  |
+| Claude Duet | anthropic | Persistent managed agents | 2026-10 | 16/16 | _none_ | 8 | 2026-12-05 |  |
+| Claude for Microsoft 365 (Excel, PowerPoint, Word, Outlook add-ins) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 19 | 2026-12-05 |  |
 | Claude Managed Agents | anthropic | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 38 | 2026-12-05 |  |
 | Claude Ship (Code Review, PR Steward, Claude Approvals) | anthropic | Agentic software factory | 2026-11 | 21/21 | _none_ | 16 | 2026-11-26 |  |
-| Claude Tag (Claude in Slack) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 22 | 2026-10-30 |  |
+| Claude Tag (Claude in Slack) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 22 | 2026-12-05 |  |
 | Amazon Bedrock AgentCore | aws | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 40 | 2026-12-03 |  |
 | Amazon Quick Automate (automation groups, UI agents, custom agents, human-in-the-loop tasks, scheduled and API triggers) | aws | UI/low-code managed agent runtime | 2026-10 | 12/12 | _none_ | 22 | 2026-11-26 |  |
 | Strands Agents | aws | Single agent workflow | 2026-11 | 20/20 | _none_ | 28 | 2026-11-21 |  |
@@ -1131,7 +1131,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | GitHub Copilot CLI | github | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 33 | 2026-12-05 |  |
 | GitHub Copilot cloud agent | github | Coding & desktop session managed agent runtime | 2026-10 | 14/14 | _none_ | 32 | 2026-12-05 |  |
 | GitHub Copilot in editors | github | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 33 | 2026-12-05 |  |
-| GitHub Copilot SDK | github | Multi-agent workflow | 2026-09 | 23/23 | _none_ | 24 | 2026-11-21 |  |
+| Microsoft Copilot SDK (formerly GitHub Copilot SDK) | github | Multi-agent workflow | 2026-12 | 23/23 | _none_ | 24 | 2026-12-05 |  |
 | GitHub MCP server | github | Remote MCP server you publish | 2026-09 | 13/13 | _none_ | 23 | 2026-12-05 |  |
 | Google Agent Development Kit (ADK) | google | Agent-to-agent federation across platforms | 2026-11 | 8/13 | Access Policy Administration, AI Vendor Risk Assessment, Agent Kill Switch and Quarantine, Memory Hardening, Tool and MCP Server Integrity | 13 | 2026-12-05 |  |
 | Gemini Enterprise Agent Platform Agent Runtime (Vertex AI Agent Engine) | google | Managed agent service in your cloud | 2026-09 | 21/21 | _none_ | 34 | 2026-12-03 |  |

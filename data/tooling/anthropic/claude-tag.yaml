@@ -10,6 +10,10 @@
 # trust.anthropic.com renders client-side and was read in a browser.
 # 2026-11-21: claude.com/docs/claude-tag concepts/security-and-data and admins/add-connections (200) name the environment's
 # default level Limited access and allow-all as a * domain entry; the D3-OTF note follows them.
+# 2026-12-05: the Compliance API's remote session endpoints now return Claude Tag transcripts (product_surface
+# claude_tag, beta; platform.claude.com/docs/en/manage-claude/compliance-sessions), so the tracing control and the
+# Activity Feed row say so; Claude Tag Admin sits under Admin permissions › Product controls; the personal-connector
+# review settings are on the Personal connectors tab under Claude's access; guest_policy is also set by the Claude Tag API.
 vendor: anthropic
 family: Claude Tag
 tools:
@@ -821,7 +825,8 @@ tools:
           scopes, Agent Proxy credential creation, rotation and deletion, proxy rules, channel managers, workspace
           pairings); the Activity page Network events tab exports hourly JSON of Agent Proxy calls (no git or MCP
           traffic); Inference hooks (Enterprise) can push each governed transcript to an organisation
-          endpoint; session transcripts are not in the Compliance API or data exports during the beta
+          endpoint; the Compliance API's remote session endpoints return Claude Tag transcripts with their tool
+          calls (product_surface claude_tag, coverage in beta)
         steps:
           - title: Stream control-plane events (Enterprise)
             body:
@@ -835,19 +840,24 @@ tools:
                 Export each hour's Network events JSON from claude.ai/admin-settings/claude-tag/audit and
                 correlate with the service accounts' entries in each tool's audit log.
             url: https://claude.com/docs/claude-tag/admins/audit
+          - title: Pull Claude Tag transcripts (Enterprise, beta)
+            body:
+              - >-
+                With a read:compliance_user_data key, list GET /v1/compliance/apps/sessions/remote, keep the
+                sessions whose product_surface is claude_tag, and store each one's messages.
+            url: https://platform.claude.com/docs/en/manage-claude/compliance-sessions
           - title: Archive transcripts through a hook (Enterprise, beta)
             body:
               - >-
                 Point Inference hooks at an endpoint that stores each transcript and always returns allow.
             url: https://platform.claude.com/docs/en/manage-claude/inference-hooks
         note: >-
-          Partial by the rule: the vendor's exports are control-plane events and network metadata; conversation
-          content and tool calls leave only through an archival hook the organisation builds, which misses
-          requests while the circuit breaker is tripped, those outside the rollout percentage and system prompts,
-          or not at all on Team. The network export is a per-hour console download without git or MCP traffic,
+          Partial by the rule: on Enterprise the Compliance API returns control-plane events and Claude Tag
+          transcripts with tool calls (coverage in beta), and an archival hook can store each transcript as it
+          runs; on Team neither exists. The network export is a per-hour console download without git or MCP traffic,
           there is no per-action log of who asked, and a member's Home tab Disconnect or a deletion started in
           Slack is not in the audit log.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
         migration:
           from:
             - capabilityAuditLogging
@@ -1015,7 +1025,7 @@ tools:
         verified: "2026-10-30"
       - id: claudeTagAdmin
         name: Claude Tag Admin
-        where: claude.ai Organization settings › Roles › role › Admin permissions › Product admin
+        where: "claude.ai Organization settings › Roles › role › Admin permissions › Product controls › Claude Tag Admin"
         setVia: [adminConsole, identityProvider]
         area: identity
         recommended: Can manage for a named few on the team that owns Claude Tag; channel managers for single channels
@@ -1024,11 +1034,11 @@ tools:
         mitigations: [D3-APA]
         requires: Enterprise
         url: https://claude.com/docs/claude-tag/admins/restrict-access
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: guestChannels
         name: How should Claude work in channels with guests
         where: claude.ai/admin-settings/claude-tag › Claude's access › Channels › Slack (or a workspace or channel) › Advanced › Access
-        setVia: [adminConsole]
+        setVia: ["adminConsole", "apiCli"]
         area: sharing
         default: Restrict
         recommended: Restrict on the Slack page; Channel only on a client channel whose team asks, with nothing sensitive attached to it
@@ -1036,7 +1046,7 @@ tools:
         why: Guests and Slack Connect partners can read what Claude posts and direct it; Restrict keeps them away, and Channel only drops inherited bundles, memory and search.
         mitigations: [AML.M0028, cap-data-access-governance, cap-input-guardrails]
         url: https://claude.com/docs/claude-tag/admins/restrict-access
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: blockedChannelPatterns
         name: Blocked channel patterns
         where: claude.ai/admin-settings/claude-tag › Claude's access › Channels › Slack (or a workspace) › Advanced › Channels
@@ -1139,7 +1149,7 @@ tools:
         verified: "2026-10-30"
       - id: requireHumanReview
         name: Require human review of every message
-        where: claude.ai/admin-settings/claude-tag › Personal connectors › Edit
+        where: "claude.ai/admin-settings/claude-tag › Claude's access › Personal connectors"
         setVia: [adminConsole]
         area: data
         default: "Off"
@@ -1149,10 +1159,10 @@ tools:
         mitigations: [cap-sensitive-data-redaction, AML.M0029]
         requires: Enterprise
         url: https://claude.com/docs/claude-tag/concepts/personal-connectors
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: additionalTopics
         name: Additional topics (Sensitive information requiring review)
-        where: claude.ai/admin-settings/claude-tag › Personal connectors › Edit
+        where: "claude.ai/admin-settings/claude-tag › Claude's access › Personal connectors"
         setVia: [adminConsole]
         area: data
         default: Anthropic's examples only
@@ -1160,7 +1170,7 @@ tools:
         why: Personal-connector results touching those topics are held for the requester's review instead of posting to the channel.
         mitigations: [cap-sensitive-data-redaction]
         url: https://claude.com/docs/claude-tag/concepts/personal-connectors
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: inferenceHooks
         name: Inference hooks
         where: claude.ai Organization settings › Data and privacy › Inference hooks
@@ -1192,11 +1202,11 @@ tools:
         area: audit
         default: "Off"
         recommended: On, pulled into your SIEM
-        why: Bindings, Slack access scopes, connector credentials and proxy rules (ccr_agent_* events) reach the SIEM; Claude Tag transcripts are not in the Compliance API during the beta.
+        why: "Bindings, Slack access scopes, connector credentials and proxy rules (ccr_agent_* events) reach the SIEM; Claude Tag transcripts come from the Compliance API's remote session endpoints (product_surface claude_tag, beta)."
         mitigations: [cap-agent-tracing, cap-agent-tool-registry]
         requires: Enterprise
         url: https://platform.claude.com/docs/en/api/compliance/activities/list
-        verified: "2026-10-30"
+        verified: "2026-12-05"
     sources:
       - title: Claude Tag overview
         url: https://claude.com/docs/claude-tag/overview

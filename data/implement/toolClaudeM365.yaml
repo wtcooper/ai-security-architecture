@@ -1,0 +1,295 @@
+product: toolClaudeM365
+settings:
+  deployAddinAssignment:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft 365 admin center, select ... Show all, then Settings › Integrated apps."
+      - "Select the Add-ins link near the top of the Integrated apps page, then Deploy Add-in at the top of the page."
+      - "Select Next on the Deploy a new add-in wizard."
+      - "Choose Office Store, select Claude for Microsoft 365 and accept the terms; where Let users access the Office Store is off, choose to provide a URL for the manifest, enter https://pivot.claude.ai/manifest-excel.xml and select Upload."
+      - "On the next page, select Specific users/groups and use the Search box to add the Entra groups rolled out to Claude."
+      - "Select Deploy and wait for the green checkmark."
+      - "With the Office Store off, run the wizard again for https://pivot.claude.ai/manifest-powerpoint.xml and https://pivot.claude.ai/manifest-word.xml, choosing the same groups each time."
+      - "Repeat the wizard for Claude for Outlook with the same groups."
+    code:
+      - lang: powershell
+        label: Centralized Deployment PowerShell
+        url: https://learn.microsoft.com/en-us/microsoft-365/enterprise/use-the-centralized-deployment-powershell-cmdlets-to-manage-add-ins
+        text: |
+          Install-Module -Name O365CentralizedAddInDeployment
+          Import-Module -Name O365CentralizedAddInDeployment
+          Connect-OrganizationAddInService
+          # Claude for Microsoft 365 (Excel, PowerPoint, Word); Claude for Outlook is WA200010724.
+          # With the Office Store off, run New-OrganizationAddIn -ManifestPath '<manifest-url>' -Locale 'en-US' instead,
+          # once each for https://pivot.claude.ai/manifest-excel.xml, manifest-powerpoint.xml and manifest-word.xml.
+          New-OrganizationAddIn -AssetId 'WA200010725' -Locale 'en-US' -ContentMarket 'en-US'
+          # Take the add-in's ProductId from Get-OrganizationAddIn
+          Set-OrganizationAddInAssignments -ProductId '<product-id>' -Add -Members '<claude-group-email>'
+    note: "The cmdlets sign in with Global Admin credentials, deployment can take up to 72 hours, and the Integrated apps page does not recognize admin roles activated through Entra PIM, so deploy from an account whose role is permanently active."
+  officeStoreAccess:
+    verified: "2026-12-05"
+    steps:
+      - "First deploy Claude for Excel, PowerPoint and Word from Anthropic's custom manifests (https://pivot.claude.ai/manifest-excel.xml, manifest-powerpoint.xml and manifest-word.xml) through Integrated apps, as Anthropic's pages direct where this setting is off."
+      - "Sign in to the Microsoft 365 admin center, select ... Show all, then Settings › Org settings."
+      - "With Services selected, select User owned apps and services."
+      - "Clear Let users access the Office Store."
+      - "Select Save."
+    note: "The setting does not reach Outlook add-ins, which the Exchange user roles govern, and it also stops users sideloading add-ins from a network share."
+  outlookAddinUserRoles:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Exchange admin center with an account assigned the Role Management role."
+      - "Go to Roles › User Roles."
+      - "Double-click Default Role with Add-Ins Management to open the Edit window."
+      - "Select Manage permissions under Permissions to open the Default Role Assignment Policy page."
+      - "Under Other roles, deselect My Custom Apps, My MarketPlace Apps and My ReadWriteMailbox Apps."
+      - "Select Save changes."
+      - "In Exchange Online PowerShell, run Get-ManagementRoleAssignment -Role \"My Marketplace Apps\" -GetEffectiveUsers and check who still holds it."
+    note: "A user who holds even a single admin role, such as Security Reader, can still download add-ins after this change, so admins need separate day-to-day accounts."
+  graphAdminConsent:
+    verified: "2026-12-05"
+    steps:
+      - "Once Claude for Outlook is approved, have a Global Administrator or Cloud Application Administrator, signed in to your tenant, open the admin consent link on Anthropic's Outlook page for client ID c2995f31-11e7-4882-b7a7-ef9def0a0266."
+      - "Check that the permissions screen lists Mail.ReadWrite, Calendars.Read, User.Read and offline_access, then select Accept."
+      - "Where policy forbids consent to a multi-tenant app, skip the link: in the Entra admin center, go to App registrations and create a registration with Accounts in this organizational directory only."
+      - "Under Authentication, add a Single-page application platform with redirect URI brk-multihub://pivot.claude.ai and, in Advanced settings, set Allow public client flows to Yes."
+      - "Under API permissions, add the Microsoft Graph delegated permissions Mail.ReadWrite, Calendars.Read, User.Read and offline_access, then select Grant admin consent."
+      - "Copy the client ID from the Overview page and, in the Outlook manifest, add &amp;graph_client_id=<client-id> at the end of every URL that starts https://pivot.claude.ai/?m=."
+      - "Upload and deploy the edited manifest from Microsoft 365 admin center › Settings › Integrated apps."
+    note: "Anthropic documents a consent link and a manifest edit for this grant rather than a Graph request; the grant takes effect at once, and with your own app no Microsoft permissions prompt appears."
+  entraAssignmentRequired:
+    verified: "2026-12-05"
+    steps:
+      - "Sign in to the Microsoft Entra admin center as at least a Cloud Application Administrator and browse to Entra ID › Enterprise apps › All applications."
+      - "Search for the add-in's application (client ID c2995f31-11e7-4882-b7a7-ef9def0a0266, or your own) and select it."
+      - "Select Users and groups, then Add user/group."
+      - "On the Add Assignment pane, select None Selected under Users and groups, select the groups the add-in is deployed to and choose Select."
+      - "Select Assign."
+      - "Once the groups are assigned, select Properties, set Assignment required? to Yes and select Save."
+    code:
+      - lang: powershell
+        label: Graph PowerShell, assign the deployment group
+        url: https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal
+        text: |
+          Connect-MgGraph -Scopes "Application.ReadWrite.All", "AppRoleAssignment.ReadWrite.All"
+          $groupId = "<claude-group-object-id>"
+          $sp = Get-MgServicePrincipal -Filter "appId eq '<add-in-app-id>'"
+          # <default-access-app-role-id>: the all-zero Default Access id on this page, used when $sp.AppRoles is empty
+          $params = @{
+            "PrincipalId" = $groupId
+            "ResourceId"  = $sp.Id
+            "AppRoleId"   = "<default-access-app-role-id>"
+          }
+          New-MgGroupAppRoleAssignment -GroupId $groupId -BodyParameter $params
+      - lang: powershell
+        label: Graph PowerShell, Assignment required
+        url: https://learn.microsoft.com/en-us/graph/api/serviceprincipal-update?view=graph-rest-1.0
+        text: |
+          Connect-MgGraph -Scopes "Application.ReadWrite.All", "AppRoleAssignment.ReadWrite.All"
+          $appId = "<add-in-app-id>"   # c2995f31-11e7-4882-b7a7-ef9def0a0266, or your own app
+          $sp = Get-MgServicePrincipal -Filter "appId eq '$appId'"
+          $params = @{
+            appRoleAssignmentRequired = $true
+          }
+          Update-MgServicePrincipal -ServicePrincipalId $sp.Id -BodyParameter $params
+    note: "Group-based assignment needs Entra ID P1 or P2 and does not cascade to nested groups, and Global Administrators can still sign in whatever Assignment required says."
+  entraEnabledForSignIn:
+    verified: "2026-12-05"
+    steps:
+      - "Day to day, check that Enabled for users to sign-in? shows Yes on the add-in application's Properties page in Entra ID › Enterprise apps › All applications."
+      - "In an incident, sign in as at least a Cloud Application Administrator, open the application's Properties, select No for Enabled for users to sign-in? and select Save."
+      - "After reviewing why it was disabled, set it back to Yes and select Save."
+    code:
+      - lang: powershell
+        label: Graph PowerShell, incident switch-off
+        url: https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/disable-user-sign-in-portal
+        text: |
+          Connect-MgGraph -Scopes "Application.ReadWrite.All"
+          $appId = "<add-in-app-id>"   # c2995f31-11e7-4882-b7a7-ef9def0a0266, or your own app
+          $servicePrincipal = Get-MgServicePrincipal -Filter "appId eq '$appId'"
+          Update-MgServicePrincipal -ServicePrincipalId $servicePrincipal.Id -AccountEnabled:$false
+    note: "No sets the service principal's accountEnabled to false in this tenant only, and the enterprise app then shows Deactivated."
+  requireSso:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, open claude.ai Organization settings › Organization and access (claude.ai/admin-settings/organization)."
+      - "In the Domains section, click Add or edit domains, add each company domain with the + button and click Save."
+      - "Click Verify next to each domain, enter the domain and click Continue, then add the TXT record value that begins with anthropic-domain-verification- at your DNS provider."
+      - "Click Refresh until each domain shows the green Verified badge."
+      - "In the Authentication section, click Setup SSO and follow the WorkOS setup guide for your identity provider."
+      - "At the end of the guide, run Test Single Sign-on and confirm it reports no errors."
+      - "In your IdP, assign the Anthropic app to every person and group that uses Claude."
+      - "In your IdP, apply a sign-on policy to the Anthropic app that requires MFA."
+      - "Back in the Authentication section, toggle on Require SSO for Claude."
+    note: "Anthropic documents no API for this: the SSO connection is made through the WorkOS flow in the admin console, and MFA is enforced by your IdP, not by Claude."
+  userProvisioning:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open Organization settings › Organization and access (claude.ai/admin-settings/organization) and find User provisioning."
+      - "Click Setup SCIM next to SCIM directory sync and follow the WorkOS setup guide, copying its values into your IdP's Anthropic application."
+      - "In your IdP, assign the group that grants Claude to the Anthropic application, with everyone who needs access in it."
+      - "Select SCIM directory sync."
+      - "Click Save changes, review the preview of how many users will be removed, and confirm."
+      - "Turn on Enable group mappings."
+      - "Click Add next to each role and select the IdP group for it, including a group mapped to Owner that contains you."
+      - "Click Save changes."
+    note: "SCIM is configured through the WorkOS flow and your IdP; Anthropic documents no SCIM endpoint or attribute mapping of its own, and the Primary Owner is exempt from SCIM removal."
+  restrictOrgCreation:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open Organization settings › Organization and access."
+      - "In the Domains section, check that each domain shows Verified."
+      - "Under Security, toggle on Restrict organization creation."
+    note: "Console setting only; the toggle appears only once a domain is verified."
+  migrateAccounts:
+    verified: "2026-12-05"
+    steps:
+      - "On Organization settings › Organization and access, check that the domain shows Verified, Restrict organization creation is on, Require SSO for Claude is on and the provisioning mode is JIT or SCIM."
+      - "Scroll down to Security and toggle Migrate accounts using your domain on."
+      - "In the preview of affected accounts, export the list as a CSV."
+      - "Compare the accounts marked as not in your IdP with your IdP and add everyone who needs access there."
+      - "Read the one-way warning and confirm to start the 30-day migration window."
+    note: "Cannot be reversed and has no documented API; anyone not in your IdP by the deadline loses their personal account and its data."
+  tenantRestrictions:
+    verified: "2026-12-05"
+    steps:
+      - "In claude.ai, open Organization settings › Organization and access and scroll to the bottom of the page to copy the Organization ID."
+      - "In your TLS-inspecting proxy, create a rule named Claude Tenant Restriction for claude.ai, api.anthropic.com, claude.com and anthropic.com."
+      - "Set the rule's Action to Inject Header."
+      - "Set Header Name to anthropic-allowed-org-ids and Header Value to your organization UUID (comma-separated, no spaces, for more than one)."
+      - "Set the rule to overwrite the header on every request rather than add it only if absent."
+      - "Turn on TLS inspection for those four hosts."
+      - "Apply the rule to the traffic of managed devices."
+      - "From the corporate network, sign in with a personal account and check that Claude returns 403 with error_code tenant_restriction_violation."
+    note: "Anthropic documents the header and its format, not a configuration for any proxy product, so the rule is written in your proxy's own policy (Cato, Cloudflare Gateway, Island, Netskope, Prisma Access, Zscaler and others are listed as supported)."
+  letClaudeWorkAcrossApps:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, go to claude.ai Organization settings › Office agents."
+      - "Turn Let Claude work across apps off."
+    note: "Console setting with no documented API; members' per-device Let Claude work across files toggle starts off on Team and Enterprise plans."
+  connectorToolPolicy:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner, open Organization settings › Connectors."
+      - "Select a connector and open its Tools tab (connect the service to your own account first if no tools are listed)."
+      - "For the write/delete tools category, or each send, create, update and delete tool, select Needs approval."
+      - "For each tool no one uses, select Blocked."
+      - "Repeat for every connector in the list."
+    note: "Anthropic documents no API for the tool policy; it is the ceiling over every role grant and member choice."
+  inferenceHooks:
+    verified: "2026-12-05"
+    steps:
+      - "As an Owner or Primary Owner, open Organization settings › Data and privacy and turn on Allow for your organization in the Inference hooks section."
+      - "Open the Inference hooks section to reach the Data and privacy / Inference hooks settings page."
+      - "Click Configure, enter your AI security server's https:// Endpoint URL and click Next."
+      - "Copy the signing secret, which is shown once, into your secrets store and click Next."
+      - "Add the Custom request headers your server authenticates with, click Test connection, then click Save."
+      - "Under Failure handling, set Mode to Shadow mode."
+      - "Under Rollout, set Requests inspected (%) to 100."
+      - "Turn on Enforce verdicts and confirm, leaving Validate tool calls on."
+      - "After the monitor-only period, set Mode to Block the request or Allow the request, either of which enforces deny verdicts."
+    note: "Configured only in the console, with no documented API; Block the request fails closed when your server cannot answer, and Allow the request lets those requests through uninspected."
+  accessPolicies:
+    verified: "2026-12-05"
+    steps:
+      - "In Security & Compliance PowerShell, run Connect-IPPSSession, then Get-Label, and note the Guid of each of your most restricted labels and of each of their sublabels."
+      - "Write one deny statement for addin.access on open_file, listing those GUIDs as mip_label_guid identifiers, as in the code below."
+      - "Run /claude-for-msft-365-install:access-policies, or /claude-for-msft-365-install:manifest, to put the array into the custom manifest as access_policies."
+      - "Where a bootstrap endpoint serves the add-in, return the same statements as a native access_policies array in its response, repeating any org-wide statements."
+      - "Raise the number in the manifest's <Version> element."
+      - "Upload the manifest in Microsoft 365 admin center › Settings › Integrated apps and deploy it to the same groups."
+      - "Open a file carrying one of the labels and check that the add-in does not run on it."
+    code:
+      - lang: json
+        label: access_policies value
+        url: https://github.com/anthropics/financial-services/blob/main/claude-for-msft-365-install/commands/access-policies.md
+        text: |
+          [
+            {
+              "effect": "deny",
+              "action": "addin.access",
+              "resource": {
+                "type": "open_file",
+                "identifiers": [
+                  { "type": "mip_label_guid", "equals": "<restricted-label-guid>" },
+                  { "type": "mip_label_guid", "equals": "<restricted-sublabel-guid>" }
+                ],
+                "description": "<label name>"
+              }
+            }
+          ]
+    note: "A label GUID matches only that label, not its sublabels, and the statement keys on the label, so an unlabelled copy still passes and a labelled file can still be attached in another document unless a file.upload statement also denies it."
+  disabledFeatures:
+    verified: "2026-12-05"
+    steps:
+      - "Generate the custom manifest with /claude-for-msft-365-install:manifest, or open the one you deploy."
+      - "Add disabled_features=permission_mode.dangerously_always_allow to the https://pivot.claude.ai/ URL in both SourceLocation and the Taskpane.Url resource, writing each & as &amp;."
+      - "Raise the number in the manifest's <Version> element."
+      - "Upload the manifest in Microsoft 365 admin center › Settings › Integrated apps and deploy it to the same groups."
+      - "Where a bootstrap endpoint returns disabled_features for a user, include the same slug in that JSON array, as in the code below."
+    code:
+      - lang: json
+        label: Bootstrap endpoint response
+        url: https://claude.com/docs/office-agents/third-party-platforms#admin-feature-controls
+        text: |
+          {
+            "disabled_features": ["permission_mode.dangerously_always_allow"]
+          }
+    note: "A bootstrap list replaces the manifest's list for that user rather than adding to it, and no slug removes a connector's Always allow button; addin.access in the same key is the kill switch."
+  gatewayAuthSource:
+    verified: "2026-12-05"
+    steps:
+      - "In your Entra app registration, add the Azure Cognitive Services delegated permission user_impersonation and grant admin consent."
+      - "Register the add-in's redirect URI on that app as Anthropic's Use your own Entra app instead section describes."
+      - "Grant the users or groups who will sign in the Cognitive Services User role on the Foundry resource."
+      - "In the manifest URL, set azure_resource_name, entra_sso=1, graph_client_id to the app's client ID, entra_scope=https://cognitiveservices.azure.com/.default and gateway_auth_source=entra, with no azure_api_key."
+      - "Raise the number in the manifest's <Version> element, then upload and deploy it from Microsoft 365 admin center › Settings › Integrated apps."
+      - "For an LLM gateway, put bootstrap_url in the manifest instead of gateway_token and return each user's token, with its expiry, from the bootstrap endpoint."
+    note: "These are manifest parameters with no API, and neither an Entra claim nor a bootstrap response can set gateway_auth_source, entra_sso, graph_client_id or entra_scope, so they stay in the manifest."
+  otlpEndpoint:
+    verified: "2026-12-05"
+    steps:
+      - "Run an OpenTelemetry Collector whose OTLP HTTP receiver answers CORS preflights from https://pivot.claude.ai, allowing Content-Type and the headers you configure, and forwards to your SIEM."
+      - "On a Claude Enterprise organization, go to claude.ai Organization settings › Office agents."
+      - "Set otlp_endpoint to the collector's https:// base URL, without /v1/traces."
+      - "Set otlp_headers to the collector's authentication header in key1=value1 format."
+      - "On a third-party platform deployment, return the same keys from your bootstrap endpoint, as in the code below, or add them to the manifest URL with otlp_headers after #."
+      - "Restrict access to the collector and its data store as you would for client content."
+    code:
+      - lang: json
+        label: Bootstrap endpoint response
+        url: https://claude.com/docs/office-agents/opentelemetry#direct-provider-deployments
+        text: |
+          {
+            "otlp_endpoint": "https://<collector-host>",
+            "otlp_headers": "Authorization=Bearer <collector-token>"
+          }
+    note: "Spans sent to your own collector carry prompt text, tool inputs and outputs and document URLs unfiltered, and the add-in sends nothing to a collector address it refuses."
+  complianceApi:
+    verified: "2026-12-05"
+    steps:
+      - "As the primary owner, open claude.ai Organization settings › API and enable the Compliance API by accepting the EFS and Enterprise Data Controls terms."
+      - "In the Keys section, click Create key and name it."
+      - "Select read:compliance_user_data and click Create."
+      - "Copy the secret, which starts with sk-ant-api01- and is shown once, into your secrets manager."
+      - "Point your eDiscovery or SIEM collector at the local session endpoints, keeping the sessions whose product_surface starts with office_agents."
+      - "Fetch each kept session's transcript from its /messages endpoint."
+    code:
+      - lang: bash
+        label: Compliance API, list local sessions
+        url: https://platform.claude.com/docs/en/manage-claude/compliance-sessions
+        text: |
+          # Compliance Access Key with read:compliance_user_data
+          # Keep sessions whose product_surface is office_agents/excel, /powerpoint, /word
+          # or /outlook, then fetch each transcript from
+          # /v1/compliance/apps/sessions/local/<session-id>/messages;
+          # while next_page is not null, repeat with --data-urlencode "page=<next_page>";
+          # deduplicate sessions and messages on id
+          curl --fail-with-body -sS -G \
+            "https://api.anthropic.com/v1/compliance/apps/sessions/local" \
+            -H "x-api-key: $ANTHROPIC_COMPLIANCE_ACCESS_KEY" \
+            -H "anthropic-version: 2026-10-21" \
+            --data-urlencode "updated_at.gte=<a-few-minutes-before-previous-run-start>" \
+            --data-urlencode "limit=100"
+    note: "A bare office_agents value can also be one of the Google add-ins, so do not count it as Claude for Microsoft 365."
