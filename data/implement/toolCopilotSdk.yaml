@@ -1,0 +1,678 @@
+product: toolCopilotSdk
+settings:
+  clientMode:
+    verified: "2026-12-05"
+    steps:
+    - "Upgrade to @microsoft/copilot-sdk 2.x (Python: microsoft-copilot-sdk), because @github/copilot-sdk is deprecated."
+    - "Construct the client with mode: \"empty\" as in the code below; v2 requires mode and has no default."
+    - "For a runtime the SDK owns, give runtime.baseDirectory or sessionFs, because empty mode refuses to start without one."
+    - "On every createSession and resumeSession call, pass tools.availableTools naming the tools the session may use."
+    - "Do not use mode: \"coding-agent\" on any server that runs sessions for more than one user."
+    code:
+    - lang: typescript
+      label: "CopilotClient in empty mode (TypeScript)"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/setup/multi-tenancy.md
+      text: |
+        import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
+
+        const client = new CopilotClient({
+            mode: "empty",
+            runtime: RuntimeConnection.forDefault({
+                baseDirectory: "/var/lib/<app>/copilot/<runtime-id>",
+                sessionIdleTimeoutSeconds: 900,
+            }),
+        });
+    - lang: python
+      label: "CopilotClient in empty mode (Python)"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/setup/multi-tenancy.md
+      text: |
+        from copilot import CopilotClient, RuntimeConnection
+
+        client = CopilotClient(
+            mode="empty",
+            runtime=RuntimeConnection.for_tcp("<runtime-host>", 4321),
+        )
+    note: "In v2 the old default \"copilot-cli\" is named \"coding-agent\", and empty mode also turns off custom instructions, built-in skills, memory and the cross-session store unless a session opts back in."
+  availableTools:
+    verified: "2026-12-05"
+    steps:
+    - "On each createSession and resumeSession call, add a tools object as in the code below."
+    - "Set tools.availableTools to source-qualified patterns: custom:<name> for your tools, mcp:<tool-wire-name> for each MCP tool and builtin:<name> for each built-in."
+    - "Add only the built-ins the agent needs, by name; BuiltInTools.Isolated lists the built-ins that never reach outside the session."
+    - "Set tools.excludedTools to the write and shell tools a read-only session must never get."
+    - "Do not pass a bare \"*\"; the SDK rejects it."
+    code:
+    - lang: typescript
+      label: "tools.availableTools / excludedTools"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/src/toolSet.ts
+      text: |
+        import { ToolSet } from "@microsoft/copilot-sdk";
+
+        const session = await client.createSession({
+            tools: {
+                availableTools: new ToolSet()
+                    .addBuiltIn("<built-in-tool-name>") // for example a name from BuiltInTools.Isolated
+                    .addCustom("<tool-name>")
+                    .addMcp("<mcp-tool-wire-name>"),
+                excludedTools: ["mcp:<mcp-write-tool-wire-name>"],
+            },
+        });
+    note: "An exclusion always wins over availableTools, and mcp:<name> matches an MCP tool's wire name, such as github-list_issues, not a server name."
+  onPermissionRequest:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession and resumeSession, set permissions.onRequest to your own handler as in the code below; v1 called it onPermissionRequest."
+    - "Return { kind: \"no-result\" } when the request's managedApprovalRequired is true, so a person answers it."
+    - "Return { kind: \"reject\", feedback } for each request kind your application never allows, such as shell."
+    - "Approve other kinds only after checking the command, path or URL the request carries."
+    - "End with a default case that rejects any kind you do not recognize."
+    - "Remove approveAll from production code."
+    code:
+    - lang: typescript
+      label: "permissions.onRequest custom handler"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/README.md#custom-permission-handler
+      text: |
+        import type { PermissionRequest, PermissionRequestResult } from "@microsoft/copilot-sdk";
+
+        const session = await client.createSession({
+            permissions: {
+                onRequest: (request: PermissionRequest): PermissionRequestResult => {
+                    if ("managedApprovalRequired" in request && request.managedApprovalRequired === true) {
+                        // Leave the request pending for a person to confirm.
+                        return { kind: "no-result" };
+                    }
+                    switch (request.kind) {
+                        case "shell":
+                            return { kind: "reject", feedback: "Shell commands are not allowed." };
+                        case "custom-tool":
+                            return { kind: "approve-once" };
+                        default:
+                            return { kind: "reject", feedback: "Not permitted in this application." };
+                    }
+                },
+            },
+        });
+    note: "Without a handler, requests are emitted as events and stay pending until your code resolves them, and approveAll throws when github.fetchManagedSettings is true."
+  onPreToolUse:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession and resumeSession, add hooks.handlers.onPreToolUse; v1 took it as hooks.onPreToolUse."
+    - "In the handler, read input.toolName and input.toolArgs, and resolve any path argument before comparing it with the allowed directories."
+    - "Return permissionDecision \"deny\" with a permissionDecisionReason for secret paths and unapproved hosts, as in the code below."
+    - "Return permissionDecision \"ask\" for calls a person must confirm."
+    - "Return modifiedArgs, keeping the tool's argument schema, to strip credentials from arguments."
+    - "Return permissionDecision \"allow\" explicitly for everything else."
+    code:
+    - lang: typescript
+      label: "hooks.handlers.onPreToolUse"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/hooks/pre-tool-use.md
+      text: |
+        import path from "node:path";
+
+        const ALLOWED_DIRECTORIES = ["<workspace-root>"].map((dir) => path.resolve(dir));
+
+        const session = await client.createSession({
+            hooks: {
+                handlers: {
+                    onPreToolUse: async (input) => {
+                        const args = (input.toolArgs ?? {}) as { path?: unknown };
+                        if (typeof args.path === "string") {
+                            const target = path.resolve(args.path);
+                            const inside = ALLOWED_DIRECTORIES.some(
+                                (dir) => target === dir || target.startsWith(dir + path.sep),
+                            );
+                            if (!inside) {
+                                return {
+                                    permissionDecision: "deny",
+                                    permissionDecisionReason: `Access to '${args.path}' is not permitted.`,
+                                };
+                            }
+                        }
+                        return { permissionDecision: "allow" };
+                    },
+                },
+            },
+        });
+    note: "The hook runs inline before every tool call, so keep it fast, and returning nothing lets the call proceed."
+  onPostToolUse:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession and resumeSession, add hooks.handlers.onPostToolUse; v1 took it as hooks.onPostToolUse."
+    - "In the handler, redact secrets and personal data from input.toolResult.textResultForLlm and sessionLog, as in the code below."
+    - "For web-fetch and MCP tool results, send the text to your content-screening service in the same handler."
+    - "Return { modifiedResult } with the cleaned or screened result whenever anything changed."
+    - "Add hooks.handlers.onPostToolUseFailure to observe failed tool calls."
+    code:
+    - lang: typescript
+      label: "hooks.handlers.onPostToolUse redaction"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/hooks/post-tool-use.md
+      text: |
+        const SENSITIVE_PATTERNS = [
+            /api[_-]?key["\s:=]+["']?[\w-]+["']?/gi,
+            /password["\s:=]+["']?[\w-]+["']?/gi,
+            /secret["\s:=]+["']?[\w-]+["']?/gi,
+        ];
+
+        const redact = (text: string) =>
+            SENSITIVE_PATTERNS.reduce((result, pattern) => result.replace(pattern, "[REDACTED]"), text);
+
+        const session = await client.createSession({
+            hooks: {
+                handlers: {
+                    onPostToolUse: async (input) => {
+                        const { textResultForLlm, sessionLog } = input.toolResult;
+                        const redacted = {
+                            ...input.toolResult,
+                            textResultForLlm: redact(textResultForLlm),
+                            sessionLog: sessionLog && redact(sessionLog),
+                        };
+                        if (redacted.textResultForLlm !== textResultForLlm || redacted.sessionLog !== sessionLog) {
+                            return { modifiedResult: redacted };
+                        }
+                        return undefined;
+                    },
+                },
+            },
+        });
+    note: "onPostToolUse fires only for successful tool executions, and onPostToolUseFailure receives an error string rather than the result object."
+  onUserPromptSubmitted:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession and resumeSession, add hooks.handlers.onUserPromptSubmitted; v1 took it as hooks.onUserPromptSubmitted."
+    - "In the handler, send input.prompt to your DLP or input-screening service."
+    - "Return { decision: \"block\", reason } for a prompt that holds secrets or client identifiers, as in the code below."
+    - "Return { modifiedPrompt } with the masked text when the prompt may continue."
+    code:
+    - lang: typescript
+      label: "hooks.handlers.onUserPromptSubmitted"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/hooks/user-prompt-submitted.md
+      text: |
+        const BLOCKED_PATTERNS = [/password\s*[:=]/i, /api[_-]?key\s*[:=]/i, /secret\s*[:=]/i];
+
+        const session = await client.createSession({
+            hooks: {
+                handlers: {
+                    onUserPromptSubmitted: async (input) => {
+                        for (const pattern of BLOCKED_PATTERNS) {
+                            if (pattern.test(input.prompt)) {
+                                return {
+                                    decision: "block",
+                                    reason: "Prompts may not include credentials.",
+                                };
+                            }
+                        }
+                        return undefined;
+                    },
+                },
+            },
+        });
+    note: "A blocked prompt runs no model turn and records no user message, and the session emits a session.warning with warningType \"policy_blocked\" carrying the reason."
+  systemMessageMode:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession, leave systemMessage.mode unset or \"append\" and put your instructions in content."
+    - "To change individual sections, use mode \"customize\" with overrides under sections, as in the code below."
+    - "Leave the safety section without a remove or replace override."
+    - "Do not use mode \"replace\"."
+    code:
+    - lang: typescript
+      label: "systemMessage in customize mode"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/README.md#customize-mode
+      text: |
+        const session = await client.createSession({
+            systemMessage: {
+                mode: "customize",
+                sections: {
+                    tone: { action: "replace", content: "<tone instructions>" },
+                },
+                content: "<additional instructions>",
+            },
+        });
+    note: "\"replace\" removes every SDK guardrail, security restrictions included, and the safety section carries environment limitations, prohibited actions and security policies."
+  managedSettings:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession, add policy.managedSettings.permissions as in the code below; v1 took it as a top-level managedSettings."
+    - "Set disableBypassPermissionsMode to \"disable\"."
+    - "Add deny and ask rules in the managed-policy vocabulary, such as Shell(git push *), Read(<path-glob>) and Domain(<host>)."
+    - "Pass the same policy.managedSettings on every resumeSession call."
+    code:
+    - lang: typescript
+      label: "policy.managedSettings"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/src/types.ts
+      text: |
+        const session = await client.createSession({
+            policy: {
+                managedSettings: {
+                    permissions: {
+                        disableBypassPermissionsMode: "disable",
+                        deny: ["Shell(git push *)", "Read(<secret-path-glob>)"],
+                        ask: ["Shell(<command-prefix> *)", "Domain(<host-to-confirm>)"],
+                    },
+                },
+            },
+        });
+    note: "The policy is not persisted, so omitting it on resume clears the layer, and malformed rules are rejected at session creation."
+  enableManagedSettings:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession, set github.token to the enterprise member's token."
+    - "Set github.fetchManagedSettings to true, as in the code below; v1 called it enableManagedSettings."
+    - "Replace approveAll with a custom permissions.onRequest handler."
+    - "Treat a rejected session creation as a policy failure, and never retry it with fetchManagedSettings turned off."
+    code:
+    - lang: typescript
+      label: "github.fetchManagedSettings"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/src/types.ts
+      text: |
+        import type { PermissionHandler } from "@microsoft/copilot-sdk";
+
+        declare const user: { githubToken: string };
+        declare const handlePermissionRequest: PermissionHandler;
+
+        const session = await client.createSession({
+            github: {
+                token: user.githubToken,
+                fetchManagedSettings: true,
+            },
+            permissions: { onRequest: handlePermissionRequest },
+            tools: { availableTools: ["custom:<tool-name>"] },
+        });
+    note: "The runtime fetches the enterprise's bypass-permissions policy at session start with the session's github.token, which the option requires to fail closed, and approveAll then throws."
+  gitHubTokenProvider:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession and resumeSession, set github.tokenProvider to a callback as in the code below; v1 called it gitHubTokenProvider."
+    - "In the callback, obtain a token for the requesting user and the host it is given, never a shared service token."
+    - "Return { kind: \"token\", accessToken, expiresIn }, with expiresIn the seconds of lifetime left, more than one hour."
+    - "Return { kind: \"cancelled\" } to refuse a user whose access has ended."
+    - "Remove github.token from the same session, because the two are mutually exclusive."
+    code:
+    - lang: typescript
+      label: "github.tokenProvider"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/README.md
+      text: |
+        declare function acquireUserTokenForHost(userId: string, host: string): Promise<string>;
+
+        const session = await client.createSession({
+            github: {
+                tokenProvider: async ({ host }) => ({
+                    kind: "token",
+                    accessToken: await acquireUserTokenForHost("<user-id>", host),
+                    expiresIn: 8 * 60 * 60,
+                }),
+            },
+            tools: { availableTools: ["custom:<tool-name>"] },
+        });
+    note: "Cancellation, errors and invalid results reject creation or resume instead of falling back to ambient credentials, and an idle session refreshes only before its next credential-consuming operation."
+  useLoggedInUser:
+    verified: "2026-12-05"
+    steps:
+    - "In new CopilotClient, set github.useLoggedInUser to false as in the code below; v1 took it as a top-level useLoggedInUser."
+    - "Supply identity per session with github.token or github.tokenProvider on createSession."
+    - "On a client attached with RuntimeConnection.forTcp, leave github out of the client options and configure authentication on the runtime server."
+    code:
+    - lang: typescript
+      label: "github.useLoggedInUser: false"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/src/types.ts
+      text: |
+        import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
+
+        const client = new CopilotClient({
+            mode: "empty",
+            runtime: RuntimeConnection.forDefault({
+                baseDirectory: "/var/lib/<app>/copilot/<runtime-id>",
+            }),
+            github: {
+                useLoggedInUser: false,
+            },
+        });
+    note: "With false only explicit tokens such as github.token are used, and COPILOT_GITHUB_TOKEN, GH_TOKEN and GITHUB_TOKEN in the environment are ignored."
+  connectionToken:
+    verified: "2026-12-05"
+    steps:
+    - "Put a random secret in your vault and set it as COPILOT_CONNECTION_TOKEN in the runtime server's environment, never in its arguments."
+    - "Start the runtime server on loopback, or with --host set to a private address, as in the code below."
+    - "In new CopilotClient, pass the same secret as connectionToken to RuntimeConnection.forTcp."
+    - "For a runtime the SDK spawns over TCP, pass connectionToken to RuntimeConnection.forSpawnedTcp instead."
+    code:
+    - lang: bash
+      label: "Runtime server with a connection token"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/setup/backend-services.md
+      text: |
+        export COPILOT_CONNECTION_TOKEN="$(<command-that-reads-the-token-from-your-vault>)"
+        copilot-runtime --server --host <private-address> --port 4321
+    - lang: typescript
+      label: "RuntimeConnection.forTcp with connectionToken"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/setup/backend-services.md
+      text: |
+        import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
+
+        const client = new CopilotClient({
+            mode: "empty",
+            runtime: RuntimeConnection.forTcp("<runtime-host>", 4321, {
+                connectionToken: process.env.COPILOT_CONNECTION_TOKEN,
+            }),
+        });
+    note: "A loopback server accepts unauthenticated connections, a non-loopback bind refuses to start without the token, and v2 replaced forUri(url) with forTcp(host, port)."
+  byokBearerTokenProvider:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession, add your provider under inference.providers with name, type and baseUrl, as in the code below; v2 rejects the singular provider option."
+    - "Set bearerTokenProvider to a callback that returns a managed-identity token, such as DefaultAzureCredential's for the https://ai.azure.com/.default scope."
+    - "Remove apiKey, apiKeyCommand and bearerToken from the provider."
+    - "Set inference.defaultProvider to the provider's name, and github.capi.enabled to false when only your provider may serve the session."
+    - "Pass inference.providers, with the callback, again on every resumeSession call, warm or cold."
+    code:
+    - lang: typescript
+      label: "inference.providers[].bearerTokenProvider"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/setup/azure-managed-identity.md
+      text: |
+        import { DefaultAzureCredential } from "@azure/identity";
+
+        const credential = new DefaultAzureCredential({
+            requiredEnvVars: ["AZURE_TOKEN_CREDENTIALS"],
+        });
+
+        const session = await client.createSession({
+            model: "<model-id>",
+            github: { capi: { enabled: false } },
+            inference: {
+                defaultProvider: "byok",
+                providers: [
+                    {
+                        name: "byok",
+                        type: "openai",
+                        baseUrl: "https://<resource-name>.openai.azure.com/openai/v1/",
+                        wireApi: "responses",
+                        bearerTokenProvider: async () =>
+                            (await credential.getToken("https://ai.azure.com/.default")).token,
+                    },
+                ],
+            },
+        });
+    note: "The callback is experimental, runs before each model request with no runtime caching, and a failure fails the request rather than falling back to a static credential."
+  mcpOAuthTokenStorage:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession, set mcp.oauthTokenStorage to \"in-memory\" as in the code below; v1 called it mcpOAuthTokenStorage."
+    - "Do not set \"persistent\" on a shared host."
+    code:
+    - lang: typescript
+      label: "mcp.oauthTokenStorage"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/src/types.ts
+      text: |
+        const session = await client.createSession({
+            mcp: {
+                oauthTokenStorage: "in-memory",
+            },
+            tools: { availableTools: ["mcp:<mcp-tool-wire-name>"] },
+        });
+    note: "\"persistent\" stores MCP OAuth tokens in the OS keychain shared across sessions, and \"in-memory\" is the default that empty mode also sets explicitly."
+  mcpServers:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession, list only approved servers under mcp.servers as in the code below; v1 called it mcpServers."
+    - "Give each server a tools list naming the tools it may expose, never [\"*\"] or an omitted list."
+    - "For custom agents, set the same restricted mcpServers on each entry of agents.definitions, which v1 called customAgents."
+    - "Name every discovered server that must not run in mcp.disabledServers."
+    - "Allow the same tools in tools.availableTools as mcp:<tool-wire-name> patterns."
+    code:
+    - lang: typescript
+      label: "mcp.servers with explicit tools"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/features/mcp.md
+      text: |
+        const session = await client.createSession({
+            mcp: {
+                servers: {
+                    github: {
+                        type: "http",
+                        url: "https://api.githubcopilot.com/mcp/",
+                        headers: { Authorization: `Bearer ${process.env.GH_TOKEN}` },
+                        tools: ["<tool-name>"],
+                    },
+                },
+                disabledServers: ["<unapproved-server-name>"],
+            },
+            tools: { availableTools: ["mcp:<mcp-tool-wire-name>"] },
+        });
+    note: "An omitted tools list or [\"*\"] includes every tool the server offers and [] includes none, and disabled servers are neither started nor authenticated at creation or cold resume."
+  sandboxConfig:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession, set permissions.sandbox with enabled: true as in the code below; v1 called it sandboxConfig."
+    - "Leave sandboxMcpServers true, its default, so the MCP servers the session launches are confined."
+    - "Leave allowBypass unset, so the agent cannot ask to run a command outside the sandbox."
+    - "Pass the same permissions.sandbox on every cold resume."
+    - "Require a runtime version that supports the field, because older runtimes ignore it."
+    code:
+    - lang: typescript
+      label: "permissions.sandbox"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/features/mcp.md#applying-sandbox-policy-before-mcp-startup
+      text: |
+        import type { PermissionHandler } from "@microsoft/copilot-sdk";
+
+        declare const handlePermissionRequest: PermissionHandler;
+
+        const session = await client.createSession({
+            permissions: {
+                onRequest: handlePermissionRequest,
+                sandbox: {
+                    enabled: true,
+                    sandboxMcpServers: true,
+                },
+            },
+        });
+    note: "The policy applies before MCP servers or tools start, and a conflict with managed sandbox policy fails create or resume with managed_sandbox_policy_conflict instead of running unsandboxed."
+  sandboxNetwork:
+    verified: "2026-12-05"
+    steps:
+    - "In permissions.sandbox, add userPolicy.network as in the code below; v1 nested it under sandboxConfig."
+    - "List your source host, package mirror and the APIs the agent needs in allowedHosts."
+    - "Set allowOutbound to false instead when sandboxed commands need no network."
+    code:
+    - lang: typescript
+      label: "permissions.sandbox.userPolicy.network"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/src/generated/rpc.ts
+      text: |
+        import type { PermissionHandler } from "@microsoft/copilot-sdk";
+
+        declare const handlePermissionRequest: PermissionHandler;
+
+        const session = await client.createSession({
+            permissions: {
+                onRequest: handlePermissionRequest,
+                sandbox: {
+                    enabled: true,
+                    userPolicy: {
+                        network: {
+                            allowedHosts: ["<source-host>", "<package-mirror-host>", "<api-host>"],
+                        },
+                    },
+                },
+            },
+        });
+    note: "blockedHosts overrides allowedHosts, *.example.com matches strict subdomains only, and managed limitTo rules do not change this sandbox network policy."
+  sessionLimits:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession and resumeSession, set execution.limits.maxAiCredits, at least 30, as in the code below; v1 called it sessionLimits."
+    - "Register interest in session_limits_exhausted.requested with session.rpc.eventLog.registerInterest."
+    - "Answer each request with session.rpc.ui.handlePendingSessionLimitsExhausted and action \"cancel\" unless an operator raises the cap."
+    code:
+    - lang: typescript
+      label: "execution.limits and the exhausted-limit answer"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/features/session-limits.md
+      text: |
+        const session = await client.createSession({
+            execution: {
+                limits: {
+                    maxAiCredits: 30, // size to the task; at least 30
+                },
+            },
+            tools: { availableTools: ["custom:<tool-name>"] },
+        });
+
+        await session.rpc.eventLog.registerInterest({
+            eventType: "session_limits_exhausted.requested",
+        });
+
+        session.on("session_limits_exhausted.requested", async (event) => {
+            await session.rpc.ui.handlePendingSessionLimitsExhausted({
+                requestId: event.data.requestId,
+                response: { action: "cancel" },
+            });
+        });
+    note: "The cap is experimental and soft, checked after model calls return, and the runtime emits the exhausted request only once a client has registered interest, after which the turn waits for that answer."
+  sessionIdleTimeout:
+    verified: "2026-12-05"
+    steps:
+    - "For a runtime the SDK owns, pass sessionIdleTimeoutSeconds: 900 to the RuntimeConnection factory as in the code below; v1 took it as a client option."
+    - "For a runtime server you attach to with forTcp, start the server with --session-idle-timeout 900 instead."
+    - "Delete completed workflow sessions explicitly with client.deleteSession."
+    code:
+    - lang: typescript
+      label: "sessionIdleTimeoutSeconds on an owned runtime"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/setup/multi-tenancy.md
+      text: |
+        import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
+
+        const client = new CopilotClient({
+            mode: "empty",
+            runtime: RuntimeConnection.forDefault({
+                baseDirectory: "/var/lib/<app>/copilot/<runtime-id>",
+                sessionIdleTimeoutSeconds: 900,
+            }),
+        });
+    - lang: bash
+      label: "Runtime server idle timeout"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/setup/multi-tenancy.md
+      text: |
+        copilot-runtime --server --port 4321 --session-idle-timeout 900
+    note: "Unset or 0 disables the timeout, and the SDK rejects the option on a client attached with RuntimeConnection.forTcp."
+  enableSessionStore:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession and resumeSession, set state.enableCrossSessionStore to false as in the code below; v1 called it enableSessionStore."
+    code:
+    - lang: typescript
+      label: "state.enableCrossSessionStore: false"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/src/types.ts
+      text: |
+        const session = await client.createSession({
+            state: {
+                enableCrossSessionStore: false,
+            },
+            tools: { availableTools: ["custom:<tool-name>"] },
+        });
+    note: "Empty mode already defaults the store to disabled, while in coding-agent mode an unset store takes the runtime default, which is enabled."
+  sessionFs:
+    verified: "2026-12-05"
+    steps:
+    - "In new CopilotClient, set sessionFs with initialCwd, sessionStatePath and conventions, as in the code below."
+    - "On each createSession and resumeSession, set state.createSessionFsProvider to return a provider over storage your organization encrypts with its own key."
+    - "Give each tenant or session its own provider namespace, and authorize access to it before every resume."
+    - "Reconnect each resumed session to its original namespace."
+    - "Keep the provider's backing storage out of reach of shell tools."
+    code:
+    - lang: typescript
+      label: "sessionFs and state.createSessionFsProvider"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/setup/multi-tenancy.md
+      text: |
+        import { CopilotClient } from "@microsoft/copilot-sdk";
+        import type { SessionFsProvider } from "@microsoft/copilot-sdk";
+
+        declare function encryptedTenantStore(sessionId: string): SessionFsProvider;
+
+        const client = new CopilotClient({
+            mode: "empty",
+            sessionFs: {
+                initialCwd: "/workspace",
+                sessionStatePath: "/session-state",
+                conventions: "posix",
+            },
+        });
+
+        const session = await client.createSession({
+            tools: { availableTools: ["custom:<tool-name>"] },
+            state: {
+                createSessionFsProvider: (s) => encryptedTenantStore(s.sessionId),
+            },
+        });
+    note: "Remembered approvals, URL grants and folder trust then live in the provider, shared by every session in a namespace, and shell tools do not run through sessionFs."
+  memory:
+    verified: "2026-12-05"
+    steps:
+    - "In createSession and resumeSession, set state.memory to { enabled: false } as in the code below; v1 took it as a top-level memory."
+    - "Enable memory only when a storeMemory callback or your storage scopes it to one user."
+    code:
+    - lang: typescript
+      label: "state.memory disabled"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/README.md#memory
+      text: |
+        const session = await client.createSession({
+            state: {
+                memory: { enabled: false },
+            },
+            tools: { availableTools: ["custom:<tool-name>"] },
+        });
+    note: "Empty mode defaults memory to disabled, while coding-agent mode leaves it to the runtime default."
+  telemetry:
+    verified: "2026-12-05"
+    steps:
+    - "In new CopilotClient, set observability.telemetry with otlpEndpoint and exporterType \"otlp-http\", as in the code below; v1 took telemetry at the top level."
+    - "Set observability.onGetTraceContext only when your application creates its own OpenTelemetry spans to join."
+    - "For a runtime server you attach to with forTcp, set COPILOT_OTEL_ENABLED=true and OTEL_EXPORTER_OTLP_ENDPOINT in the server's environment instead."
+    code:
+    - lang: typescript
+      label: "observability.telemetry"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/README.md#telemetry
+      text: |
+        import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
+
+        const client = new CopilotClient({
+            mode: "empty",
+            runtime: RuntimeConnection.forDefault({
+                baseDirectory: "/var/lib/<app>/copilot/<runtime-id>",
+            }),
+            observability: {
+                telemetry: {
+                    otlpEndpoint: "https://<collector-host>:4318",
+                    exporterType: "otlp-http",
+                    captureContent: false,
+                },
+            },
+        });
+    - lang: bash
+      label: "Runtime server telemetry environment"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/docs/observability/opentelemetry.md
+      text: |
+        export COPILOT_OTEL_ENABLED=true
+        export OTEL_EXPORTER_OTLP_ENDPOINT="https://<collector-host>:4318"
+        copilot-runtime --server --port 4321
+    note: "The SDK rejects the telemetry option on a client attached to an existing runtime server, which takes COPILOT_OTEL_ENABLED and OTEL_EXPORTER_OTLP_ENDPOINT from its own environment instead."
+  captureContent:
+    verified: "2026-12-05"
+    steps:
+    - "In observability.telemetry, set captureContent to false as in the code below."
+    - "Turn it on only for a bounded investigation, then set it back to false."
+    code:
+    - lang: typescript
+      label: "observability.telemetry.captureContent"
+      url: https://github.com/microsoft/copilot-sdk/blob/v2.0.8/nodejs/src/types.ts
+      text: |
+        import { CopilotClient, RuntimeConnection } from "@microsoft/copilot-sdk";
+
+        const client = new CopilotClient({
+            mode: "empty",
+            runtime: RuntimeConnection.forDefault({
+                baseDirectory: "/var/lib/<app>/copilot/<runtime-id>",
+            }),
+            observability: {
+                telemetry: {
+                    otlpEndpoint: "https://<collector-host>:4318",
+                    captureContent: false,
+                },
+            },
+        });
+    note: "Content capture is opt-in, and the option sets OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT on the runtime the client owns."
