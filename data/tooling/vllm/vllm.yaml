@@ -13,6 +13,9 @@
 # 2026-10-30: settings added against docs.vllm.ai/en/stable (CLI reference now for v0.32.x; v0.32.0 on PyPI
 # 2026-10-18); --allowed-origins now defaults to [] (cross-origin access off); the CLI help lists /v1, /v2 and
 # /inference as key-checked while the security guide adds /cohere; github.com answered 403, SECURITY.md read raw.
+# 2026-12-05: checked against the v0.34.0 source: --api-key guards /v1, /v2, /inference and /cohere
+# (GUARDED_PREFIX); the CLI now names --disable-prefix-caching (--no-enable-prefix-caching is hidden from help);
+# KVTransferConfig has kv_port (14579) but no kv_ip, although the security guide still lists --kv-ip and --kv-port.
 vendor: vllm
 family: vLLM
 tools:
@@ -517,7 +520,7 @@ tools:
           but unsafe defaults elsewhere (no --api-key, all-interface bind, shared prefix cache,
           unauthenticated /invocations and /scale_elastic_ep) and no flag that removes a route; per-request
           cache_salt, mixed into the hash of the first KV block so only requests with the same salt share cached
-          prefixes, or --no-enable-prefix-caching
+          prefixes, or --disable-prefix-caching
         steps:
           - title: Keep the runtime-update surfaces off
             body:
@@ -551,7 +554,7 @@ tools:
               - >-
                 Have the gateway set cache_salt on every request to a random per-tenant secret (the guide suggests
                 256 bits, e.g. 43 base64 characters), overwriting any value the caller sent; or start with
-                --no-enable-prefix-caching where tenants must share no cache at all.
+                --disable-prefix-caching where tenants must share no cache at all.
             url: https://docs.vllm.ai/en/stable/usage/security/
           - title: Keep collision-resistant block hashes
             body:
@@ -576,13 +579,13 @@ tools:
           while the gateway salts every request and callers cannot reach vLLM directly, a tenant that learns
           another's salt shares its cache, and it does not cover the multimodal caches keyed by caller-supplied
           uuid. The cache configuration is exported as vllm:cache_config_info on /metrics for drift review.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
       - mitigation: D3-NI
         coverage: external
         mechanism: >-
           Platform network policy or firewalls around the serving plane; vLLM's integration points are its documented
           listeners: the API --host/--port (8000; all interfaces when --host is unset), --grpc-port, VLLM_HOST_IP,
-          --kv-ip/--kv-port (default 127.0.0.1:14579), data_parallel_master_ip/port (127.0.0.1:29500),
+          kv_port in --kv-transfer-config (default 14579), data_parallel_master_ip/port (127.0.0.1:29500),
           --data-parallel-address and --data-parallel-rpc-port, --master-addr for the mp backend, the Ray cluster,
           and torch.distributed's TCPStore on all interfaces
         evidence:
@@ -602,7 +605,7 @@ tools:
           NetworkPolicy admitting only the gateway to the API port and only peer pods to the distributed ports, Ray
           client and dashboard ports never exposed, and an mTLS sidecar or IPsec where encryption in transit is
           required.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
     # The security-relevant settings, each with the baseline value (data/tooling/BASELINE.md).
     # The operator is the admin: every row is a `vllm serve` flag (on the command line or in its --config YAML),
     # an environment variable of the server process, or a field the gateway sets on each request; nothing is
@@ -615,10 +618,10 @@ tools:
         area: identity
         default: Unset (no authentication)
         recommended: A key held only by the gateway in front, from a secret
-        why: Callers that reach the port without the gateway are refused on /v1, /v2 and /inference; the CLI help warns /invocations and the other routes stay open, so the proxy allowlist still matters.
+        why: "Callers that reach the port without the gateway are refused on /v1, /v2, /inference and /cohere; the CLI help warns /invocations and the other routes stay open, so the proxy allowlist still matters."
         mitigations: [D3-AA]
         url: https://docs.vllm.ai/en/stable/cli/serve/
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: sslClientCerts
         name: --ssl-cert-reqs / --ssl-ca-certs
         where: vllm serve --ssl-keyfile --ssl-certfile --ssl-ca-certs <CA bundle> --ssl-cert-reqs 2
@@ -829,10 +832,10 @@ tools:
         default: Not passed (prefix cache shared by every request)
         recommended: A random per-tenant secret of about 256 bits, overwriting any caller value
         value: "A random per-tenant secret"
-        why: Only requests with the same salt share cached prefixes, closing the timing channel that reveals another tenant's prompt; --no-enable-prefix-caching where tenants may share nothing.
+        why: "Only requests with the same salt share cached prefixes, closing the timing channel that reveals another tenant's prompt; --disable-prefix-caching where tenants may share nothing."
         mitigations: [D3-ACH]
         url: https://docs.vllm.ai/en/stable/usage/security/
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: prefixCachingHashAlgo
         name: --prefix-caching-hash-algo
         where: vllm serve --prefix-caching-hash-algo
@@ -946,7 +949,7 @@ tools:
         verified: "2026-10-30"
       - id: vllmHostIp
         name: VLLM_HOST_IP
-        where: Server environment → VLLM_HOST_IP on every node (with --kv-ip and the data-parallel addresses)
+        where: "Server environment → VLLM_HOST_IP on every node (with --data-parallel-address in data-parallel deployments)"
         setVia: [configFile]
         area: network
         default: Unset (auto-detected)
@@ -954,7 +957,7 @@ tools:
         why: Inter-node traffic, which the guide says is insecure by default and can carry code execution, stays off networks other workloads share.
         mitigations: [D3-NI]
         url: https://docs.vllm.ai/en/stable/usage/security/
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: securityAdvisories
         name: Prenotification policy
         where: vllm-project security advisories feed into vulnerability management; prenotification requested from the vulnerability management team

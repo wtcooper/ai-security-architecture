@@ -1,0 +1,199 @@
+product: toolLmStudio
+settings:
+  requireAuthentication:
+    verified: "2026-12-05"
+    steps:
+    - Update LM Studio to 0.4.0 or later, the first release with API tokens.
+    - Open the Developer page, then Server Settings, and turn on Require Authentication.
+    - Click Manage Tokens, then Create Token, name the token after the consuming application and select only the permissions it needs.
+    - Copy the token as soon as it is created, since it is not shown again, and store it in that application's secret store.
+    - Have the application read the token from LM_API_TOKEN, which the Python and TypeScript SDKs read on their own, and send it as Authorization Bearer on REST calls.
+    - Repeat for each consuming application, so that each one has its own named token.
+    - When an application is retired or its token is exposed, open Manage Tokens and delete that token.
+    - Check that a request without a token is refused and that the same request with the application's token succeeds, as in the block.
+    code:
+    - lang: bash
+      label: Check that the API refuses a request with no token
+      url: https://lmstudio.ai/docs/developer/rest/list
+      text: |
+        # Without a token: expect a refusal, not a model list.
+        curl -s http://localhost:1234/api/v1/models
+        # With the application's token from the environment.
+        curl -s http://localhost:1234/api/v1/models \
+          -H "Authorization: Bearer $LM_API_TOKEN"
+    note: LM Studio documents no CLI flag or managed setting for Require Authentication, so each user's app holds the switch and the unauthenticated request is how a fleet checks it.
+  serveOnLocalNetwork:
+    verified: "2026-12-05"
+    steps:
+    - Open the Developer page, then Server Settings.
+    - Turn off Serve on Local Network.
+    - Check that the API access URL the app shows for the server now points at localhost.
+    - Where other devices need the model, put an authenticating proxy on the same machine in front of localhost:1234 instead of turning this switch on.
+    - Repeat the check from device management on a schedule, since each user can turn the switch back on.
+    note: LM Studio documents no managed setting for this switch; the CLI form of the same bind is lms server start --bind, covered by the serverBind row.
+  serverBind:
+    verified: "2026-12-05"
+    steps:
+    - In the managed start script, start the server with lms server start --bind 127.0.0.1, or export LMS_SERVER_HOST=127.0.0.1 before lms server start, as in the first block.
+    - On a Linux llmster host, create /etc/systemd/system/lmstudio.service as in the second block, with <user> replaced by the service account.
+    - Run sudo systemctl daemon-reload, sudo systemctl enable lmstudio.service and sudo systemctl start lmstudio.service.
+    - Remove any --bind 0.0.0.0, and any LMS_SERVER_HOST other than 127.0.0.1, from start scripts and user profiles; the docs warn that any bind other than 127.0.0.1 exposes the server beyond localhost.
+    - Check with lms server status that the server is running, and with curl http://localhost:1234/v1/models that it answers on the machine.
+    - Check from another host on the network that the server port on this machine does not answer.
+    code:
+    - lang: bash
+      label: Managed start script
+      url: https://lmstudio.ai/docs/cli/serve/server-start
+      text: |
+        lms server start --bind 127.0.0.1
+        # Or the same bind through the environment:
+        export LMS_SERVER_HOST=127.0.0.1
+        lms server start
+    - lang: ini
+      label: llmster startup task, /etc/systemd/system/lmstudio.service
+      url: https://lmstudio.ai/docs/developer/core/headless_llmster
+      text: |
+        [Unit]
+        Description=LM Studio Server
+
+        [Service]
+        Type=oneshot
+        RemainAfterExit=yes
+        User=<user>
+        Environment="HOME=/home/<user>"
+        ExecStartPre=/home/<user>/.lmstudio/bin/lms daemon up
+        ExecStart=/home/<user>/.lmstudio/bin/lms server start --bind 127.0.0.1
+        ExecStop=/home/<user>/.lmstudio/bin/lms daemon down
+
+        [Install]
+        WantedBy=multi-user.target
+    note: The unit omits the guide's lms load line, so the server relies on just-in-time loading as the guide allows.
+  enableCors:
+    verified: "2026-12-05"
+    steps:
+    - Open the Developer page, then Server Settings, and turn off Enable CORS.
+    - Remove --cors from every lms server start command in start scripts and service units; without it CORS is disabled.
+    - Restart the server without --cors, as in the block.
+    - Repeat the settings check from device management on a schedule, since each user can turn the switch back on.
+    code:
+    - lang: bash
+      label: Restart the server without --cors
+      url: https://lmstudio.ai/docs/cli/serve/server-start
+      text: |
+        lms server stop
+        lms server start --bind 127.0.0.1
+    note: LM Studio documents no managed setting for Enable CORS, and its docs warn that turning it on exposes the server to security risks.
+  allowPerRequestMcps:
+    verified: "2026-12-05"
+    steps:
+    - Open the Developer page, then Server Settings.
+    - Turn off Allow per-request MCPs.
+    - Tell application owners that chat requests naming an integration of type ephemeral_mcp will not run, since the docs say such servers need this setting on.
+    - Repeat the settings check from device management on a schedule, since each user can turn the switch back on.
+    note: LM Studio documents no CLI flag or managed setting for this switch.
+  allowMcpJsonServers:
+    verified: "2026-12-05"
+    steps:
+    - Open the Developer page, then Server Settings.
+    - Turn off Allow calling servers from mcp.json.
+    - Where an authenticated application needs those tools, turn on Require Authentication first, since this switch requires it, and give that application its own token.
+    - Only then turn on Allow calling servers from mcp.json, and have the application name the server as a plugin integration and list only the tools it needs in allowed_tools.
+    - Review the servers in mcp.json before turning the switch on, since the docs warn that servers with file-system or private-data access become reachable by API callers.
+    note: LM Studio documents no CLI flag or managed setting for this switch.
+  mcpJson:
+    verified: "2026-12-05"
+    steps:
+    - Switch to the Program tab in the right-hand sidebar and click Install, then Edit mcp.json.
+    - Remove every server the organisation has not approved, leaving an empty mcpServers object when none is approved.
+    - Add each approved server in Cursor's mcp.json notation, as in the block.
+    - Do not add servers through Add to LM Studio buttons unless the server is on the approved list.
+    - Save the file; LM Studio loads the servers defined in it when it is saved.
+    - From device management, compare ~/.lmstudio/mcp.json on macOS and Linux, or %USERPROFILE%/.lmstudio/mcp.json on Windows, with the approved list on a schedule.
+    code:
+    - lang: json
+      label: mcp.json with one approved remote server
+      url: https://lmstudio.ai/docs/app/mcp
+      text: |
+        {
+          "mcpServers": {
+            "<approved-server>": {
+              "url": "https://<approved-mcp-host>/mcp"
+            }
+          }
+        }
+    note: The file is a per-user file with no managed or locked form, so the scheduled comparison is what catches a server added later.
+  toolCallConfirmations:
+    verified: "2026-12-05"
+    steps:
+    - When the tool call confirmation dialog appears in chat, read the arguments, edit any that are wrong, then choose to allow the call only once.
+    - Do not choose always allow for any tool that writes files or reaches the network.
+    - Open App Settings, then Tools & Integrations, and take always allow off for every tool that writes files or reaches the network.
+    - Repeat that review after adding a server to mcp.json.
+    note: Only the 0.3.17 release post describes the dialog (the 0.4.0 changelog mentions deleting tool confirmation preferences in settings), no current docs page does, and no managed setting exists, so the rule rests on user guidance.
+  enableLmLink:
+    verified: "2026-12-05"
+    steps:
+    - In the LM Studio app, open Settings, then LM Link, and set Enable LM Link to off.
+    - On llmster, run lms link disable, as in the block.
+    - Run lms link status and check that it shows LM Link is not enabled on this device.
+    - From device management, run lms link status --json on a schedule and alert when it reports LM Link enabled.
+    code:
+    - lang: bash
+      label: Turn LM Link off and check it
+      url: https://lmstudio.ai/docs/cli/link/link-disable
+      text: |
+        lms link disable
+        lms link status
+    note: LM Studio documents no managed setting that stops a user running lms link enable again.
+  jitModelLoading:
+    verified: "2026-12-05"
+    steps:
+    - Open the Developer page, then Server Settings.
+    - Turn on Just in Time Model Loading.
+    - Turn on Auto Unload Unused JIT Models.
+    - Turn on Only Keep Last JIT Loaded Model.
+    - On a shared server, turn Just in Time Model Loading off instead and load the approved model with lms load before starting the server.
+    - Check that GET /v1/models, sent with the application's token, lists the downloaded models rather than only the loaded ones, which the docs give as the sign that JIT loading is on.
+    note: LM Studio documents no CLI flag or managed setting for these switches.
+  maxConcurrentPredictions:
+    verified: "2026-12-05"
+    steps:
+    - Upgrade the GGUF runtime to llama.cpp v2.0.0, as the page asks; the setting applies to the llama.cpp engine.
+    - Open the model loader and turn on Manually choose model load parameters.
+    - Select the model, turn on Show advanced settings and set Max Concurrent Predictions to 4.
+    - Load the model, then repeat for each model the server exposes.
+    - Check that each loaded instance in GET /api/v1/models shows parallel set to 4, as in the block.
+    - Put per-caller quotas in the gateway in front of the server, since this setting does not limit a single caller.
+    code:
+    - lang: bash
+      label: Check parallel on each loaded instance
+      url: https://lmstudio.ai/docs/developer/rest/list
+      text: |
+        curl -s http://localhost:1234/api/v1/models \
+          -H "Authorization: Bearer $LM_API_TOKEN"
+        # In the reply, loaded_instances[].config.parallel shows the setting.
+    note: lms load has no flag for this setting, so it is set in the model loader for each model.
+  modelsDirectory:
+    verified: "2026-12-05"
+    steps:
+    - Create the approved models directory with permissions that let only the promotion job's account write and let LM Studio users read.
+    - In LM Studio, open My Models and change the models directory to that directory.
+    - Run the promotion job under an account whose LM Studio models directory is the approved one.
+    - Have the job import each scanned file with lms import --copy and --user-repo, after a --dry-run, as in the block, so the file keeps LM Studio's publisher/model layout.
+    - Check with lms ls that the listed models are only the approved ones, since lms ls reflects the directory set in My Models.
+    code:
+    - lang: bash
+      label: Promotion job, import a scanned model
+      url: https://lmstudio.ai/docs/cli/local-models/import
+      text: |
+        lms import "<scanned-model-file>.gguf" --copy --user-repo "<publisher>/<model>" --dry-run
+        lms import "<scanned-model-file>.gguf" --copy --user-repo "<publisher>/<model>"
+    note: LM Studio documents no managed setting for the models directory, and lms import is marked experimental, so the directory's file permissions carry the control.
+  serverOnLogin:
+    verified: "2026-12-05"
+    steps:
+    - Open the app settings with Cmd or Ctrl and the comma key.
+    - Clear the box to run the LLM server on login.
+    - Stop the server with lms server stop before quitting, since the app restores the last server state on its next launch.
+    - Quit the app and check that curl http://localhost:1234/v1/models gets no answer.
+    note: LM Studio documents no managed setting for this per-user box.

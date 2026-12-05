@@ -1,0 +1,552 @@
+product: toolVllm
+settings:
+  apiKey:
+    verified: "2026-12-05"
+    steps:
+    - Generate the key in your secrets manager and sync it into the Secret or file the vLLM service reads.
+    - Set VLLM_API_KEY in the server's environment from that Secret, as in the code below, rather than passing --api-key on the command line.
+    - Give the same key only to the gateway in front, and to no other caller.
+    - In the reverse proxy, forward only the /v1 paths the gateway uses and block /invocations, /pooling, /classify, /score, /rerank, /pause and every other path.
+    - Restart and check that GET /v1/models without the key returns 401 {"error":"Unauthorized"}.
+    code:
+    - lang: yaml
+      label: Pod spec excerpt, VLLM_API_KEY from a Secret
+      url: https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/
+      text: |
+        containers:
+        - name: vllm
+          image: "<registry>/vllm-openai@sha256:<digest>"
+          env:
+          - name: VLLM_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: vllm-api-key
+                key: api-key
+    - lang: bash
+      label: vllm serve with the key from a file
+      url: https://docs.vllm.ai/en/stable/usage/security/
+      text: |
+        export VLLM_API_KEY="$(cat "<key-file>")"
+        vllm serve "<model>"
+    note: The key is checked only under /v1, /v2, /inference and /cohere, so the proxy's path allowlist is part of this setting.
+  sslClientCerts:
+    verified: "2026-12-05"
+    steps:
+    - Issue the server a certificate, and the gateway a client certificate, from the CA that serves the serving plane.
+    - Mount the server key, server certificate and the CA bundle into the vLLM host or pod, readable only by the service account.
+    - Start vllm serve with --ssl-keyfile, --ssl-certfile, --ssl-ca-certs <CA bundle> and --ssl-cert-reqs 2, or the same keys in its --config file, as in the code below.
+    - Configure the gateway to present its client certificate and trust the same CA.
+    - Restart and check that curl without a client certificate fails the TLS handshake, and that curl with --cert and --key reaches /health.
+    code:
+    - lang: bash
+      label: vllm serve flags
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" \
+          --ssl-keyfile "<server-key>.pem" --ssl-certfile "<server-cert>.pem" \
+          --ssl-ca-certs "<ca-bundle>.pem" --ssl-cert-reqs 2
+    - lang: yaml
+      label: vllm serve --config file
+      url: https://docs.vllm.ai/en/stable/configuration/serve_args/
+      text: |
+        ssl-keyfile: "<server-key>.pem"
+        ssl-certfile: "<server-cert>.pem"
+        ssl-ca-certs: "<ca-bundle>.pem"
+        ssl-cert-reqs: 2
+    note: The value follows Python's ssl module, where 2 is CERT_REQUIRED, and the check covers every route on the HTTP port.
+  host:
+    verified: "2026-12-05"
+    steps:
+    - When the reverse proxy runs beside vLLM on the same host or in the same pod, start vllm serve with --host 127.0.0.1, as in the first block.
+    - When the proxy runs in another pod, bind to the pod address with --host $(POD_IP) taken from status.podIP, as in the second block.
+    - Add a NetworkPolicy that admits only the proxy pods to port 8000, as in the third block.
+    - Remove any docker run -p 8000:8000 or Service that publishes the port beyond the proxy.
+    - Restart and check from a pod or host other than the proxy that a connection to port 8000 fails.
+    code:
+    - lang: bash
+      label: vllm serve on loopback
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" --host 127.0.0.1 --port 8000
+    - lang: yaml
+      label: Pod spec excerpt, bind to the pod address
+      url: https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/
+      text: |
+        containers:
+        - name: vllm
+          image: "<registry>/vllm-openai@sha256:<digest>"
+          command: ["/bin/sh", "-c"]
+          args: ["vllm serve '<model>' --host $(POD_IP) --port 8000"]
+          env:
+          - name: POD_IP
+            valueFrom:
+              fieldRef:
+                fieldPath: status.podIP
+    - lang: yaml
+      label: NetworkPolicy, only the proxy reaches vLLM
+      url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+      text: |
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata:
+          name: vllm-from-proxy-only
+          namespace: "<serving-namespace>"
+        spec:
+          podSelector:
+            matchLabels:
+              app: "<vllm-label>"
+          policyTypes:
+          - Ingress
+          ingress:
+          - from:
+            - podSelector:
+                matchLabels:
+                  app: "<proxy-label>"
+            ports:
+            - protocol: TCP
+              port: 8000
+    note: With --host unset, vLLM binds the socket on every interface.
+  allowedOrigins:
+    verified: "2026-12-05"
+    steps:
+    - Remove --allowed-origins from the vllm serve command line, and allowed-origins from its --config file.
+    - Remove --allow-credentials as well, leaving its default of False.
+    - Check copied manifests and Helm values for allowed-origins set to *, and delete it.
+    - Restart and send a request with an Origin header, and check that the response carries no Access-Control-Allow-Origin header.
+  disableFastapiDocs:
+    verified: "2026-12-05"
+    steps:
+    - Add --disable-fastapi-docs to the vllm serve command line, or disable-fastapi-docs true in its --config file, as in the code below.
+    - Restart and check that /docs, /redoc and /openapi.json return 404.
+    code:
+    - lang: bash
+      label: vllm serve flag
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" --disable-fastapi-docs
+    - lang: yaml
+      label: vllm serve --config file
+      url: https://docs.vllm.ai/en/stable/configuration/serve_args/
+      text: |
+        disable-fastapi-docs: true
+  grpcPort:
+    verified: "2026-12-05"
+    steps:
+    - Remove --grpc-port from the vllm serve command line, and grpc-port from its --config file.
+    - Add a check to the deployment review that rejects a manifest setting --grpc-port.
+    - Restart and check with ss -ltn that only the HTTP port is listening.
+    note: When --grpc-port is not given, no gRPC server starts; if one is ever enabled it has no authentication or encryption and binds the same host as HTTP.
+  serverDevMode:
+    verified: "2026-12-05"
+    steps:
+    - Remove VLLM_SERVER_DEV_MODE from the server's environment, unit files, pod specs and Helm values, which leaves it at 0.
+    - Add a check to the deployment review that rejects any manifest setting VLLM_SERVER_DEV_MODE to 1.
+    - Restart and check that /server_info and /collective_rpc return 404.
+  tokenizerInfoEndpoint:
+    verified: "2026-12-05"
+    steps:
+    - Remove --enable-tokenizer-info-endpoint from the vllm serve command line and --config file.
+    - Pin it off with --disable-tokenizer-info-endpoint, as in the code below.
+    - Restart and check that /tokenizer_info returns 404.
+    code:
+    - lang: bash
+      label: vllm serve flag
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" --disable-tokenizer-info-endpoint
+  vllmPlugins:
+    verified: "2026-12-05"
+    steps:
+    - List the entry points installed in the serving image under the vllm.general_plugins, vllm.platform_plugins, vllm.io_processor_plugins, vllm.stat_logger_plugins and vllm.endpoint_plugins groups.
+    - Review each plugin, and the routes an endpoint plugin adds, and record the names approved.
+    - Set VLLM_PLUGINS to the approved names, comma-separated, in the server's environment, as in the code below.
+    - Leave lora_hf_hub_resolver out of the list, and set VLLM_PLUGINS to an empty string when no plugin is approved, since that matches no plugin name.
+    - Restart a staging server with VLLM_LOGGING_LEVEL=DEBUG and check that its "Loading plugin" lines name only the approved plugins.
+    code:
+    - lang: bash
+      label: Server environment
+      url: https://docs.vllm.ai/en/stable/usage/security/
+      text: |
+        export VLLM_PLUGINS="<reviewed-plugin-1>,<reviewed-plugin-2>"
+        vllm serve "<model>"
+    note: With VLLM_PLUGINS unset every installed general and platform plugin loads, while endpoint plugins load only when named.
+  trustRemoteCode:
+    verified: "2026-12-05"
+    steps:
+    - Search the deployment manifests, Helm values and --config files for --trust-remote-code and trust-remote-code, including copies of the Kubernetes guide's example, and remove them.
+    - Pin it off with --no-trust-remote-code, or trust-remote-code false in the --config file, as in the code below.
+    - Add a check to the deployment review that rejects --trust-remote-code.
+    - Restart, and replace any model that then fails to load with one that needs no repository code.
+    code:
+    - lang: bash
+      label: vllm serve flag
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" --no-trust-remote-code
+    - lang: yaml
+      label: vllm serve --config file
+      url: https://docs.vllm.ai/en/stable/configuration/serve_args/
+      text: |
+        trust-remote-code: false
+  loadFormat:
+    verified: "2026-12-05"
+    steps:
+    - Start vllm serve with --load-format safetensors, or load-format safetensors in its --config file, as in the code below.
+    - Restart and check that each model loads, and convert or replace any model that ships only PyTorch .bin weights.
+    code:
+    - lang: bash
+      label: vllm serve flag
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" --load-format safetensors
+    - lang: yaml
+      label: vllm serve --config file
+      url: https://docs.vllm.ai/en/stable/configuration/serve_args/
+      text: |
+        load-format: safetensors
+  revisionPins:
+    verified: "2026-12-05"
+    steps:
+    - At review, record the commit sha of the model repository, of the repository holding its code and of its tokenizer.
+    - Start vllm serve with --revision, --code-revision and --tokenizer-revision set to those shas, or the same keys in its --config file, as in the code below.
+    - Keep the shas in the deployment manifest with the model id, so a change of commit goes through review.
+    - Restart and check that the engine's config line in the startup log shows revision and tokenizer_revision at those shas.
+    code:
+    - lang: bash
+      label: vllm serve flags
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<org>/<model>" \
+          --revision "<model-commit-sha>" \
+          --code-revision "<code-commit-sha>" \
+          --tokenizer-revision "<tokenizer-commit-sha>"
+    - lang: yaml
+      label: vllm serve --config file
+      url: https://docs.vllm.ai/en/stable/configuration/serve_args/
+      text: |
+        model: "<org>/<model>"
+        revision: "<model-commit-sha>"
+        code-revision: "<code-commit-sha>"
+        tokenizer-revision: "<tokenizer-commit-sha>"
+  hfToken:
+    verified: "2026-12-05"
+    steps:
+    - In Hugging Face, open your settings, choose the Access Tokens tab and click New token.
+    - Choose the fine-grained type and grant read access only to the approved model repositories.
+    - Store the token in your secrets manager and sync it into a Secret in the serving namespace.
+    - Set HF_TOKEN in the vLLM container from that Secret, as in the code below, rather than passing --hf-token on the command line.
+    - Remove any hf auth login token from ~/.cache/huggingface/token on the serving image.
+    code:
+    - lang: yaml
+      label: Pod spec excerpt, HF_TOKEN from a Secret
+      url: https://docs.vllm.ai/en/stable/deployment/k8s/
+      text: |
+        containers:
+        - name: vllm
+          image: "<registry>/vllm-openai@sha256:<digest>"
+          env:
+          - name: HF_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: hf-token-secret
+                key: token
+  rayEnvDenylist:
+    verified: "2026-12-05"
+    steps:
+    - On the driver node, create ray_non_carry_over_env_vars.json in $VLLM_CONFIG_ROOT (default ~/.config/vllm/), as in the code below.
+    - List HF_TOKEN and every cloud storage key the driver's environment holds.
+    - Bake the file into the serving image or mount it read-only, so every deployment carries it.
+    - Restart the deployment and check, in a worker's environment, that none of the listed variables is set.
+    code:
+    - lang: json
+      label: ray_non_carry_over_env_vars.json
+      url: https://docs.vllm.ai/en/stable/usage/security/
+      text: |
+        [
+          "HF_TOKEN",
+          "AWS_SECRET_ACCESS_KEY",
+          "AWS_SESSION_TOKEN",
+          "GOOGLE_APPLICATION_CREDENTIALS",
+          "AZURE_CLIENT_SECRET",
+          "S3_ACCESS_KEY_ID",
+          "S3_SECRET_ACCESS_KEY"
+        ]
+    note: The denylist matters only with RayExecutorV2 in multi-node deployments, where the driver's environment is otherwise copied to every worker.
+  cacheRoot:
+    verified: "2026-12-05"
+    steps:
+    - Create a cache directory on local storage owned by the vLLM service account with mode 0700, as in the code below.
+    - Set VLLM_CACHE_ROOT to that directory in the server's environment.
+    - In Kubernetes, back it with a volume per pod, never a volume shared between workloads or mounted from untrusted storage.
+    - Copy cache contents only from your own build pipeline, never from another environment.
+    - Restart and check that the torch_compile_cache directory appears under the new root.
+    code:
+    - lang: bash
+      label: Private cache root
+      url: https://docs.vllm.ai/en/stable/usage/security/
+      text: |
+        install -d -m 0700 -o "<vllm-user>" "<cache-dir>"
+        export VLLM_CACHE_ROOT="<cache-dir>"
+        vllm serve "<model>"
+  runtimeLoraUpdating:
+    verified: "2026-12-05"
+    steps:
+    - Remove VLLM_ALLOW_RUNTIME_LORA_UPDATING from the server's environment, pod specs and Helm values.
+    - Name each reviewed adapter at start with --enable-lora and --lora-modules name=path, as in the code below.
+    - Restart and check that POST /v1/load_lora_adapter, sent with the API key, returns 404.
+    code:
+    - lang: bash
+      label: vllm serve with adapters named at start
+      url: https://docs.vllm.ai/en/stable/features/lora/
+      text: |
+        vllm serve "<model>" \
+          --enable-lora \
+          --lora-modules "<adapter-name>=<adapter-path>"
+  allowedLocalMediaPath:
+    verified: "2026-12-05"
+    steps:
+    - Remove --allowed-local-media-path from the vllm serve command line, and allowed-local-media-path from its --config file.
+    - Add a check to the deployment review that rejects the flag.
+    - Restart the service.
+  allowedMediaDomains:
+    verified: "2026-12-05"
+    steps:
+    - List the domains the application's media come from.
+    - Start vllm serve with --allowed-media-domains followed by those domains, or allowed-media-domains in its --config file, as in the code below.
+    - Set VLLM_MEDIA_URL_ALLOW_REDIRECTS=0 as well (the mediaUrlRedirects setting).
+    - Restart and send a multimodal request with an image URL on another domain, and check that it is refused.
+    code:
+    - lang: bash
+      label: vllm serve flag
+      url: https://docs.vllm.ai/en/stable/usage/security/
+      text: |
+        vllm serve "<model>" --allowed-media-domains "<media-domain-1>" "<media-domain-2>"
+    - lang: yaml
+      label: vllm serve --config file
+      url: https://docs.vllm.ai/en/stable/configuration/serve_args/
+      text: |
+        allowed-media-domains:
+          - "<media-domain-1>"
+          - "<media-domain-2>"
+  mediaUrlRedirects:
+    verified: "2026-12-05"
+    steps:
+    - Set VLLM_MEDIA_URL_ALLOW_REDIRECTS=0 in the server's environment, as in the code below.
+    - Keep --allowed-media-domains set (the allowedMediaDomains setting).
+    - Restart the service.
+    code:
+    - lang: bash
+      label: Server environment
+      url: https://docs.vllm.ai/en/stable/usage/security/
+      text: |
+        export VLLM_MEDIA_URL_ALLOW_REDIRECTS=0
+        vllm serve "<model>" --allowed-media-domains "<media-domain>"
+  cacheSalt:
+    verified: "2026-12-05"
+    steps:
+    - Generate a random salt for each tenant, 256 bits or 43 base64 characters, in your secrets manager.
+    - In the gateway, look up the caller's tenant and set cache_salt in the request body to that tenant's salt, overwriting any value the caller sent, as in the code below.
+    - Refuse the request in the gateway when the caller's tenant has no salt.
+    - Apply it to every endpoint the gateway forwards that accepts cache_salt - chat completions, completions, responses, pooling, /v1/messages, /v1/systemone and /generative_scoring.
+    - Rotate a tenant's salt in the secrets manager, accepting that its cached prefixes are lost once.
+    - In staging, send a request with your own cache_salt through the gateway and check that the value reaching vLLM is the tenant's salt.
+    code:
+    - lang: json
+      label: Request body as the gateway forwards it
+      url: https://docs.vllm.ai/en/stable/usage/security/
+      text: |
+        {
+          "model": "<served-model-name>",
+          "messages": [
+            {"role": "user", "content": "<prompt>"}
+          ],
+          "cache_salt": "<tenant-salt-from-secrets-manager>"
+        }
+    note: vLLM does not isolate tenants that share a server, so salting narrows the prefix-cache timing channel but is not an isolation boundary.
+  prefixCachingHashAlgo:
+    verified: "2026-12-05"
+    steps:
+    - Start vllm serve with --prefix-caching-hash-algo sha256, or the same key in its --config file, as in the code below.
+    - Remove any xxhash or xxhash_cbor value from copied manifests.
+    - Restart the service.
+    code:
+    - lang: bash
+      label: vllm serve flag
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" --prefix-caching-hash-algo sha256
+    - lang: yaml
+      label: vllm serve --config file
+      url: https://docs.vllm.ai/en/stable/configuration/serve_args/
+      text: |
+        prefix-caching-hash-algo: sha256
+  maxNumQueuedReqs:
+    verified: "2026-12-05"
+    steps:
+    - Size the limit as data_parallel_size times max_num_seqs plus the queue depth you accept.
+    - Start vllm serve with --max-num-queued-reqs set to that number, or the same key in its --config file, as in the code below.
+    - Have the gateway retry a 503 on another instance or return it to the caller.
+    - Restart and check under a load test that requests beyond the limit receive HTTP 503.
+    code:
+    - lang: bash
+      label: vllm serve flag
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" --max-num-queued-reqs "<limit>"
+    - lang: yaml
+      label: vllm serve --config file
+      url: https://docs.vllm.ai/en/stable/configuration/serve_args/
+      text: |
+        max-num-queued-reqs: "<limit>"
+  maxNSequences:
+    verified: "2026-12-05"
+    steps:
+    - Set VLLM_MAX_N_SEQUENCES=128 in the server's environment, as in the code below.
+    - Restart and send a chat completion with n set to 129, and check that it is rejected.
+    code:
+    - lang: bash
+      label: Server environment
+      url: https://docs.vllm.ai/en/stable/usage/security/
+      text: |
+        export VLLM_MAX_N_SEQUENCES=128
+        vllm serve "<model>"
+  maxModelLen:
+    verified: "2026-12-05"
+    steps:
+    - Size the context length to the accelerators serving the model and the concurrency you plan for.
+    - Start vllm serve with --max-model-len set to that length (k/m/g and K/M/G suffixes are accepted), or the same key in its --config file, as in the code below.
+    - Restart and check that a request whose prompt exceeds that length is rejected.
+    code:
+    - lang: bash
+      label: vllm serve flag
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" --max-model-len "<context-length>"
+    - lang: yaml
+      label: vllm serve --config file
+      url: https://docs.vllm.ai/en/stable/configuration/serve_args/
+      text: |
+        max-model-len: "<context-length>"
+  enableLogRequests:
+    verified: "2026-12-05"
+    steps:
+    - Start vllm serve with --enable-log-requests, or enable-log-requests true in its --config file, as in the code below.
+    - Keep VLLM_LOGGING_LEVEL at INFO, its default, so request ids, parameters and LoRA requests are logged without prompt inputs.
+    - Ship the server's stdout to the log store, where the gateway's records can be joined to it by request id.
+    - Restart and check that one request produces a log line with its request id.
+    code:
+    - lang: bash
+      label: vllm serve flag and log level
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        export VLLM_LOGGING_LEVEL=INFO
+        vllm serve "<model>" --enable-log-requests
+    note: At DEBUG the same flag logs prompt inputs, so the level is part of this setting.
+  enableLogOutputs:
+    verified: "2026-12-05"
+    steps:
+    - Remove --enable-log-outputs from the vllm serve command line and --config file.
+    - Pin it off with --disable-log-outputs, as in the code below.
+    - Capture completions at the gateway, with its redaction, where a record of outputs is needed.
+    - Restart the service.
+    code:
+    - lang: bash
+      label: vllm serve flag
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" --disable-log-outputs
+  otlpTracesEndpoint:
+    verified: "2026-12-05"
+    steps:
+    - Set OTEL_SERVICE_NAME to the server's name in the inventory, and OTEL_EXPORTER_OTLP_TRACES_ENDPOINT to the organisation's OpenTelemetry collector.
+    - Start vllm serve with --otlp-traces-endpoint set to that endpoint, as in the code below.
+    - For an HTTP collector, set OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=http/protobuf and use its /v1/traces URL.
+    - Have the gateway send its trace context with each request, so the vLLM span joins the caller's trace.
+    - Restart and check that a request appears as a span in the collector's backend.
+    code:
+    - lang: bash
+      label: vllm serve with OpenTelemetry tracing
+      url: https://docs.vllm.ai/en/stable/examples/observability/opentelemetry/
+      text: |
+        export OTEL_SERVICE_NAME="<service-name>"
+        export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="grpc://<collector-host>:4317"
+        vllm serve "<model>" --otlp-traces-endpoint="$OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+  requestIdHeaders:
+    verified: "2026-12-05"
+    steps:
+    - Start vllm serve with --enable-request-id-headers, or enable-request-id-headers true in its --config file, as in the code below.
+    - Have the gateway record the X-Request-Id of each response with its own log entry.
+    - Restart and check that a response carries an X-Request-Id header.
+    code:
+    - lang: bash
+      label: vllm serve flag
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" --enable-request-id-headers
+    - lang: yaml
+      label: vllm serve --config file
+      url: https://docs.vllm.ai/en/stable/configuration/serve_args/
+      text: |
+        enable-request-id-headers: true
+  fingerprintMode:
+    verified: "2026-12-05"
+    steps:
+    - Remove --fingerprint-mode hash, custom or none, and --fingerprint-value, from copied manifests.
+    - Pin the default with --fingerprint-mode full, as in the code below.
+    - Restart and check that system_fingerprint in a response starts with vllm-<version> and ends with the 8-character config hash.
+    - Record system_fingerprint per instance in the AI inventory.
+    code:
+    - lang: bash
+      label: vllm serve flag
+      url: https://docs.vllm.ai/en/stable/cli/serve/
+      text: |
+        vllm serve "<model>" --fingerprint-mode full
+  usageStats:
+    verified: "2026-12-05"
+    steps:
+    - Add VLLM_NO_USAGE_STATS=1 to the environment of every vLLM process, as in the code below.
+    - Put the variable in the shared image, Helm values or unit drop-in, so every deployment inherits it.
+    - Restart and check that the variable is set in the running process's environment.
+    code:
+    - lang: bash
+      label: Opt out of usage stats
+      url: https://docs.vllm.ai/en/stable/usage/usage_stats/
+      text: |
+        export VLLM_NO_USAGE_STATS=1
+  vllmHostIp:
+    verified: "2026-12-05"
+    steps:
+    - Put every serving node on an isolated serving-plane network that no other workload reaches.
+    - Set VLLM_HOST_IP on each node to that node's address on the serving-plane network, as in the code below.
+    - For data parallel deployments, set --data-parallel-address to the head node's serving-plane address.
+    - Allow the torch.distributed, KV transfer and data parallel ports only between serving nodes in the firewall.
+    - Run ray list nodes inside a node's container and check that every node is listed by its serving-plane address.
+    code:
+    - lang: bash
+      label: run_cluster.sh on the head node
+      url: https://docs.vllm.ai/en/stable/serving/parallelism_scaling/
+      text: |
+        bash run_cluster.sh \
+          vllm/vllm-openai \
+          "<head-node-serving-plane-ip>" \
+          --head \
+          "<huggingface-home>" \
+          -e VLLM_HOST_IP="<head-node-serving-plane-ip>"
+  securityAdvisories:
+    verified: "2026-12-05"
+    steps:
+    - Add a scheduled job to vulnerability management that pulls GitHub's reviewed advisories for the pip package vllm, as in the code below.
+    - Map each advisory to the vLLM versions in the inventory and open a ticket for every affected deployment.
+    - Watch the vllm-project/vllm repository's published security advisories as well, where SECURITY.md says each advisory is published when its fix lands in a release.
+    - Where the deployment qualifies, email a request to join the prenotification group, copying every member of the vulnerability management team.
+    - Record the team's answer and the security contact named in the request.
+    code:
+    - lang: bash
+      label: GitHub REST, global advisories for vllm
+      url: https://docs.github.com/en/rest/security-advisories/global-advisories
+      text: |
+        curl -L \
+          -H "Accept: application/vnd.github+json" \
+          -H "X-GitHub-Api-Version: 2026-03-10" \
+          "https://api.github.com/advisories?ecosystem=pip&affects=vllm"
+    note: SECURITY.md lists who qualifies for prenotification (a substantial internal deployment, an established security team, or active contributions) and says membership is decided case by case.

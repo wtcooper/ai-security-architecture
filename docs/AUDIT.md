@@ -1125,7 +1125,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Grok Build (formerly Cursor) | cursor | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 33 | 2026-12-05 |  |
 | Grok Bot | cursor | Persistent managed agents | 2026-10 | 16/16 | _none_ | 26 | 2026-12-05 |  |
 | Grok Build Apps (live apps) | cursor | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 19 | 2026-12-05 |  |
-| llama.cpp server (llama-server) | ggml | Local model runtime | 2026-10 | 12/12 | _none_ | 33 | 2026-10-30 |  |
+| llama.cpp server (llama-server) | ggml | Local model runtime | 2026-10 | 12/12 | _none_ | 33 | 2026-12-05 |  |
 | GitHub Agentic Workflows | github | Agentic software factory | 2026-11 | 21/21 | _none_ | 25 | 2026-12-05 |  |
 | GitHub Copilot Chat on github.com | github | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 16 | 2026-12-05 |  |
 | GitHub Copilot CLI | github | Third-party coding & desktop agents | 2026-09 | 19/19 | _none_ | 33 | 2026-12-05 |  |
@@ -1151,7 +1151,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Microsoft 365 Copilot (Microsoft Copilot app, Copilot Chat, in-app Copilot, agents and connectors) | microsoft | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 16 | 2026-12-05 |  |
 | MLflow Tracking Server and Model Registry | mlflow | Model training & release pipeline | 2026-09 | 12/13 | AI Telemetry Logging and Monitoring | 29 | 2026-10-30 |  |
 | Hermes Agent | nous | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 38 | 2026-10-30 |  |
-| Ollama | ollama | Local model runtime | 2026-09 | 12/12 | _none_ | 19 | 2026-10-30 |  |
+| Ollama | ollama | Local model runtime | 2026-09 | 12/12 | _none_ | 19 | 2026-12-05 |  |
 | OpenAI Agents API | openai | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 27 | 2026-12-05 |  |
 | OpenAI Agents SDK | openai | Single agent workflow | 2026-09 | 20/20 | _none_ | 24 | 2026-10-30 |  |
 | ChatGPT Sites | openai | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 20 | 2026-11-25 |  |
@@ -1168,7 +1168,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Salesforce Agentforce (agents built in Agentforce Builder, with subagents, actions, Data Library grounding and channels) | salesforce | UI/low-code managed agent runtime | 2026-09 | 12/12 | _none_ | 20 | 2026-11-21 |  |
 | Vercel AI SDK | vercel | Chat agent with tools | 2026-09 | 23/23 | _none_ | 30 | 2026-10-30 |  |
 | Vercel v0 | vercel | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 30 | 2026-11-25 |  |
-| vLLM | vllm | Self-hosted model inference | 2026-09 | 13/14 | Credential Hardening | 32 | 2026-10-30 |  |
+| vLLM | vllm | Self-hosted model inference | 2026-09 | 13/14 | Credential Hardening | 32 | 2026-12-05 |  |
 | Base44 (builder agent, built-in database and app hosting) | wix | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 29 | 2026-12-05 |  |
 
 ### 5c. Cloud implementations

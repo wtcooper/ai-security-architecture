@@ -14,6 +14,8 @@
 # app's Settings.tsx), which show the app also has a hidden Browser setting that sets OLLAMA_ORIGINS=*.
 # 2026-11-16: D3-OTF row added (the pattern now pins outbound traffic filtering), external; the page it cites
 # was read the same day.
+# 2026-12-05: OLLAMA_NUM_PARALLEL unset (0) lets MLX on Metal size parallelism from memory and other backends use 1
+# (docs.ollama.com/faq, envconfig/config.go); the default origin list also admits vscode-file://*.
 vendor: ollama
 family: Ollama
 tools:
@@ -155,7 +157,7 @@ tools:
           could steal the client's authentication token during a pull.
       - risk: riskDenialOfMLService
         note: >-
-          One global queue (OLLAMA_MAX_QUEUE 512) and OLLAMA_NUM_PARALLEL 1 per model are shared by every caller, and
+          One global queue (OLLAMA_MAX_QUEUE 512) and OLLAMA_NUM_PARALLEL (1 per model outside MLX on Metal) are shared by every caller, and
           callers can raise num_ctx and pin models with keep_alive -1. Exposed hosts are counted by Cisco Talos
           (1,139, 2025), SentinelLABS with Censys (175,108, 2026) and Cyera (about 300,000, unsourced, 2026).
       - risk: riskModelExfiltration
@@ -293,8 +295,8 @@ tools:
       - mitigation: AML.M0004
         coverage: partial
         mechanism: >-
-          Server-wide OLLAMA_MAX_QUEUE (default 512, then HTTP 503), OLLAMA_NUM_PARALLEL (default 1 per model),
-          OLLAMA_MAX_LOADED_MODELS and a default OLLAMA_CONTEXT_LENGTH; nothing per caller or key
+          Server-wide OLLAMA_MAX_QUEUE (default 512, then HTTP 503), OLLAMA_NUM_PARALLEL (unset: 1 per model, or
+          sized from memory on MLX on Metal), OLLAMA_MAX_LOADED_MODELS and a default OLLAMA_CONTEXT_LENGTH; nothing per caller or key
         steps:
           - title: Cap the shared queue
             body:
@@ -321,7 +323,7 @@ tools:
           disagree on that default (FAQ: 4096 tokens; Context length page: 4k, 32k or 256k by VRAM), so set it. Per-
           caller or per-key quotas need an AI or API gateway in front (external). Plan concurrency limits and
           Enterprise budgets on ollama.com apply to cloud models only.
-        verified: "2026-09-25"
+        verified: "2026-12-05"
       - mitigation: AML.M0005
         coverage: partial
         mechanism: >-
@@ -547,13 +549,13 @@ tools:
         where: Server environment → OLLAMA_ORIGINS
         setVia: [configFile, mdm]
         area: network
-        default: Unset (localhost, 127.0.0.1 and 0.0.0.0 on any port, plus app://, file://, tauri:// and vscode-webview:// origins)
+        default: "Unset (localhost, 127.0.0.1 and 0.0.0.0 on any port, plus app://, file://, tauri://, vscode-webview:// and vscode-file:// origins)"
         recommended: "Unset, or exact origins of approved local apps: never * or chrome-extension://*"
         value: "Unset, or exact approved origins"
         why: A web page or any browser extension in the user's browser cannot drive the local API, which would let it pull, delete or push models.
         mitigations: [D3-AA]
         url: https://docs.ollama.com/faq
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: dockerPublish
         name: docker run -p 11434:11434
         where: docker run / compose ports for the ollama/ollama image
@@ -648,12 +650,12 @@ tools:
         where: Server environment → OLLAMA_NUM_PARALLEL
         setVia: [configFile, mdm]
         area: tools
-        default: "1"
+        default: "Unset (0): MLX on Metal picks from memory; other backends use 1"
         recommended: 1 on a workstation; sized to memory on a server
         why: Memory scales with parallel requests × context length, so an unbounded value lets callers exhaust the host.
         mitigations: [AML.M0004]
         url: https://docs.ollama.com/faq
-        verified: "2026-10-30"
+        verified: "2026-12-05"
       - id: maxLoadedModels
         name: OLLAMA_MAX_LOADED_MODELS
         where: Server environment → OLLAMA_MAX_LOADED_MODELS

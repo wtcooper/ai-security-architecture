@@ -1,0 +1,308 @@
+product: toolOllama
+settings:
+  ollamaHost:
+    verified: "2026-12-05"
+    steps:
+    - On a Linux service, run systemctl edit ollama.service and add Environment="OLLAMA_HOST=127.0.0.1:11434" under [Service], as in the first block.
+    - Reload systemd and restart Ollama with systemctl daemon-reload and systemctl restart ollama.
+    - On macOS, run launchctl setenv OLLAMA_HOST "127.0.0.1:11434" from the device-management script and restart the Ollama app, as in the second block.
+    - On Windows, quit Ollama, set OLLAMA_HOST to 127.0.0.1:11434 as a machine environment variable, as in the third block, and start Ollama from the Start menu.
+    - In the Ollama app, keep Settings › Expose Ollama to the network off, since it starts the server with OLLAMA_HOST=0.0.0.0.
+    - For a team server, put an authenticating reverse proxy in front that forwards to http://localhost:11434 with the Host header localhost:11434.
+    - Check that the server log's "server config" line shows OLLAMA_HOST as http://127.0.0.1:11434.
+    code:
+    - lang: ini
+      label: systemd drop-in (systemctl edit ollama.service)
+      url: https://docs.ollama.com/faq
+      text: |
+        [Service]
+        Environment="OLLAMA_HOST=127.0.0.1:11434"
+    - lang: bash
+      label: macOS app, launchctl
+      url: https://docs.ollama.com/faq
+      text: |
+        launchctl setenv OLLAMA_HOST "127.0.0.1:11434"
+    - lang: powershell
+      label: Windows machine environment variable
+      url: https://learn.microsoft.com/en-us/dotnet/api/system.environment.setenvironmentvariable
+      text: |
+        [System.Environment]::SetEnvironmentVariable("OLLAMA_HOST", "127.0.0.1:11434", [System.EnvironmentVariableTarget]::Machine)
+    note: The API authenticates no caller, so the bind address is the control; the FAQ's Nginx example shows the Host header a proxy sets.
+  exposeToNetwork:
+    verified: "2026-12-05"
+    steps:
+    - Open the Ollama app on macOS or Windows and choose Settings.
+    - Turn off Expose Ollama to the network.
+    - Restart the Ollama app.
+    - Check that the server log's "server config" line shows OLLAMA_HOST as http://127.0.0.1:11434 (~/.ollama/logs/server.log on macOS, %LOCALAPPDATA%\Ollama\server.log on Windows).
+    - Repeat the check from the device-management agent on a schedule, since each user can turn the toggle back on.
+    note: Ollama documents no managed setting for this per-user toggle, so the listener check is how a fleet confirms it.
+  ollamaOrigins:
+    verified: "2026-12-05"
+    steps:
+    - Remove OLLAMA_ORIGINS from the systemd drop-in, the launchctl environment and the Windows environment variables, leaving the built-in localhost, 127.0.0.1 and 0.0.0.0 origins and the app://, file://, tauri://, vscode-webview:// and vscode-file:// ones.
+    - Where an approved local app needs browser access, set OLLAMA_ORIGINS to its exact origin only, as in the code below.
+    - Reject any value of * or of a browser-extension wildcard such as chrome-extension://*, moz-extension://* or safari-web-extension://*.
+    - Restart Ollama and check that the "server config" line in the server log lists no bare * entry and no browser-extension wildcard under OLLAMA_ORIGINS.
+    code:
+    - lang: ini
+      label: systemd drop-in, one approved origin
+      url: https://docs.ollama.com/faq
+      text: |
+        [Service]
+        Environment="OLLAMA_ORIGINS=<approved-app-origin>"
+  dockerPublish:
+    verified: "2026-12-05"
+    steps:
+    - Replace -p 11434:11434 in the documented docker run with -p 127.0.0.1:11434:11434, as in the first block.
+    - In Compose, publish the port as "127.0.0.1:11434:11434", as in the second block.
+    - Remove the container and start it again so the new publish rule applies.
+    - Check with docker port ollama that the port is published on 127.0.0.1 only.
+    code:
+    - lang: bash
+      label: docker run, published on loopback
+      url: https://docs.docker.com/engine/network/port-publishing/
+      text: |
+        docker run -d -v ollama:/root/.ollama -p 127.0.0.1:11434:11434 --name ollama ollama/ollama
+    - lang: yaml
+      label: Compose service, published on loopback
+      url: https://docs.docker.com/reference/compose-file/workload-spec/
+      text: |
+        services:
+          ollama:
+            image: ollama/ollama
+            ports:
+              - "127.0.0.1:11434:11434"
+            volumes:
+              - ollama:/root/.ollama
+        volumes:
+          ollama:
+  ollamaNoCloud:
+    verified: "2026-12-05"
+    steps:
+    - Set OLLAMA_NO_CLOUD=1 in the server's environment on managed devices - a systemd drop-in on Linux, launchctl setenv on macOS, a machine variable on Windows - as in the code below.
+    - Or set "disable_ollama_cloud" true in ~/.ollama/server.json of the account that runs the server.
+    - 'Restart Ollama and check that its log shows "Ollama cloud disabled: true".'
+    - Where the variable is set, check that Settings › Cloud in the app says the OLLAMA_NO_CLOUD environment variable is forcing cloud off.
+    - Leave the variable unset only on devices of teams approved for Ollama Cloud.
+    code:
+    - lang: ini
+      label: systemd drop-in
+      url: https://docs.ollama.com/faq
+      text: |
+        [Service]
+        Environment="OLLAMA_NO_CLOUD=1"
+    - lang: bash
+      label: macOS app, launchctl
+      url: https://docs.ollama.com/faq
+      text: |
+        launchctl setenv OLLAMA_NO_CLOUD "1"
+    - lang: json
+      label: ~/.ollama/server.json
+      url: https://docs.ollama.com/faq
+      text: |
+        {
+          "disable_ollama_cloud": true
+        }
+  ollamaRemotes:
+    verified: "2026-12-05"
+    steps:
+    - Remove OLLAMA_REMOTES from the systemd drop-in, the launchctl environment and the Windows environment variables, so it falls back to ollama.com.
+    - Add a check to the device-management baseline that flags OLLAMA_REMOTES on any device.
+    - Restart Ollama and check that the "server config" line in the server log shows OLLAMA_REMOTES as [ollama.com].
+  httpsProxy:
+    verified: "2026-12-05"
+    steps:
+    - Install the proxy's CA certificate as a system certificate on the device or in the image.
+    - Set HTTPS_PROXY to the corporate proxy in the server's environment, as in the code below, and leave HTTP_PROXY unset.
+    - For the Docker image, pass -e HTTPS_PROXY to the container, and build the CA into a derived image with update-ca-certificates.
+    - On the proxy, allow pulls from ollama.com and hf.co for these devices and log each request.
+    - Restart Ollama, pull a model and check that the pull appears in the proxy log.
+    code:
+    - lang: ini
+      label: systemd drop-in
+      url: https://docs.ollama.com/faq
+      text: |
+        [Service]
+        Environment="HTTPS_PROXY=https://<proxy-host>:<port>"
+    - lang: bash
+      label: Docker image with the proxy
+      url: https://docs.ollama.com/faq
+      text: |
+        docker run -d -e HTTPS_PROXY="https://<proxy-host>:<port>" -p 127.0.0.1:11434:11434 ollama-with-ca
+    note: The FAQ says not to set HTTP_PROXY, because Ollama pulls only over HTTPS and the variable can interrupt client connections to the server.
+  pullInsecure:
+    verified: "2026-12-05"
+    steps:
+    - Search scripts, images and automation for ollama pull, run or push with --insecure, and remove the flag.
+    - Search code that calls POST /api/pull for an insecure field set to true, and remove it.
+    - 'Add a check to code review and the device-management baseline that rejects --insecure and "insecure": true.'
+    - Pull only from registries reached over HTTPS.
+  ollamaModels:
+    verified: "2026-12-05"
+    steps:
+    - Create the model directory on local storage, or keep the Linux service default /usr/share/ollama/.ollama/models.
+    - Give it to the service account with sudo chown -R ollama:ollama <directory> and remove write access for group and others, as in the first block.
+    - Set OLLAMA_MODELS to that directory in the service's environment, as in the second block.
+    - Restart Ollama and check that ollama ls lists the expected models.
+    - On macOS and Windows, keep the default under the user's ~/.ollama, or set the same folder in Settings › Model location.
+    code:
+    - lang: bash
+      label: Directory owned by the service account
+      url: https://docs.ollama.com/faq
+      text: |
+        sudo chown -R ollama:ollama "<directory>"
+        sudo chmod -R go-w "<directory>"
+    - lang: ini
+      label: systemd drop-in
+      url: https://docs.ollama.com/faq
+      text: |
+        [Service]
+        Environment="OLLAMA_MODELS=<directory>"
+  serviceUser:
+    verified: "2026-12-05"
+    steps:
+    - Install with the standard script, which creates the ollama system user with shell /bin/false and home /usr/share/ollama, or create it with useradd as in the first block.
+    - Check that /etc/systemd/system/ollama.service has User=ollama and Group=ollama under [Service], as in the second block.
+    - On servers, leave out the manual guide's usermod -a -G ollama step and take the installing user back out of the ollama group, which install.sh also adds it to, so login users are not in the service's group.
+    - Run systemctl daemon-reload and systemctl restart ollama.
+    - Check with ps that the ollama serve process runs as ollama.
+    code:
+    - lang: bash
+      label: Service account (manual install)
+      url: https://docs.ollama.com/linux
+      text: |
+        sudo useradd -r -s /bin/false -U -m -d /usr/share/ollama ollama
+    - lang: ini
+      label: /etc/systemd/system/ollama.service
+      url: https://docs.ollama.com/linux
+      text: |
+        [Unit]
+        Description=Ollama Service
+        After=network-online.target
+
+        [Service]
+        ExecStart=/usr/bin/ollama serve
+        User=ollama
+        Group=ollama
+        Restart=always
+        RestartSec=3
+
+        [Install]
+        WantedBy=multi-user.target
+  maxQueue:
+    verified: "2026-12-05"
+    steps:
+    - Set OLLAMA_MAX_QUEUE explicitly in the server's environment - 512 on a workstation, a lower number on a shared server - as in the code below.
+    - Restart Ollama and check that the "server config" line in the server log shows the value.
+    - Put per-caller limits in the gateway in front of a shared server, since the queue is global.
+    code:
+    - lang: ini
+      label: systemd drop-in
+      url: https://docs.ollama.com/faq
+      text: |
+        [Service]
+        Environment="OLLAMA_MAX_QUEUE=512"
+    note: Requests beyond the queue get a 503 overloaded error.
+  numParallel:
+    verified: "2026-12-05"
+    steps:
+    - Set OLLAMA_NUM_PARALLEL=1 on workstations.
+    - On a server, size it to memory, since each parallel request adds the context length again, and set that number.
+    - Put the value in the server's environment, as in the code below.
+    - Restart Ollama and check that the "server config" line in the server log shows the value.
+    code:
+    - lang: ini
+      label: systemd drop-in
+      url: https://docs.ollama.com/faq
+      text: |
+        [Service]
+        Environment="OLLAMA_NUM_PARALLEL=1"
+    note: When the variable is unset or zero, MLX on Metal picks its own default from available memory and other backends use 1, so set it explicitly.
+  maxLoadedModels:
+    verified: "2026-12-05"
+    steps:
+    - Work out how many of the served models fit in the machine's VRAM or memory at once.
+    - Set OLLAMA_MAX_LOADED_MODELS to that number in the server's environment, as in the code below.
+    - Restart Ollama and check with ollama ps under load that no more models are loaded than the limit.
+    code:
+    - lang: ini
+      label: systemd drop-in
+      url: https://docs.ollama.com/faq
+      text: |
+        [Service]
+        Environment="OLLAMA_MAX_LOADED_MODELS=<n>"
+  contextLength:
+    verified: "2026-12-05"
+    steps:
+    - Choose the context length the hardware supports, for example 32768.
+    - Set OLLAMA_CONTEXT_LENGTH to it in the server's environment, as in the code below, or move the Context length slider in the app's Settings to the same value.
+    - Restart Ollama and check the CONTEXT column of ollama ps for a loaded model.
+    code:
+    - lang: ini
+      label: systemd drop-in
+      url: https://docs.ollama.com/context-length
+      text: |
+        [Service]
+        Environment="OLLAMA_CONTEXT_LENGTH=32768"
+    - lang: bash
+      label: ollama serve
+      url: https://docs.ollama.com/context-length
+      text: |
+        OLLAMA_CONTEXT_LENGTH=32768 ollama serve
+    note: Callers can still set num_ctx per request through the API, so this is a default, not a ceiling.
+  debugLogRequests:
+    verified: "2026-12-05"
+    steps:
+    - Remove OLLAMA_DEBUG_LOG_REQUESTS from the systemd drop-in, the launchctl environment and the Windows environment variables.
+    - Add a check to the device-management baseline that flags the variable on any device.
+    - Restart Ollama and check that the "server config" line in the server log shows OLLAMA_DEBUG_LOG_REQUESTS false.
+  autoDownloadUpdates:
+    verified: "2026-12-05"
+    steps:
+    - Open the Ollama app on macOS or Windows and choose Settings.
+    - Turn on Auto-download updates.
+    - When an update has downloaded, click the menu bar or taskbar item and choose Restart to update.
+    - Check the installed version against the approved list from the device-management agent.
+    note: Ollama documents no managed setting for this toggle, so a fleet confirms it through the version each device reports.
+  ollamaVersion:
+    verified: "2026-12-05"
+    steps:
+    - Record the release your vulnerability management has approved, from the GitHub releases page.
+    - Install it with OLLAMA_VERSION set on the install script, as in the code below.
+    - Run ollama -v and check the version.
+    - Move OLLAMA_VERSION forward in the server build when the next release is approved.
+    code:
+    - lang: bash
+      label: Install a pinned version (Linux)
+      url: https://docs.ollama.com/linux
+      text: |
+        curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION="<approved-version>" sh
+        ollama -v
+  ollamaSignin:
+    verified: "2026-12-05"
+    steps:
+    - On managed devices outside teams approved for Ollama Cloud, run ollama signout, as in the code below, or click Sign out under Settings › Ollama account in the app.
+    - On the Ollama Keys page (ollama.com/settings/keys), remove the public key of each device that leaves or should no longer be signed in.
+    - Set OLLAMA_NO_CLOUD=1 on the same devices (the ollamaNoCloud setting).
+    - Check that Settings › Ollama account in the app shows Not connected.
+    code:
+    - lang: bash
+      label: Sign the device out of ollama.com
+      url: https://docs.ollama.com/faq
+      text: |
+        ollama signout
+    note: The device's public key is ~/.ollama/id_ed25519.pub on macOS and /usr/share/ollama/.ollama/id_ed25519.pub on Linux, which identifies it on the Keys page.
+  modelInventory:
+    verified: "2026-12-05"
+    steps:
+    - From the device-management or EDR agent, on a schedule, call GET /api/tags on 127.0.0.1:11434, as in the code below.
+    - Record each model's name and digest with the device name.
+    - Compare each digest with the approved model list in the AI inventory.
+    - Open a review for any digest that is not on the list.
+    code:
+    - lang: bash
+      label: curl, list local models
+      url: https://docs.ollama.com/api/tags
+      text: |
+        curl -s http://127.0.0.1:11434/api/tags

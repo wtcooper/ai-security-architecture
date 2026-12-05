@@ -1,0 +1,463 @@
+product: toolLlamaCppServer
+settings:
+  host:
+    verified: "2026-12-05"
+    steps:
+    - In the unit, script or MDM profile that starts the server, pass --host 127.0.0.1 to llama-server (or llama serve), or set LLAMA_ARG_HOST=127.0.0.1 in its environment, as in the code below.
+    - Set the port with --port (LLAMA_ARG_PORT), or leave the default 9931.
+    - Remove any --host 0.0.0.0, LAN address or extra comma-separated address from the launch, including one copied from the Docker example.
+    - For a server used by a team, run the authenticating reverse proxy on the same host and point it at http://127.0.0.1:9931.
+    - Restart the service and check with ss -ltn that the port is bound only on 127.0.0.1.
+    code:
+    - lang: bash
+      label: llama-server flags
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" --host 127.0.0.1 --port 9931
+    - lang: ini
+      label: systemd drop-in, LLAMA_ARG_HOST
+      url: https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html
+      text: |
+        [Service]
+        Environment=LLAMA_ARG_HOST=127.0.0.1
+  apiKeyFile:
+    verified: "2026-12-05"
+    steps:
+    - Generate one key for each consuming application, or a single key for the gateway, in your secrets manager.
+    - Write the keys to a file, one per line (lines starting with # are comments), owned by the service account with mode 0600.
+    - Start llama-server with --api-key-file <file>, or set LLAMA_ARG_API_KEY_FILE, as in the code below.
+    - Remove --api-key and LLAMA_API_KEY from the launch, so no key appears on the command line.
+    - Give each application its key, sent as Authorization Bearer <key> or in an X-Api-Key header.
+    - Restart and check that GET /v1/models without a key returns 401 Invalid API Key, while GET /health still answers.
+    - Rotate a key by editing the file and restarting the service, because the file is read at start.
+    code:
+    - lang: bash
+      label: llama-server flags
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" --host 127.0.0.1 --api-key-file "<key-file>"
+    - lang: ini
+      label: systemd drop-in, LLAMA_ARG_API_KEY_FILE
+      url: https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html
+      text: |
+        [Service]
+        Environment="LLAMA_ARG_API_KEY_FILE=<key-file>"
+    note: Once a key is set, every route except /health, /v1/health and the Llama Chat assets needs it.
+  tls:
+    verified: "2026-12-05"
+    steps:
+    - Build llama-server with SSL support (OpenSSL 3) using cmake -B build -DLLAMA_OPENSSL=ON and cmake --build build --config Release -t llama-server, as in the code below.
+    - Issue a certificate for the server's name from your internal CA, and write the PEM key and certificate to files only the service account reads.
+    - Start llama-server with --ssl-key-file and --ssl-cert-file, or set LLAMA_ARG_SSL_KEY_FILE and LLAMA_ARG_SSL_CERT_FILE.
+    - Keep --api-key-file set on the same launch, since TLS protects the key but does not replace it.
+    - Point clients at https:// and give them the CA certificate that signed the server's certificate.
+    - Restart and request https://<server-name>:9931/health with curl --cacert <ca-file>, and check that it answers {"status":"ok"}.
+    code:
+    - lang: bash
+      label: Build with SSL and start with a certificate
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        cmake -B build -DLLAMA_OPENSSL=ON
+        cmake --build build --config Release -t llama-server
+        ./build/bin/llama-server -m "<model-path>.gguf" --host "<listen-address>" \
+          --api-key-file "<key-file>" \
+          --ssl-key-file "<server-key>.pem" --ssl-cert-file "<server-cert>.pem"
+    note: A build without SSL support refuses to start when both flags are set, logging "the server is built without SSL support".
+  corsOrigins:
+    verified: "2026-12-05"
+    steps:
+    - Pick the value - localhost when only Llama Chat on the same machine calls the server, or the exact origin (scheme, host and port) of the approved front end.
+    - Start llama-server with --cors-origins set to that value, or set LLAMA_ARG_CORS_ORIGINS, as in the code below.
+    - Restart and send a request with an Origin header naming another site, and check that it is refused with 403 "Cross-origin request not allowed (see --cors-origins)".
+    code:
+    - lang: bash
+      label: llama-server flags
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        # same machine only (Llama Chat)
+        llama-server -m "<model-path>.gguf" --cors-origins localhost
+        # or one approved front end
+        llama-server -m "<model-path>.gguf" --cors-origins "https://<front-end-host>"
+    note: The default * echoes any Origin back with credentials allowed, and --tools, --agent, --ui-mcp-proxy or an MCP servers config switch the default to localhost.
+  corsCredentials:
+    verified: "2026-12-05"
+    steps:
+    - Start llama-server with --no-cors-credentials, or set LLAMA_ARG_CORS_CREDENTIALS=false, as in the code below.
+    - Keep --cors-origins set to localhost or the front end's origin, as in the corsOrigins setting.
+    - Have clients send the API key in the Authorization or X-Api-Key header rather than relying on browser credentials.
+    - Restart and send an OPTIONS request with an Origin header, and check that the response carries Access-Control-Allow-Credentials false.
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" --no-cors-credentials
+        # or in the service environment
+        export LLAMA_ARG_CORS_CREDENTIALS=false
+  webUi:
+    verified: "2026-12-05"
+    steps:
+    - On servers that only feed applications, start llama-server with --no-ui (or the deprecated --no-webui), or set LLAMA_ARG_UI=false, as in the code below.
+    - Restart and check that GET /props reports "ui" false.
+    - On a person's own device where they chat in Llama Chat, keep the UI on and --host at 127.0.0.1.
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" --no-ui
+        # or in the service environment
+        export LLAMA_ARG_UI=false
+  builtInTools:
+    verified: "2026-12-05"
+    steps:
+    - Remove --tools from the launch command and LLAMA_ARG_TOOLS from the service's environment.
+    - Remove any tools key from the [*] and per-model sections of a --models-preset file, since preset keys are the command-line arguments without leading dashes.
+    - Remove -ag / --agent and LLAMA_ARG_AGENT as well, because agent mode turns on every built-in tool.
+    - Leave --allow-unauthenticated-tools unset, so a server with tools switched on by mistake on a non-loopback address and no API key refuses to start.
+    - Add a check to the deployment review that rejects a command line, environment or preset that sets tools or agent.
+    - Restart the service.
+  agentMode:
+    verified: "2026-12-05"
+    steps:
+    - Remove -ag / --agent from the launch command, and LLAMA_ARG_AGENT from the service's environment and any preset file.
+    - Pin it off with --no-agent, or LLAMA_ARG_AGENT=false, as in the code below.
+    - Check that the launch has no --tools or --ui-mcp-proxy either, since agent mode is the CORS proxy and all built-in tools together.
+    - Restart and check that GET /props reports cors_proxy_enabled false.
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" --no-agent
+        # or in the service environment
+        export LLAMA_ARG_AGENT=false
+  mcpServersConfig:
+    verified: "2026-12-05"
+    steps:
+    - Remove --mcp-servers-config and --mcp-servers-json from the launch command.
+    - Remove LLAMA_ARG_MCP_SERVERS_CONFIG and LLAMA_ARG_MCP_SERVERS_JSON from the service's environment and any preset file.
+    - Add a check to the deployment review that rejects either flag or variable.
+    - Restart the service, so no MCP child process is spawned at start.
+  uiMcpProxy:
+    verified: "2026-12-05"
+    steps:
+    - Remove --ui-mcp-proxy (or --webui-mcp-proxy) and --ui-mcp-proxy-allow-private-urls from the launch command and environment.
+    - Pin it off with --no-ui-mcp-proxy, or LLAMA_ARG_UI_MCP_PROXY=false, as in the code below.
+    - Restart and check that GET /props reports cors_proxy_enabled false.
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" --no-ui-mcp-proxy
+        # or in the service environment
+        export LLAMA_ARG_UI_MCP_PROXY=false
+  connectTunnel:
+    verified: "2026-12-05"
+    steps:
+    - Remove --connect and --connect-code from the launch command.
+    - Remove LLAMA_ARG_CONNECT and LLAMA_ARG_CONNECT_CODE from the service's environment and any preset file.
+    - Add a check to the deployment review that rejects either flag or variable.
+    - Restart and check that GET /props has no connect_code field.
+  rpcServers:
+    verified: "2026-12-05"
+    steps:
+    - Remove --rpc from the launch command, and LLAMA_ARG_RPC from the service's environment and any preset file.
+    - Stop any rpc-server process the deployment started for offload, and remove it from the host's units.
+    - Add a check to the deployment review that rejects --rpc or LLAMA_ARG_RPC.
+    - Restart the service.
+  propsEndpoint:
+    verified: "2026-12-05"
+    steps:
+    - Remove --props from the launch command, and LLAMA_ARG_ENDPOINT_PROPS from the service's environment and any preset file.
+    - Restart and check that GET /props reports endpoint_props false.
+    - Send POST /props and check that it is refused with "This server does not support changing global properties".
+  slotsEndpoint:
+    verified: "2026-12-05"
+    steps:
+    - On servers with more than one consuming application, start llama-server with --no-slots, or set LLAMA_ARG_ENDPOINT_SLOTS=false, as in the code below.
+    - Restart and check that GET /props reports endpoint_slots false.
+    - Send GET /slots and check that it is refused with "This server does not support slots endpoint".
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" --no-slots
+        # or in the service environment
+        export LLAMA_ARG_ENDPOINT_SLOTS=false
+  slotSavePath:
+    verified: "2026-12-05"
+    steps:
+    - Remove --slot-save-path from the launch command, and LLAMA_ARG_SLOT_SAVE_PATH from the service's environment and any preset file.
+    - Delete the slot files already saved in the directory it named, through your data-handling process.
+    - Restart and send POST /slots/0?action=save, and check that it is refused with "This server does not support slots action".
+  mediaPath:
+    verified: "2026-12-05"
+    steps:
+    - Remove --media-path from the launch command and from any preset file (it has no environment variable).
+    - Restart the service, so requests with file:// media URLs have no directory to read from.
+  logPromptsDir:
+    verified: "2026-12-05"
+    steps:
+    - Remove --log-prompts-dir from the launch command and from any preset file (it has no environment variable).
+    - Restart the service.
+    - Delete the prompt files already written to the directory it named, through your data-handling process.
+  logVerbosity:
+    verified: "2026-12-05"
+    steps:
+    - Remove -v, --verbose and --log-verbose from the launch command, since each sets verbosity to infinity.
+    - Start llama-server with -lv 3 (--log-verbosity 3), or set LLAMA_ARG_LOG_VERBOSITY=3, as in the code below.
+    - Restart the service.
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" -lv 3
+        # or in the service environment
+        export LLAMA_ARG_LOG_VERBOSITY=3
+  logJsonl:
+    verified: "2026-12-05"
+    steps:
+    - Start llama-server with --log-jsonl and --log-timestamps, or set LLAMA_ARG_LOG_JSONL=true and LLAMA_ARG_LOG_TIMESTAMPS=true, as in the code below.
+    - Collect the server's stdout with journald or the container runtime and send it to the log shipper.
+    - Or write to a file with --log-file <path> (LLAMA_ARG_LOG_FILE), and point the log shipper at that file.
+    - Restart and check that the SIEM receives one JSON object per line with timestamps.
+    code:
+    - lang: bash
+      label: llama-server flags or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" --log-jsonl --log-timestamps
+        # or in the service environment
+        export LLAMA_ARG_LOG_JSONL=true
+        export LLAMA_ARG_LOG_TIMESTAMPS=true
+  metricsEndpoint:
+    verified: "2026-12-05"
+    steps:
+    - On shared servers, start llama-server with --metrics, or set LLAMA_ARG_ENDPOINT_METRICS=1, as in the first block.
+    - Add a key for monitoring to the server's --api-key-file and give it to Prometheus as a file.
+    - Add a scrape job for /metrics that sends that key as a Bearer token, as in the second block.
+    - In router mode, add the model query parameter to the job, because /metrics answers 400 without it.
+    - Restart and check that Prometheus shows the target up with llamacpp:requests_processing and llamacpp:requests_deferred.
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" --api-key-file "<key-file>" --metrics
+        # or in the service environment
+        export LLAMA_ARG_ENDPOINT_METRICS=1
+    - lang: yaml
+      label: prometheus.yml scrape job with the API key
+      url: https://prometheus.io/docs/prometheus/latest/configuration/configuration/
+      text: |
+        scrape_configs:
+          - job_name: llama-server
+            metrics_path: /metrics
+            authorization:
+              type: Bearer
+              credentials_file: "<monitoring-key-file>"
+            # router mode only
+            params:
+              model: ["<model-id>"]
+            static_configs:
+              - targets: ["<llama-server-host>:9931"]
+  modelSource:
+    verified: "2026-12-05"
+    steps:
+    - Have the promotion job write scanned, hashed GGUF files to a directory only it can write and the service account can read.
+    - Start llama-server with -m <path> (LLAMA_ARG_MODEL) for one model, or in router mode with --models-dir <dir> (LLAMA_ARG_MODELS_DIR), as in the code below.
+    - Remove -hf / --hf-repo, -hff / --hf-file, -mu / --model-url and -dr / --docker-repo, and LLAMA_ARG_HF_REPO, LLAMA_ARG_HF_FILE, LLAMA_ARG_MODEL_URL and LLAMA_ARG_DOCKER_REPO, from the launch and environment.
+    - In a --models-preset file, give each model a model key with a path in that directory, not an hf-repo key.
+    - Set --offline as well (the offlineMode setting), so the server makes no download.
+    - Restart and check that GET /props reports a model_path in that directory, or in router mode that GET /models lists only paths there.
+    - Remove any cached model that GET /models still lists with DELETE /models?model=<name>.
+    code:
+    - lang: bash
+      label: llama-server, local model sources only
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        # one model
+        llama-server -m "<promoted-dir>/<model>.gguf" --offline
+        # router mode, models from the promoted directory
+        llama-server --models-dir "<promoted-dir>" --offline
+  offlineMode:
+    verified: "2026-12-05"
+    steps:
+    - Start llama-server with --offline, or set LLAMA_ARG_OFFLINE=1, as in the code below.
+    - Load models only from local paths or the cache (the modelSource setting), since offline mode forces use of the cache.
+    - Restart and check that the service starts with no outbound connection in the egress proxy or firewall log.
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" --offline
+        # or in the service environment
+        export LLAMA_ARG_OFFLINE=1
+  httpsProxy:
+    verified: "2026-12-05"
+    steps:
+    - In the environment of every command or job that downloads models, set HTTPS_PROXY and HTTP_PROXY to the corporate proxy, as in the code below.
+    - List internal hosts that are reached directly in NO_PROXY; loopback addresses are contacted directly without it.
+    - For a systemd service, set the same variables with Environment= lines in a drop-in.
+    - On the proxy, allow huggingface.co for these hosts and log each request.
+    - Run one download and check that it appears in the proxy log.
+    code:
+    - lang: bash
+      label: Proxy environment before a download
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        export HTTPS_PROXY="http://<proxy-host>:<port>"
+        export HTTP_PROXY="http://<proxy-host>:<port>"
+        export NO_PROXY="<internal-hosts>"
+  hfToken:
+    verified: "2026-12-05"
+    steps:
+    - Remove HF_TOKEN from the serving service's environment, unit drop-ins and mounted secrets.
+    - Remove -hft / --hf-token from the launch command and any preset file.
+    - Give a fine-grained, read-only Hugging Face token to the promotion job that downloads models, as HF_TOKEN from the secret store in that job's environment only.
+    - Restart the server and check that /proc/<pid>/environ of the running process has no HF_TOKEN.
+  chatTemplateFile:
+    verified: "2026-12-05"
+    steps:
+    - Read the template the model carries from chat_template in GET /props on a staging server.
+    - Review it, save the approved version as a .jinja file in the promoted directory, and record its SHA-256 with the model's.
+    - Start llama-server with --chat-template-file <file> (LLAMA_ARG_CHAT_TEMPLATE_FILE), as in the first block.
+    - In router mode, set chat-template-file in each model's section of the --models-preset file, as in the second block.
+    - Restart and check that chat_template in GET /props matches the reviewed file.
+    code:
+    - lang: bash
+      label: llama-server flag
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<promoted-dir>/<model>.gguf" --chat-template-file "<promoted-dir>/<model>.jinja"
+    - lang: ini
+      label: Router --models-preset file, one model
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        version = 1
+
+        [<model-name>]
+        model = <promoted-dir>/<model>.gguf
+        chat-template-file = <promoted-dir>/<model>.jinja
+  checkTensors:
+    verified: "2026-12-05"
+    steps:
+    - Add --check-tensors to the launch command, as in the code below (it has no environment variable).
+    - In router mode, pass it on the router's command line, whose arguments every model instance inherits.
+    - Restart and check that the model loads, since a model with invalid tensor values is refused.
+    code:
+    - lang: bash
+      label: llama-server flag
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" --check-tensors
+    note: The check looks for invalid tensor values at load and does not detect malicious content.
+  parallelSlots:
+    verified: "2026-12-05"
+    steps:
+    - Measure how many concurrent requests the hardware serves at the context size you set.
+    - Start llama-server with -np <slots> (--parallel), or set LLAMA_ARG_N_PARALLEL, as in the code below.
+    - Put per-caller limits in the gateway in front of the server, since slots are shared by every caller.
+    - Restart and check that GET /props reports total_slots at that number.
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" -np "<slots>"
+        # or in the service environment
+        export LLAMA_ARG_N_PARALLEL="<slots>"
+  ctxSize:
+    verified: "2026-12-05"
+    steps:
+    - Size the context in tokens to the memory of the host and the slots it serves.
+    - Start llama-server with -c <tokens> (--ctx-size), or set LLAMA_ARG_CTX_SIZE, as in the code below, rather than 0, which loads the model's full window.
+    - Restart the service.
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" -c "<context-tokens>"
+        # or in the service environment
+        export LLAMA_ARG_CTX_SIZE="<context-tokens>"
+  nPredict:
+    verified: "2026-12-05"
+    steps:
+    - Choose the ceiling on generated tokens sized to the workload, for example 4096.
+    - Start llama-server with -n <tokens> (--n-predict), or set LLAMA_ARG_N_PREDICT, as in the code below.
+    - In the gateway in front of the server, cap n_predict, max_tokens and max_completion_tokens in each request at the same number, since a request's own value takes priority over -n.
+    - Restart the service.
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" -n "<max-tokens>"
+        # or in the service environment
+        export LLAMA_ARG_N_PREDICT="<max-tokens>"
+    note: -n applies to requests that set no limit of their own, so the gateway's cap is what stops a caller asking for more.
+  timeout:
+    verified: "2026-12-05"
+    steps:
+    - Start llama-server with -to 600 (--timeout 600), or set LLAMA_ARG_TIMEOUT=600, as in the code below.
+    - Restart the service.
+    code:
+    - lang: bash
+      label: llama-server flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server -m "<model-path>.gguf" -to 600
+        # or in the service environment
+        export LLAMA_ARG_TIMEOUT=600
+  modelsMax:
+    verified: "2026-12-05"
+    steps:
+    - Work out how many of the served models the host's memory holds at once.
+    - Start the router with --models-max <n>, or set LLAMA_ARG_MODELS_MAX, as in the code below, and never 0, which means unlimited.
+    - Restart and check that loading one more model than the limit unloads the least recently used one in GET /models.
+    code:
+    - lang: bash
+      label: llama-server router flag or environment
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        llama-server --models-dir "<promoted-dir>" --models-max "<n>"
+        # or in the service environment
+        export LLAMA_ARG_MODELS_MAX="<n>"
+  modelInventory:
+    verified: "2026-12-05"
+    steps:
+    - Add a key for the inventory job to the server's --api-key-file.
+    - From the MDM or EDR agent, on a schedule, call GET /models on a router server or GET /v1/models on a single-model server with that key, as in the code below.
+    - Record each model's id and path (router), or its id, which is the -m path unless --alias is set (single model), with the device name.
+    - Compute the SHA-256 of each reported file on the device and store it with the entry in the AI inventory.
+    - Open a review for any file whose hash is not on the approved model list.
+    code:
+    - lang: bash
+      label: curl, router and single-model listings
+      url: https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/README.md
+      text: |
+        # router mode: id, path and status of every model
+        curl -s -H "Authorization: Bearer $LLAMA_INVENTORY_KEY" http://127.0.0.1:9931/models
+        # single model: the loaded model
+        curl -s -H "Authorization: Bearer $LLAMA_INVENTORY_KEY" http://127.0.0.1:9931/v1/models
+  llamaVersion:
+    verified: "2026-12-05"
+    steps:
+    - Record the build your vulnerability management has approved, as b<N>.
+    - In the MDM's install script, run install.sh with LLAMA_VERSION set to that build, as in the code below.
+    - Let the script stop on its own "Version mismatch" error if the downloaded binary does not report that build.
+    - Run llama version on the device and check that it reports that build number, as install.sh itself checks.
+    - Move LLAMA_VERSION forward in the script when a build with the next fixes is approved.
+    code:
+    - lang: bash
+      label: install.sh pinned to a build
+      url: https://llama.app/install.sh
+      text: |
+        curl -LsSf https://llama.app/install.sh | LLAMA_VERSION="b<build-number>" sh
+        llama version
