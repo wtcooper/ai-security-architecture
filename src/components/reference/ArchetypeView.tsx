@@ -344,6 +344,8 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
               services={services}
               ownBoundary={cloudProduct?.cloud.boundary ?? null}
               builtWith={builtWith}
+              // Named by the page's heading, so a screen reader hears whose drawing it is.
+              labelledBy="pattern-title"
               className="w-full"
             />
           </div>

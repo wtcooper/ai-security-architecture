@@ -8,8 +8,14 @@
  * give way to the coded risk tags; a walk numbers its steps onto the arrows; an incident step
  * lights the boxes and arrows it touches in its phase colour; an open threat lights the places it
  * happens, outlined, and fades the rest.
+ *
+ * For the keyboard the drawing is one tab stop: the arrow keys move from chip to chip in number
+ * order (then from tag to tag), Home and End go to the first and last, and Enter or Space picks
+ * one as a click does. A faded chip or tag is skipped. A screen reader hears the drawing as a
+ * group named by the page's heading and a one-sentence summary, with every chip by its number
+ * and control name.
  */
-import { Fragment, type MouseEvent, type FocusEvent, type ReactNode } from "react";
+import { Fragment, useId, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import { blockTab, chipColors, OVERLAY_STYLE } from "@/components/reference/flow-style";
 import { controlName, riskById, riskCode, statusFor } from "@/lib/data";
@@ -65,6 +71,7 @@ export function BoxDiagram({
   onHover,
   transform,
   svgRef,
+  labelledBy,
   className,
   style,
 }: {
@@ -90,9 +97,15 @@ export function BoxDiagram({
   /** Pan and zoom, applied to everything drawn. */
   transform?: string;
   svgRef?: React.Ref<SVGSVGElement>;
+  /** The id of the heading that names the drawing (the page's h1); without one the drawing names itself after the pattern. */
+  labelledBy?: string;
   className?: string;
   style?: React.CSSProperties;
 }) {
+  const summaryId = useId();
+  const hintId = useId();
+  /** The chip or tag that holds the drawing's one tab stop, once the reader has moved it. */
+  const [current, setCurrent] = useState<string | null>(null);
   const number = new Map(archetype.mitigations.map((id, i) => [id, i + 1]));
   const blocks = new Map(archetype.blocks.map((b) => [b.id, b]));
   const edges = new Map(archetype.edges.map((e) => [`${e.from}->${e.to}`, e]));
@@ -156,6 +169,64 @@ export function BoxDiagram({
   const boxLit = (id: string) => (overlay ? marked.has(id) : placing ? nearPlace.has(id) : !walk || touched.has(id));
   const lineLit = (k: string) => (overlay ? ridden.has(k) : placing ? placeLines.has(k) : !walk || steps.has(k));
   const dim = (lit: boolean) => (lit ? 1 : 0.22);
+  const chipOff = (id: string, faded = false) => (highlight?.kind === "mitigation" && !isLit(highlight, "mitigation", id)) || faded;
+  const tagOff = (id: string, faded = false) => (highlight?.kind === "risk" && !isLit(highlight, "risk", id)) || faded;
+
+  // The keyboard's way round: every chip and tag drawn, chips in number order and then tags in
+  // code order (a control pinned in two places is visited twice). Faded ones are skipped.
+  const stops: { key: string; chip: boolean; rank: number | string; off: boolean }[] = [];
+  const chipIds = new Set<string>();
+  const tagIds = new Set<string>();
+  for (const { at, lit } of [...spec.boxes.map((bx) => ({ at: bx.id, lit: boxLit(bx.id) })), ...spec.lines.map((l) => ({ at: l.key, lit: lineLit(l.key) }))]) {
+    if (showControls)
+      for (const id of controlsAt.get(at) ?? []) {
+        const n = number.get(id);
+        if (!n) continue;
+        chipIds.add(id);
+        stops.push({ key: `c-${id}-${at}`, chip: true, rank: n, off: chipOff(id) });
+      }
+    if (showRisks)
+      for (const id of risksAt.get(at) ?? []) {
+        tagIds.add(id);
+        stops.push({ key: `r-${id}-${at}`, chip: false, rank: riskCode(id), off: tagOff(id, !lit) });
+      }
+  }
+  stops.sort((p, q) => Number(q.chip) - Number(p.chip) || (p.chip ? Number(p.rank) - Number(q.rank) : String(p.rank).localeCompare(String(q.rank))));
+  const reachable = stops.filter((s) => !s.off);
+  const tabStop = reachable.some((s) => s.key === current) ? current : (reachable[0]?.key ?? null);
+  const onArrowKey = (e: KeyboardEvent<SVGSVGElement>) => {
+    const from = (e.target as Element).closest("[data-stop]")?.getAttribute("data-stop");
+    const i = stops.findIndex((s) => s.key === from);
+    if (i < 0) return;
+    let to: (typeof stops)[number] | undefined;
+    if (e.key === "Home") to = reachable[0];
+    else if (e.key === "End") to = reachable[reachable.length - 1];
+    else if (e.key === "ArrowRight" || e.key === "ArrowDown") to = stops.slice(i + 1).find((s) => !s.off);
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") to = stops.slice(0, i).reverse().find((s) => !s.off);
+    else return;
+    e.preventDefault();
+    if (!to) return;
+    setCurrent(to.key);
+    for (const el of e.currentTarget.querySelectorAll<SVGElement>("[data-stop]")) if (el.getAttribute("data-stop") === to.key) el.focus();
+  };
+
+  // What the drawing shows, in a sentence, for a reader who cannot see it: with a heading to name
+  // the drawing it follows the heading in the name; without one it describes the drawing.
+  const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const stepCount = new Set([...steps.values()].flat()).size;
+  const summary = [
+    `${labelledBy ? "Trust-boundary drawing of " : ""}${count(spec.boxes.length, "component")} in ${count(spec.boundaries.length, "boundary", "boundaries")}`,
+    chipIds.size ? `with ${count(chipIds.size, "numbered control")}` : "",
+    tagIds.size ? `with ${count(tagIds.size, "risk tag")}` : "",
+    walk && stepCount ? `with the ${count(stepCount, "step")} of “${walk.title}” numbered on its arrows` : "",
+    overlay ? "with one step of an incident lit on it" : "",
+  ]
+    .filter(Boolean)
+    .join(", ")
+    .concat(".");
+  const kinds = chipIds.size && tagIds.size ? "controls and risk tags" : chipIds.size ? "controls" : "risk tags";
+  const picks = (chipIds.size > 0 && Boolean(onPickMitigation)) || (tagIds.size > 0 && Boolean(onPickRisk));
+  const keysHint = reachable.length ? `Arrow keys move between the ${kinds} in order; Home and End go to the first and last${picks ? "; Enter selects one" : ""}.` : undefined;
 
   const hover = (title: string, body?: string, holds?: string[], choice?: { role?: string; options?: BoxOption[] }) => ({
     onMouseEnter: (e: MouseEvent) => onHover?.({ title, body, holds, ...choice, x: e.clientX, y: e.clientY }),
@@ -168,21 +239,25 @@ export function BoxDiagram({
     onBlur: () => onHover?.(null),
   });
 
+  const chipHelp = (id: string, at: string, n: number) => hover(`${n} · ${controlName(id)}`, doOf(id, at) ?? "Select to open this control on Enable.");
   const chip = (id: string, at: string, cx: number, cy: number, faded = false) => {
     const n = number.get(id);
     if (!n) return null;
     const lit = highlight ? isLit(highlight, "mitigation", id) : false;
-    const off = (highlight?.kind === "mitigation" && !lit) || faded;
+    const off = chipOff(id, faded);
     const tint = chipColors(statusFor(id));
     const name = controlName(id);
+    const key = `c-${id}-${at}`;
+    const help = chipHelp(id, at, n);
     return (
       <g
-        key={`c-${id}-${at}`}
+        key={key}
         role="button"
-        tabIndex={0}
+        tabIndex={key === tabStop ? 0 : -1}
         aria-label={`Control ${n}: ${name}`}
         data-control={id}
         data-lit={lit || undefined}
+        data-stop={key}
         onClick={() => onPickMitigation?.(id)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -191,7 +266,11 @@ export function BoxDiagram({
           }
         }}
         style={{ cursor: "pointer", opacity: off ? 0.28 : 1, outlineOffset: 2 }}
-        {...hover(`${n} · ${name}`, doOf(id, at) ?? "Select to open this control on Enable.")}
+        {...help}
+        onFocus={(e) => {
+          setCurrent(key);
+          help.onFocus(e);
+        }}
       >
         <circle cx={cx} cy={cy} r={8.5} fill={lit ? "var(--chip)" : tint.background} stroke={lit ? "var(--chip)" : tint.borderColor} strokeWidth={1.2} />
         <text x={cx} y={cy + 3.4} textAnchor="middle" fontSize={9.5} fontWeight={700} fill={lit ? "#fff" : tint.color}>
@@ -201,20 +280,49 @@ export function BoxDiagram({
     );
   };
 
+  /**
+   * A chip's target: a 24px circle that draws nothing, behind the 17px chip. All of them sit under
+   * every chip, so where two targets meet a chip's own circle is still its own.
+   */
+  const chipHit = (id: string, at: string, cx: number, cy: number) => {
+    const n = number.get(id);
+    if (!n) return null;
+    const help = chipHelp(id, at, n);
+    return (
+      <circle
+        key={`h-${id}-${at}`}
+        cx={cx}
+        cy={cy}
+        r={12}
+        fill="transparent"
+        aria-hidden
+        data-hit={`c-${id}-${at}`}
+        onClick={() => onPickMitigation?.(id)}
+        onMouseEnter={help.onMouseEnter}
+        onMouseMove={help.onMouseMove}
+        onMouseLeave={help.onMouseLeave}
+        style={{ cursor: "pointer" }}
+      />
+    );
+  };
+
   const TAG_W = 28;
   const tag = (id: string, at: string, cx: number, cy: number, faded = false) => {
     const risk = riskById.get(id);
     const code = riskCode(id);
     const lit = highlight ? isLit(highlight, "risk", id) : false;
-    const off = (highlight?.kind === "risk" && !lit) || faded;
+    const off = tagOff(id, faded);
+    const key = `r-${id}-${at}`;
+    const help = hover(`${code} · ${risk?.title ?? id}`, noteOf("risks", id, at));
     return (
       <g
-        key={`r-${id}-${at}`}
+        key={key}
         role="button"
-        tabIndex={0}
+        tabIndex={key === tabStop ? 0 : -1}
         aria-label={`Risk ${code}: ${risk?.title ?? id}`}
         data-risk={id}
         data-lit={lit || undefined}
+        data-stop={key}
         onClick={() => onPickRisk?.(id)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -223,7 +331,11 @@ export function BoxDiagram({
           }
         }}
         style={{ cursor: "pointer", opacity: off ? 0.28 : 1 }}
-        {...hover(`${code} · ${risk?.title ?? id}`, noteOf("risks", id, at))}
+        {...help}
+        onFocus={(e) => {
+          setCurrent(key);
+          help.onFocus(e);
+        }}
       >
         {/* The darker red keeps the code at AA contrast on the soft fill, and white at AA on the lit one. */}
         <rect x={cx - TAG_W / 2 + 1} y={cy - 7.5} width={TAG_W - 2} height={15} rx={3} fill={lit ? "var(--exposed-ink)" : "var(--exposed-soft)"} stroke="var(--exposed-ink)" strokeWidth={1} />
@@ -307,16 +419,45 @@ export function BoxDiagram({
     });
   };
 
+  // Pins on boxes, then pins and step numbers on arrows. Laid out twice in the same places: once
+  // for the chips' hit areas alone, once for the pins themselves.
+  const pinLayer = (hits: boolean) => [
+    ...spec.boxes.map((bx) => {
+      const mark = overlay?.marks[bx.id];
+      const items = [
+        ...(mark !== undefined && phase ? [{ w: 19, draw: (cx: number, cy: number) => !hits && stepDisc(mark, bx.id, cx, cy, phase.stroke) }] : []),
+        ...(showControls ? (controlsAt.get(bx.id) ?? []).map((id) => ({ w: 19, draw: (cx: number, cy: number) => (hits ? chipHit : chip)(id, bx.id, cx, cy) })) : []),
+        ...(showRisks ? (risksAt.get(bx.id) ?? []).map((id) => ({ w: TAG_W, draw: (cx: number, cy: number) => !hits && tag(id, bx.id, cx, cy, !boxLit(bx.id)) })) : []),
+      ];
+      return items.length ? <Fragment key={bx.id}>{onBox(bx, items)}</Fragment> : null;
+    }),
+    ...spec.lines.map((l) => {
+      const items = [
+        ...(overlay || placing ? [] : steps.get(l.key) ?? []).map((n) => ({ w: 19, draw: (cx: number, cy: number) => !hits && stepDisc(n, l.key, cx, cy) })),
+        ...(showControls ? (controlsAt.get(l.key) ?? []).map((id) => ({ w: 19, draw: (cx: number, cy: number) => (hits ? chipHit : chip)(id, l.key, cx, cy) })) : []),
+        ...(showRisks ? (risksAt.get(l.key) ?? []).map((id) => ({ w: TAG_W, draw: (cx: number, cy: number) => !hits && tag(id, l.key, cx, cy, !lineLit(l.key)) })) : []),
+      ];
+      return items.length ? <Fragment key={l.key}>{run(items, l.pin)}</Fragment> : null;
+    }),
+  ];
+
   return (
     <svg
       ref={svgRef}
       viewBox={`0 0 ${spec.width} ${spec.height}`}
       className={className}
-      role="img"
-      aria-label={`${archetype.title}: trust-boundary drawing`}
+      // A group, not an image: an image's children are hidden from assistive technology, chips included.
+      role="group"
+      aria-labelledby={labelledBy ? `${labelledBy} ${summaryId}` : undefined}
+      aria-label={labelledBy ? undefined : `${archetype.title}: trust-boundary drawing`}
+      aria-describedby={[labelledBy ? "" : summaryId, keysHint ? hintId : ""].filter(Boolean).join(" ") || undefined}
+      onKeyDown={onArrowKey}
       style={{ fontFamily: "var(--font-body), ui-sans-serif, system-ui, sans-serif", display: "block", ...style }}
     >
       <defs>
+        {/* Read only through the name and description above, so a desc here is not also the drawing's own description. */}
+        <desc id={summaryId}>{summary}</desc>
+        {keysHint && <desc id={hintId}>{keysHint}</desc>}
         <marker id="pd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M 0 1 L 9 5 L 0 9 z" fill="var(--ink-2)" />
         </marker>
@@ -497,26 +638,9 @@ export function BoxDiagram({
           );
         })}
 
-        {/* Pins on boxes */}
-        {spec.boxes.map((bx) => {
-          const mark = overlay?.marks[bx.id];
-          const items = [
-            ...(mark !== undefined && phase ? [{ w: 19, draw: (cx: number, cy: number) => stepDisc(mark, bx.id, cx, cy, phase.stroke) }] : []),
-            ...(showControls ? (controlsAt.get(bx.id) ?? []).map((id) => ({ w: 19, draw: (cx: number, cy: number) => chip(id, bx.id, cx, cy) })) : []),
-            ...(showRisks ? (risksAt.get(bx.id) ?? []).map((id) => ({ w: TAG_W, draw: (cx: number, cy: number) => tag(id, bx.id, cx, cy, !boxLit(bx.id)) })) : []),
-          ];
-          return items.length ? <Fragment key={bx.id}>{onBox(bx, items)}</Fragment> : null;
-        })}
-
-        {/* Pins and step numbers on arrows */}
-        {spec.lines.map((l) => {
-          const items = [
-            ...(overlay || placing ? [] : steps.get(l.key) ?? []).map((n) => ({ w: 19, draw: (cx: number, cy: number) => stepDisc(n, l.key, cx, cy) })),
-            ...(showControls ? (controlsAt.get(l.key) ?? []).map((id) => ({ w: 19, draw: (cx: number, cy: number) => chip(id, l.key, cx, cy) })) : []),
-            ...(showRisks ? (risksAt.get(l.key) ?? []).map((id) => ({ w: TAG_W, draw: (cx: number, cy: number) => tag(id, l.key, cx, cy, !lineLit(l.key)) })) : []),
-          ];
-          return items.length ? <Fragment key={l.key}>{run(items, l.pin)}</Fragment> : null;
-        })}
+        {/* The chips' hit areas, under every pin */}
+        {pinLayer(true)}
+        {pinLayer(false)}
       </g>
     </svg>
   );

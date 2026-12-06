@@ -78,7 +78,7 @@ function PatternFrame({ archetype, children }: { archetype: Archetype; children:
       <div className="mx-auto w-full max-w-[1500px] px-6 py-6">
         <div className="max-w-4xl">
           <p className="eyebrow">{SURFACE_SITUATION[archetype.surface] ?? surface?.title}</p>
-          <h1 className="display mt-1.5 text-[26px] font-bold leading-tight text-ink">{archetype.title}</h1>
+          <h1 id="pattern-title" className="display mt-1.5 text-[26px] font-bold leading-tight text-ink">{archetype.title}</h1>
           <p className="mt-2 text-[15px] leading-snug text-ink">
             <span className="font-semibold">Use this pattern when: </span>
             {archetype.useWhen}
