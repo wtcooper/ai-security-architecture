@@ -9,8 +9,11 @@
  * The mouse belongs to the page until the reader clicks the drawing. From then the wheel zooms
  * about the pointer and a drag pans, and a click anywhere else (or Esc) hands the wheel back to
  * the page. Without that hand-over a drawing this tall would trap the scroll on the way past it.
+ *
+ * For the keyboard the drawing is one tab stop (BoxDiagram moves along the chips with the arrow
+ * keys), and a "Skip the drawing" link, shown when focused, goes straight past it and its toolbar.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { REF_LAYERS } from "@/components/reference/flow-style";
 import type { Archetype, Scenario } from "@/lib/types";
@@ -45,6 +48,7 @@ export function PatternDrawing({
   minScale = MIN_SCALE,
   showRisks = false,
   onShowRisks,
+  labelledBy,
   className,
 }: {
   archetype: Archetype;
@@ -73,6 +77,8 @@ export function PatternDrawing({
   showRisks?: boolean;
   /** Offers the Show risks toggle in the toolbar. */
   onShowRisks?: (on: boolean) => void;
+  /** The id of the heading that names the drawing (the page's h1). */
+  labelledBy?: string;
   className?: string;
 }) {
   const spec = useMemo(() => boundaryLayout(archetype), [archetype]);
@@ -83,6 +89,9 @@ export function PatternDrawing({
   const [card, setCard] = useState<HoverCard | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  /** Where "Skip the drawing" lands: just past it, so the next Tab goes on to what follows. */
+  const pastRef = useRef<HTMLSpanElement>(null);
+  const pastId = useId();
   const drag = useRef<{ x: number; y: number; view: View } | null>(null);
 
   // A different pattern, or the same one drawn for another platform, starts fitted. Adjusted
@@ -263,6 +272,7 @@ export function PatternDrawing({
       onHover={setCard}
       transform={view.k === 1 ? undefined : `translate(${view.x} ${view.y}) scale(${view.k})`}
       svgRef={svgRef}
+      labelledBy={labelledBy}
       className={expanded ? "h-full w-full" : "w-full"}
       style={{
         minWidth: expanded ? undefined : Math.round(spec.width * minScale),
@@ -277,7 +287,7 @@ export function PatternDrawing({
   // pans once zoomed in; at fit there is nowhere to pan to.
   const panHandlers = {
     onPointerDown: (e: React.PointerEvent) => {
-      if ((e.target as Element).closest("[role=button], button")) return;
+      if ((e.target as Element).closest("[role=button], button, [data-hit]")) return;
       if (e.pointerType === "mouse" && e.button === 0) setActive(true);
       if (view.k <= 1) return;
       drag.current = { x: e.clientX, y: e.clientY, view };
@@ -338,6 +348,19 @@ export function PatternDrawing({
       data-drawing="boundaries"
       data-active={active || undefined}
     >
+      {!expanded && (
+        <a
+          href={`#${pastId}`}
+          onClick={(e) => {
+            e.preventDefault();
+            pastRef.current?.focus();
+          }}
+          className="absolute left-3 top-2 z-30 rounded-md bg-ink px-3 py-1.5 text-[12px] font-semibold text-white not-focus:sr-only"
+          data-skip-drawing
+        >
+          Skip the drawing
+        </a>
+      )}
       <div className="px-2 pt-2">{!expanded && toolbar}</div>
       {expanded ? (
         <div aria-hidden style={{ aspectRatio: `${spec.width} / ${spec.height}` }} />
@@ -358,6 +381,9 @@ export function PatternDrawing({
         </div>
       )}
       {hoverCard}
+      <span ref={pastRef} id={pastId} tabIndex={-1} className="sr-only" data-past-drawing>
+        End of the drawing
+      </span>
     </div>
   );
 }
