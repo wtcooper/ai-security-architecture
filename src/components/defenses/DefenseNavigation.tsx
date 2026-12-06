@@ -2,6 +2,8 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { surfaces } from "@/lib/data";
+import { FilterPill } from "@/components/browse/RisksBrowser";
+import { FilterGroup } from "@/components/controls/FilterPopover";
 import { GROUPING_META, type Grouping } from "./model";
 
 export function matrixHref(path: string, category: string, surface: string) {
@@ -35,43 +37,46 @@ export function useDefenseSelection() {
   return [params.get("control"), select] as const;
 }
 
-export function ControlFilters() {
-  const { by, category, surface } = useMatrixFilters();
+/** Sets the matrix's filters in the address (`by`, `group`, `surface`); an empty value removes one. */
+export function useUpdateMatrixFilters() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const update = (changes: Record<string, string>) => {
+  return (changes: Record<string, string>) => {
     const next = new URLSearchParams(params.toString());
     for (const [key, value] of Object.entries(changes)) {
       if (value) next.set(key, value); else next.delete(key);
     }
     router.replace(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
   };
+}
+
+/** The matrix's own filters, as groups of the Filters panel: the deployment surface, how rows are grouped and which row shows. */
+export function ControlFilters() {
+  const { by, category, surface } = useMatrixFilters();
+  const update = useUpdateMatrixFilters();
   const meta = GROUPING_META[by];
-  return <div className="mt-5 space-y-4">
-    <div className="flex flex-wrap items-end gap-4">
-      <div className="text-xs text-ink-2" role="group" aria-label="Group rows by">Group rows by
-        <div className="mt-1 flex gap-1">
-          {(Object.keys(GROUPING_META) as Grouping[]).map((g) => (
-            <button key={g} type="button" aria-pressed={by === g}
-              // A row filter belongs to its grouping, so switching the grouping clears it.
-              onClick={() => update({ by: g === "csf" ? "" : g, group: "" })}
-              className={`rounded-md border px-3 py-2 text-sm font-medium ${by === g ? "border-ink bg-ink text-white" : "border-line bg-paper text-ink-2 hover:border-ink-3"}`}>
-              {GROUPING_META[g].label}
-            </button>
-          ))}
-        </div>
+  return <>
+    <FilterGroup label="Deployment surface">
+      <div className="flex flex-wrap gap-1.5">
+        <FilterPill active={!surface} onClick={() => update({ surface: "" })}>All surfaces</FilterPill>
+        {surfaces.map((s) => <FilterPill key={s.id} active={surface === s.id} onClick={() => update({ surface: surface === s.id ? "" : s.id })}>{s.title}</FilterPill>)}
       </div>
-      <label className="text-xs text-ink-2">{meta.rowHeader}
-        <select value={category} onChange={(e) => update({ group: e.target.value })} className="mt-1 block max-w-[260px] rounded-md border border-line bg-paper px-3 py-2 text-sm">
-          <option value="">All</option>{meta.rows.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+    </FilterGroup>
+    <FilterGroup label="Group rows by">
+      <div className="flex flex-wrap gap-1.5">
+        {(Object.keys(GROUPING_META) as Grouping[]).map((g) => (
+          // A row filter belongs to its grouping, so switching the grouping clears it.
+          <FilterPill key={g} active={by === g} onClick={() => update({ by: g === "csf" ? "" : g, group: "" })}>
+            {GROUPING_META[g].label}
+          </FilterPill>
+        ))}
+      </div>
+      <label className="mt-3 block text-[12.5px] text-ink-2">Rows shown
+        <select value={category} onChange={(e) => update({ group: e.target.value })} className="mt-1 block w-full rounded-lg border border-line bg-paper px-3 py-2 text-sm text-ink">
+          <option value="">Every {meta.rowHeader}</option>{meta.rows.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
         </select>
       </label>
-      <label className="text-xs text-ink-2">Deployment surface
-        <select value={surface} onChange={(e) => update({ surface: e.target.value })} className="mt-1 block rounded-md border border-line bg-paper px-3 py-2 text-sm">
-          <option value="">All surfaces</option>{surfaces.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
-        </select>
-      </label>
-    </div>
-  </div>;
+    </FilterGroup>
+  </>;
 }
