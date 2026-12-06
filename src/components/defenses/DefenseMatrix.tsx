@@ -39,8 +39,9 @@ export function DefenseMatrix({ items, selectedId, onSelect, category, surface, 
   const columns = surfaces.filter((s) => !surface || s.id === surface);
   // From md up the table fits, so its frame clips instead of scrolling and the header can stick
   // under the site header (a scroll container would hold it). Lines are drawn as inset shadows,
-  // which travel with a stuck cell where collapsed borders do not.
-  return <div className="overflow-x-auto rounded-xl border border-line bg-paper md:overflow-clip">
+  // which travel with a stuck cell where collapsed borders do not. Below md it scrolls, and its
+  // edges fade while there is more beyond them (no scroller, no fade).
+  return <div className="edge-fade overflow-x-auto rounded-xl border border-line bg-paper md:overflow-clip">
     <table aria-label={label} className="w-full min-w-[700px] table-fixed border-collapse text-left">
       <thead><tr>
         <th scope="col" className={`${HEAD} w-[200px] shadow-[inset_0_-1px_0_var(--color-line)]`}>{rowHeader}</th>

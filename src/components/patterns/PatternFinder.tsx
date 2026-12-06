@@ -122,7 +122,7 @@ export function PatternFinder() {
   return (
     <div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <div className="flex gap-1 overflow-x-auto rounded-lg border border-line bg-paper p-1" role="tablist" aria-label="Where the AI runs">
+        <div className="edge-fade grid w-full grid-cols-3 gap-1 rounded-lg border border-line bg-paper p-1 sm:flex sm:w-auto sm:overflow-x-auto" role="tablist" aria-label="Where the AI runs">
           {SURFACE_ORDER.map((s) => {
             const on = !q && surface === s;
             return (
@@ -137,12 +137,12 @@ export function PatternFinder() {
                   setQuery("");
                   setPreviewId(null);
                 }}
-                className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-[13px] transition-colors ${
+                className={`rounded-md px-2 py-1.5 text-center text-[12.5px] leading-tight transition-colors sm:shrink-0 sm:whitespace-nowrap sm:px-3 sm:text-left sm:text-[13px] sm:leading-normal ${
                   on ? "bg-ink font-semibold text-white" : "text-ink-2 hover:bg-mist hover:text-ink"
                 }`}
               >
                 {SURFACE_SITUATION[s]}
-                <span className="ml-1.5 opacity-60">{archetypesInOrder.filter((a) => a.surface === s).length}</span>
+                <span className={`ml-1.5 ${on ? "text-white/75" : "text-ink-3"}`}>{archetypesInOrder.filter((a) => a.surface === s).length}</span>
               </button>
             );
           })}

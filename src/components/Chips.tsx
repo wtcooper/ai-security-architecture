@@ -17,8 +17,8 @@ export function Chip({
   const tones = {
     neutral: "bg-mist text-ink-2 border-line",
     introduced: "bg-introduced-soft text-introduced border-transparent",
-    exposed: "bg-exposed-soft text-exposed border-transparent",
-    mitigated: "bg-mitigated-soft text-mitigated border-transparent",
+    exposed: "bg-exposed-soft text-exposed-ink border-transparent",
+    mitigated: "bg-mitigated-soft text-mitigated-ink border-transparent",
   } as const;
   return (
     <span

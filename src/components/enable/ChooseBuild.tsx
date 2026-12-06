@@ -178,8 +178,8 @@ function HostingComparison({ platform, patternId, open = true }: { platform: Clo
   return (
     <details className="mt-3 rounded-lg border border-line bg-paper" open={open} data-hosting-comparison>
       <summary className="cursor-pointer px-3 py-2 text-[12.5px] font-semibold text-ink">Compare them row by row</summary>
-      <div className="overflow-x-auto border-t border-line px-3 pb-3 pt-2">
-        <table className="w-full min-w-[720px] table-fixed border-collapse text-left text-[12.5px] leading-snug">
+      <div className="edge-fade overflow-x-auto border-t border-line px-3 pb-3 pt-2">
+        <table className="w-full min-w-[720px] table-fixed border-collapse break-words text-left text-[12.5px] leading-snug">
           <thead>
             <tr className="border-b border-line-strong text-[11px] uppercase tracking-[0.06em] text-ink-3">
               <th className="w-[17%] py-2 pr-4 font-semibold" />

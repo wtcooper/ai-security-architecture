@@ -72,9 +72,9 @@ export const SETTING_AREA_META: Record<SettingArea, string> = {
 
 /** Whether the organisation has switched a product or a setting on, from data/org/products.yaml. */
 export const ADOPTION_META: Record<AdoptionStatus, { label: string; bg: string; border: string; text: string; dot: string }> = {
-  enabled: { label: "Enabled", bg: "#e8f6ef", border: "#a7dcc4", text: "#06845a", dot: "#10b981" },
+  enabled: { label: "Enabled", bg: "#e8f6ef", border: "#a7dcc4", text: "var(--mitigated-ink)", dot: "#10b981" },
   testing: { label: "In testing", bg: "#fef8dc", border: "#ecd58a", text: "#a16207", dot: "#eab308" },
-  notEnabled: { label: "Not enabled", bg: "transparent", border: "#d9dee5", text: "#8792a2", dot: "#c3cad4" },
+  notEnabled: { label: "Not enabled", bg: "transparent", border: "#d9dee5", text: "var(--ink-3)", dot: "#c3cad4" },
 };
 
 export const ADOPTION_HELP =

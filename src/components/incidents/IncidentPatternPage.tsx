@@ -180,7 +180,7 @@ export function IncidentPatternPage({
                   <li key={f.id} data-feed-item={f.id}>
                     <Link
                       href={feedHref({}, f.id)}
-                      className="grid grid-cols-[72px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1 px-4 py-2.5 transition-colors hover:bg-mist/60 sm:grid-cols-[84px_minmax(0,1fr)_auto] sm:px-5"
+                      className="grid grid-cols-[76px_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1 px-4 py-2.5 transition-colors hover:bg-mist/60 sm:grid-cols-[84px_minmax(0,1fr)_auto] sm:px-5"
                     >
                       <span className="ident whitespace-nowrap text-ink-3">{formatDay(f.date)}</span>
                       <span className="min-w-0 text-[13.5px] font-medium leading-snug text-ink">{f.title}</span>

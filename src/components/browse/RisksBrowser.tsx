@@ -70,7 +70,7 @@ export function RisksBrowser() {
               onClick={() => setCategory(c.id)}
             >
               {c.title}
-              <span className="ml-1.5 opacity-60">
+              <span className={`ml-1.5 ${category === c.id ? "" : "text-ink-3"}`}>
                 {risks.filter((r) => r.category === c.id).length}
               </span>
             </FilterPill>
@@ -91,7 +91,7 @@ export function RisksBrowser() {
         onSelect={setClicked}
         meta={(r) => (
           <>
-            <span className="ident mr-1.5">{riskCode(r.id)}</span>
+            <span className="ident mr-1.5 text-inherit">{riskCode(r.id)}</span>
             {firstLine(r.shortDescription, 70)}
           </>
         )}
@@ -115,7 +115,7 @@ export function RisksBrowser() {
           <div className="mt-6 grid gap-4 sm:grid-cols-3">
             {PHASES.map((p) => (
               <div key={p}>
-                <p className="text-[12.5px] font-semibold" style={{ color: PHASE_META[p].token }}>
+                <p className="text-[12.5px] font-semibold" style={{ color: PHASE_META[p].ink }}>
                   {PHASE_META[p].label}
                 </p>
                 <ul className="mt-1.5 space-y-1">
@@ -233,7 +233,9 @@ export function FilterPill({
           ? "border-transparent text-white"
           : "border-line bg-paper text-ink-2 hover:border-line-strong"
       }`}
-      style={active ? { background: accent ?? "var(--ink)" } : undefined}
+      // A category colour is darkened by 15% behind white text, so every one passes AA (the
+      // data band's ochre is 3.9:1 on its own, 5.1:1 darkened).
+      style={active ? { background: accent ? `color-mix(in srgb, ${accent} 85%, black)` : "var(--ink)" } : undefined}
     >
       {children}
     </button>

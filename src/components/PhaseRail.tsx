@@ -2,21 +2,25 @@
 
 import { PHASES, type Phase } from "@/lib/types";
 
-export const PHASE_META: Record<Phase, { label: string; blurb: string; token: string }> = {
+/** `token` paints rails, dots and outlines; `ink` is the same hue for small text, at AA (4.5:1) on paper, mist and its own tint. */
+export const PHASE_META: Record<Phase, { label: string; blurb: string; token: string; ink: string }> = {
   introduced: {
     label: "Introduced",
     blurb: "Where the risk enters the system",
     token: "var(--introduced)",
+    ink: "var(--introduced)",
   },
   exposed: {
     label: "Exposed",
     blurb: "Where it becomes visible or does damage",
     token: "var(--exposed)",
+    ink: "var(--exposed-ink)",
   },
   mitigated: {
     label: "Mitigated",
     blurb: "Where controls can stop it",
     token: "var(--mitigated)",
+    ink: "var(--mitigated-ink)",
   },
 };
 
@@ -55,11 +59,11 @@ export function PhaseRail({
             />
             <span
               className="mt-2 flex items-baseline gap-1.5 text-[12.5px] font-semibold transition-colors"
-              style={{ color: active ? meta.token : "var(--ink-3)" }}
+              style={{ color: active ? meta.ink : "var(--ink-3)" }}
             >
               {meta.label}
               {counts && (
-                <span className="ident" style={{ color: "inherit", opacity: 0.75 }}>
+                <span className="ident text-ink-3">
                   {counts[p]}
                 </span>
               )}
@@ -82,7 +86,7 @@ export function PhaseLegend({ className = "" }: { className?: string }) {
             style={{ background: PHASE_META[p].token }}
             aria-hidden
           />
-          <span className="font-semibold" style={{ color: PHASE_META[p].token }}>
+          <span className="font-semibold" style={{ color: PHASE_META[p].ink }}>
             {PHASE_META[p].label}
           </span>
           <span className="text-ink-3">{PHASE_META[p].blurb}</span>

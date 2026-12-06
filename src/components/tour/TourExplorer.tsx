@@ -140,7 +140,7 @@ export function TourExplorer() {
         <div className="order-4 bg-paper px-6 py-5 flex-1 overflow-y-auto border-t border-line lg:border-t-0">
           <p
             className="display text-[15px] font-semibold"
-            style={{ color: meta.token }}
+            style={{ color: meta.ink }}
           >
             {meta.label}
           </p>
@@ -162,7 +162,7 @@ export function TourExplorer() {
                   onClick={() => setFocus({ step: stepNumber, id })}
                   title="Zoom the map to it"
                   className="rounded-md px-2 py-[3px] text-[12px] font-medium transition-shadow hover:shadow-[inset_0_0_0_1px_currentColor]"
-                  style={{ background: `color-mix(in srgb, ${meta.token} 10%, white)`, color: meta.token }}
+                  style={{ background: `color-mix(in srgb, ${meta.token} 10%, white)`, color: meta.ink }}
                 >
                   {componentTitle(id)}
                 </button>

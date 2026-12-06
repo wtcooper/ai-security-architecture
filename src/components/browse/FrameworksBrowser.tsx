@@ -67,7 +67,7 @@ export function FrameworksBrowser() {
             return (
               <FilterPill key={f.id} active={f.id === frameworkId} onClick={() => select(f.id)}>
                 {f.name}
-                <span className="ml-1.5 opacity-60">{v.entries.length || "—"}</span>
+                <span className={`ml-1.5 ${f.id === frameworkId ? "" : "text-ink-3"}`}>{v.entries.length || "—"}</span>
               </FilterPill>
             );
           })}
@@ -329,7 +329,7 @@ export function FrameworksBrowser() {
                         className="list-none rounded-md px-2 py-[3px] text-[12px] font-medium"
                         style={{
                           background: `color-mix(in srgb, ${PHASE_META[phase].token} 10%, white)`,
-                          color: PHASE_META[phase].token,
+                          color: PHASE_META[phase].ink,
                         }}
                       >
                         {componentTitle(id)}

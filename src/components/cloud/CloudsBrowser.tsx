@@ -148,7 +148,7 @@ function CloudPage({ cloud }: { cloud: CloudPlatform }) {
             </div>
             <ul className="divide-y divide-line border-b border-line">
               {controls.map(({ id, options }) => (
-                <li key={id} className="grid gap-x-6 gap-y-2 px-4 py-3 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]" data-cloud-control={id}>
+                <li key={id} className="grid grid-cols-1 gap-x-6 gap-y-2 px-4 py-3 md:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]" data-cloud-control={id}>
                   <div>
                     <Link href={controlHref(id)} className="text-[13.5px] font-semibold leading-snug text-ink hover:text-introduced hover:underline">
                       {controlName(id)}
@@ -156,7 +156,7 @@ function CloudPage({ cloud }: { cloud: CloudPlatform }) {
                   </div>
                   <ul className="space-y-3">
                     {options.map(({ setting: s, key, patterns: used }) => (
-                      <li key={key} className="text-[12.5px] leading-snug">
+                      <li key={key} className="text-[12.5px] leading-snug [overflow-wrap:anywhere]">
                         <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                           <a href={s.url} target="_blank" rel="noreferrer" className="font-semibold text-ink hover:text-introduced hover:underline">
                             {s.name}
@@ -168,7 +168,7 @@ function CloudPage({ cloud }: { cloud: CloudPlatform }) {
                             </span>
                           ))}
                         </p>
-                        <p className="ident mt-0.5 break-words text-[10.5px] text-ink-3">{s.where}</p>
+                        <p className="ident mt-0.5 break-words text-[10.5px] text-ink-2">{s.where}</p>
                         <p className="mt-1">
                           <span className="font-semibold text-ink">Set to: </span>
                           <span className="text-ink">{s.recommended}</span>
@@ -201,12 +201,12 @@ function CloudPage({ cloud }: { cloud: CloudPlatform }) {
             </div>
             <ul className="divide-y divide-line">
               {extras.map(({ setting: s, patterns: used }) => (
-                <li key={s.id} className="px-4 py-3 text-[12.5px] leading-snug" data-cloud-extra={s.id}>
+                <li key={s.id} className="px-4 py-3 text-[12.5px] leading-snug [overflow-wrap:anywhere]" data-cloud-extra={s.id}>
                   <a href={s.url} target="_blank" rel="noreferrer" className="font-semibold text-ink hover:text-introduced hover:underline">
                     {s.name}
                     <span className="ml-0.5 text-introduced">↗</span>
                   </a>
-                  <p className="ident mt-0.5 break-words text-[10.5px] text-ink-3">{s.where}</p>
+                  <p className="ident mt-0.5 break-words text-[10.5px] text-ink-2">{s.where}</p>
                   <p className="mt-1">
                     <span className="font-semibold text-ink">Set to: </span>
                     <span className="text-ink">{s.recommended}</span>

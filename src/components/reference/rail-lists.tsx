@@ -34,12 +34,12 @@ export function WalkList({
             }`}
           >
             {i === 0 && (
-              <span className="ident mr-1.5 text-[9.5px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+              <span className={`ident mr-1.5 text-[9.5px] font-semibold uppercase tracking-[0.08em] ${active ? "text-ink-2" : "text-ink-3"}`}>
                 Walkthrough
               </span>
             )}
             {w.title}
-            <span className="ml-1.5 opacity-60">{w.steps.length} steps</span>
+            <span className={`ml-1.5 font-normal ${active ? "text-ink-2" : "text-ink-3"}`}>{w.steps.length} steps</span>
           </button>
         );
       })}

@@ -294,7 +294,7 @@ export function IncidentFeed({
           <>
             <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Kind" data-kind-filters>
               <button type="button" onClick={() => setKind(null)} aria-pressed={kind === null} className={filterChip(kind === null)}>
-                All <span className="font-normal opacity-70">{index.total}</span>
+                All <span className={`font-normal ${kind === null ? "text-white/75" : "text-ink-3"}`}>{index.total}</span>
               </button>
               {FEED_KINDS.map((k) => {
                 const n = index.kinds[k.id] ?? 0;
@@ -309,7 +309,7 @@ export function IncidentFeed({
                     disabled={n === 0 && kind !== k.id}
                     className={`${filterChip(kind === k.id)} disabled:opacity-40`}
                   >
-                    {k.chip} <span className="font-normal opacity-70">{n}</span>
+                    {k.chip} <span className={`font-normal ${kind === k.id ? "text-white/75" : "text-ink-3"}`}>{n}</span>
                   </button>
                 );
               })}
@@ -554,7 +554,7 @@ function StoryGroup({ unit, row }: { unit: FeedUnit; row: (f: FeedItem, nested?:
 function FeedRow({ item, anchor, inView, isNew, nested }: { item: FeedItem; anchor: boolean; inView: boolean; isNew: boolean; nested: boolean }) {
   const incident = item.kind === "incident";
   const [first, ...others] = item.sources;
-  const tag = "inline-flex items-center whitespace-nowrap rounded-full border px-2 py-[1px] text-[11.5px] font-medium";
+  const tag = "inline-flex max-w-full items-center rounded-full border px-2 py-[1px] text-[11.5px] font-medium sm:whitespace-nowrap";
   const hasTags = Boolean(item.vendor || item.products?.length || item.controls?.length || item.patterns.length);
   return (
     <li

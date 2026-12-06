@@ -28,7 +28,7 @@ export function CategoryDot({ category, className = "" }: { category: string; cl
  */
 export function CategoryChip({ category, link = false }: { category: string; link?: boolean }) {
   const c = categoryById.get(category);
-  const className = "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-mist px-2.5 py-[2px] text-[11.5px] font-semibold text-ink-2";
+  const className = "inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-mist px-2.5 py-[2px] text-[11.5px] font-semibold text-ink-2 sm:whitespace-nowrap";
   const body = (
     <>
       <CategoryDot category={category} />
