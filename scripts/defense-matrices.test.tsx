@@ -60,7 +60,9 @@ test("CoSAI controls is a master-detail page under Reference; the control catalo
   const table = (h: string) => h.match(/<table[\s\S]*?<\/table>/)![0];
   assert.match(table(matrix), /NIST CSF category/);
   for (const g of enablement.groups) assert.ok(table(matrix).includes(g.title), `${g.id} is a row`);
-  assert.match(matrix, /Status/);
+  // The status key shows once a status is recorded: until then every chip is grey and it says nothing.
+  assert.doesNotMatch(matrix, /data-status-legend/);
+  withStatus({ "D3-MFA": { status: "enabled" } }, () => assert.match(page("/controls"), /data-status-legend[^>]*>[\s\S]*?Status/));
   // The matrix shows the most granular control: a parent with specialisations is represented by them.
   const specialised = new Set(mitigations.flatMap((m) => (m.parent ? [m.parent] : [])));
   const granular = mitigations.filter((m) => !specialised.has(m.id));
@@ -71,9 +73,10 @@ test("CoSAI controls is a master-detail page under Reference; the control catalo
   assert.match(table(cosai), /CoSAI control group/);
   assert.equal(chips(table(cosai)), granular.flatMap((m) => mitigationMatrixItem(m, "cosai").placements).length);
   // A control's detail names its CSF category and the CoSAI controls it contributes to.
-  const detail = page("/controls", "control=D3-MFA");
+  // The detail follows the matrix, whose rows name every category, so it is read on its own.
+  const detail = page("/controls", "control=D3-MFA").split("</table>")[1];
   assert.match(detail, /NIST CSF category/);
-  assert.match(detail, /PR\.AA/);
+  assert.ok(detail.includes(enableGroupFor("D3-MFA")!.title), "PR.AA, by name");
   assert.match(detail, /Contributes to CoSAI controls/);
 });
 

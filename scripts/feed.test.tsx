@@ -28,7 +28,7 @@ import { newSince, previousVisit, visitOf, VISIT_MS } from "../src/components/in
 import { byWeek, weekOf } from "../src/components/incidents/model";
 import { coverage } from "../src/components/incidents/months";
 import { FEED_ON_PATTERN, PatternIncidents } from "../src/components/patterns/PatternPanels";
-import { buildIndex } from "../src/components/shell/SearchPalette";
+import { buildIndex, groupHits, PER_GROUP, search } from "../src/components/shell/SearchPalette";
 import { archetypeById, controlName, dataset, incidentPatternById, toolById } from "../src/lib/data";
 import {
   FEED_ON_INCIDENT_PATTERN,
@@ -929,6 +929,26 @@ test("site search finds a feed item by its title, from the compact index of titl
   assert.equal(entries.find((e) => e.href === "/feed#skills-scanner")!.hint, "Tool · 26 Nov 2026");
   assert.equal(entries.find((e) => e.href === "/feed#nist-guidance")!.hint, "Guidance · 24 Nov 2026");
   assert.equal(buildIndex([]).filter((e) => e.kind === "Daily feed").length, 0, "until the titles arrive, search finds the rest");
+});
+
+test("search shows its results in groups, five to a group until Show all, ranked as before within each", () => {
+  const hits = search(buildIndex(feedTitles(MIXED)), "agent");
+  const { groups, rows } = groupHits(hits);
+  assert.ok(groups.length > 2 && groups.some((g) => g.total > PER_GROUP), "enough to group and to cut");
+  assert.equal(rows[0].type === "hit" && rows[0].entry, hits[0], "the best hit still comes first");
+  assert.deepEqual(rows.map((r) => r.i), rows.map((_, i) => i), "the cursor runs through every group in order");
+  for (const g of groups) {
+    const shown = g.rows.flatMap((r) => (r.type === "hit" ? [r.entry] : []));
+    assert.equal(shown.length, Math.min(PER_GROUP, g.total), g.label);
+    assert.deepEqual(shown, hits.filter((h) => shown.includes(h)), `${g.label}: in search order`);
+    assert.equal(g.rows.some((r) => r.type === "more"), g.total > PER_GROUP, `${g.label}: Show all only when some are hidden`);
+  }
+  // A group comes where its best hit ranks.
+  const firsts = groups.map((g) => hits.indexOf((g.rows[0] as { entry: (typeof hits)[number] }).entry));
+  assert.deepEqual(firsts, [...firsts].sort((a, b) => a - b));
+  const big = groups.find((g) => g.total > PER_GROUP)!;
+  const opened = groupHits(hits, [big.label]).groups.find((g) => g.label === big.label)!;
+  assert.equal(opened.rows.length, big.total, "Show all shows every hit in the group, and no Show all");
 });
 
 test("a page that shows a few items reads the same given only those as given the whole feed", () => {

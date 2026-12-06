@@ -10,6 +10,9 @@ export interface MatrixRow {
 }
 import { STATUS_META, STATUS_STYLE, type DisplayStatus } from "@/components/StatusPill";
 
+/** The site's table header (opaque mist, so chips do not show through it while it is stuck). */
+const HEAD = "z-10 bg-mist px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3 md:sticky md:top-14";
+
 /** A chip with no status set: unanswered, neutral. */
 const NEUTRAL = { bg: "#f7f8fa", border: "#dfe4ec", text: "#5b6675" };
 
@@ -34,11 +37,14 @@ export function DefenseMatrix({ items, selectedId, onSelect, category, surface, 
   cellExtra?: (category: string, surface: string, items: MatrixItem[]) => ReactNode;
 }) {
   const columns = surfaces.filter((s) => !surface || s.id === surface);
-  return <div className="overflow-x-auto rounded-xl border border-line bg-paper">
+  // From md up the table fits, so its frame clips instead of scrolling and the header can stick
+  // under the site header (a scroll container would hold it). Lines are drawn as inset shadows,
+  // which travel with a stuck cell where collapsed borders do not.
+  return <div className="overflow-x-auto rounded-xl border border-line bg-paper md:overflow-clip">
     <table aria-label={label} className="w-full min-w-[700px] table-fixed border-collapse text-left">
-      <thead><tr className="bg-ink text-white">
-        <th scope="col" className="w-[200px] px-4 py-3.5 text-sm">{rowHeader}</th>
-        {columns.map((s) => <th scope="col" key={s.id} className="border-l border-white/10 px-4 py-3.5 text-sm">{s.title}</th>)}
+      <thead><tr>
+        <th scope="col" className={`${HEAD} w-[200px] shadow-[inset_0_-1px_0_var(--color-line)]`}>{rowHeader}</th>
+        {columns.map((s) => <th scope="col" key={s.id} className={`${HEAD} shadow-[inset_1px_0_0_var(--color-line),inset_0_-1px_0_var(--color-line)]`}>{s.title}</th>)}
       </tr></thead>
       <tbody>{rows.filter((c) => !category || c.id === category).map((cat) => <tr key={cat.id} className="border-t border-line">
         <th scope="row" className="bg-[#fbfcfe] px-4 py-3.5 align-top text-xs font-bold">{cat.title}</th>

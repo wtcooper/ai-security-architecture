@@ -8,7 +8,8 @@
  * already in the bundle, so the index is built once and matched in the browser; the feed is not,
  * so its titles are fetched the first time search opens. A result is
  * a plain link into the page that owns the entity, so navigation works under the GitHub
- * Pages base path exactly as every other link does.
+ * Pages base path exactly as every other link does. Results come in groups (Patterns, Products,
+ * Controls, Incidents, …), five to a group until "Show all", and the arrow keys run through them all.
  */
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -70,7 +71,7 @@ export function buildIndex(reports: FeedTitle[] = []): Entry[] {
     ...mitigationsInOrder.map((c) => ({
       kind: "Control",
       title: controlName(c.id),
-      hint: c.parent ? ` · specialisation` : c.id,
+      hint: c.parent ? "specialisation" : c.id,
       href: controlHref(c.id),
       text: norm(controlName(c.id), c.title, c.abbrev, c.id, c.parent),
     })),
@@ -146,6 +147,69 @@ export function buildIndex(reports: FeedTitle[] = []): Entry[] {
 
 const KIND_ORDER = ["Pattern", "Tool", "Cloud", "Control", "Incident pattern", "Deep dive", "Daily feed", "Threat", "Risk", "CoSAI control", "Component", "Persona"];
 
+/** The groups results are shown in. Each kind belongs to one; a kind not listed gets a group of its own. */
+const GROUPS: { label: string; noun: string; kinds: string[] }[] = [
+  { label: "Patterns", noun: "patterns", kinds: ["Pattern"] },
+  { label: "Products", noun: "products", kinds: ["Tool"] },
+  { label: "Clouds", noun: "clouds", kinds: ["Cloud"] },
+  { label: "Controls", noun: "controls", kinds: ["Control", "CoSAI control"] },
+  { label: "Incidents", noun: "incidents", kinds: ["Incident pattern", "Deep dive"] },
+  { label: "Daily feed", noun: "feed items", kinds: ["Daily feed"] },
+  { label: "Threats", noun: "threats", kinds: ["Threat"] },
+  { label: "Risks", noun: "risks", kinds: ["Risk"] },
+  { label: "Components", noun: "components", kinds: ["Component"] },
+  { label: "Personas", noun: "personas", kinds: ["Persona"] },
+];
+const GROUP_OF = new Map(GROUPS.flatMap((g) => g.kinds.map((k) => [k, g] as const)));
+
+/** The short tag a result carries before its hint. */
+const TAG: Record<string, string> = { Tool: "Product", "CoSAI control": "CoSAI", "Daily feed": "Feed" };
+const tagOf = (kind: string) => TAG[kind] ?? kind;
+
+/** How many results a group shows until it is asked to show all. */
+export const PER_GROUP = 5;
+
+/** Every entry matching every word of the query, best first: title-prefix matches, then by kind, then alphabetically — stable enough to learn. */
+export function search(index: Entry[], query: string): Entry[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const score = (e: Entry) => (e.title.toLowerCase().startsWith(words[0]) ? 0 : 1);
+  return index
+    .filter((e) => words.every((w) => e.text.includes(w)))
+    .sort(
+      (a, b) =>
+        score(a) - score(b) ||
+        KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
+        a.title.localeCompare(b.title),
+    );
+}
+
+/** A row the cursor stops on: a result, or a group's "Show all". `i` is its place in the cursor's order. */
+export type Row = { type: "hit"; i: number; entry: Entry } | { type: "more"; i: number; group: string; total: number };
+
+/**
+ * Ranked hits in groups. A group comes where its best hit ranks and keeps the ranking within it;
+ * it shows PER_GROUP hits and then a "Show all" row, unless it is one of `showAll`.
+ */
+export function groupHits(hits: Entry[], showAll: readonly string[] = []) {
+  const byGroup = new Map<string, { label: string; noun: string; hits: Entry[] }>();
+  for (const hit of hits) {
+    const g = GROUP_OF.get(hit.kind) ?? { label: hit.kind, noun: hit.kind.toLowerCase() };
+    const group = byGroup.get(g.label) ?? { label: g.label, noun: g.noun, hits: [] };
+    byGroup.set(g.label, group);
+    group.hits.push(hit);
+  }
+  const rows: Row[] = [];
+  const groups = [...byGroup.values()].map((g) => {
+    const shown = showAll.includes(g.label) ? g.hits : g.hits.slice(0, PER_GROUP);
+    const own: Row[] = shown.map((entry, n) => ({ type: "hit", i: rows.length + n, entry }));
+    if (shown.length < g.hits.length) own.push({ type: "more", i: rows.length + own.length, group: g.label, total: g.hits.length });
+    rows.push(...own);
+    return { label: g.label, noun: g.noun, total: g.hits.length, rows: own };
+  });
+  return { groups, rows };
+}
+
 /**
  * The feed's titles, fetched the first time search opens (public/data/feed/titles.json): the feed
  * grows every day, so it is not in the bundle every page loads. Until they arrive, or if they
@@ -177,9 +241,11 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
   // The cursor remembers which query it belongs to, so a new query starts at the top without
   // an effect having to reset it.
   const [cursorAt, setCursorAt] = useState({ q: "", i: 0 });
+  // The groups opened with "Show all", for the query they were opened on: a new query closes them.
+  const [shownAllAt, setShownAllAt] = useState<{ q: string; groups: string[] }>({ q: "", groups: [] });
   const [prevOpen, setPrevOpen] = useState(open);
   const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   // Opening starts clean — adjusted during render, the idiom the header uses for navigation.
   if (open !== prevOpen) {
@@ -187,28 +253,19 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
     if (open) {
       setQuery("");
       setCursorAt({ q: "", i: 0 });
+      setShownAllAt({ q: "", groups: [] });
     }
   }
 
   const q = query.trim().toLowerCase();
-  const cursor = cursorAt.q === q ? cursorAt.i : 0;
+  const hits = useMemo(() => search(index, q), [index, q]);
+  const shownAll = shownAllAt.q === q ? shownAllAt.groups : [];
+  const { groups, rows } = groupHits(hits, shownAll);
+  const cursor = Math.min(cursorAt.q === q ? cursorAt.i : 0, Math.max(0, rows.length - 1));
   const setCursor = (next: number | ((c: number) => number)) =>
     setCursorAt({ q, i: typeof next === "function" ? next(cursor) : next });
-  const words = q.split(/\s+/).filter(Boolean);
-  const results = useMemo(() => {
-    if (!words.length) return [];
-    const hits = index.filter((e) => words.every((w) => e.text.includes(w)));
-    // Title-prefix matches first, then by kind, then alphabetically — stable enough to learn.
-    const score = (e: Entry) => (e.title.toLowerCase().startsWith(words[0]) ? 0 : 1);
-    return hits
-      .sort(
-        (a, b) =>
-          score(a) - score(b) ||
-          KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) ||
-          a.title.localeCompare(b.title),
-      )
-      .slice(0, 24);
-  }, [index, words]);
+  // The cursor stays where it is, on what was the "Show all" row and is now the group's next result.
+  const showAll = (group: string) => setShownAllAt({ q, groups: [...shownAll, group] });
 
   useEffect(() => {
     if (!open) return;
@@ -216,23 +273,31 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
     return () => clearTimeout(t);
   }, [open]);
 
+  // Keep the cursor's row in view; the first row of a group brings the group's heading with it.
   useEffect(() => {
-    const el = listRef.current?.children[cursor] as HTMLElement | undefined;
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-row="${cursor}"]`);
+    const heading = el?.previousElementSibling;
+    if (heading instanceof HTMLElement && heading.dataset.heading !== undefined) heading.scrollIntoView({ block: "nearest" });
     el?.scrollIntoView({ block: "nearest" });
-  }, [cursor]);
+  }, [cursor, q]);
 
   if (!open) return null;
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setCursor((c) => Math.min(results.length - 1, c + 1));
+      setCursor((c) => Math.min(rows.length - 1, c + 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setCursor((c) => Math.max(0, c - 1));
     } else if (e.key === "Enter") {
-      const el = listRef.current?.children[cursor]?.querySelector("a") as HTMLAnchorElement | null;
-      el?.click();
+      const row = rows[cursor];
+      if (row?.type === "more") {
+        e.preventDefault();
+        showAll(row.group);
+      } else if (row) {
+        listRef.current?.querySelector<HTMLAnchorElement>(`[data-row="${cursor}"] a`)?.click();
+      }
     } else if (e.key === "Escape") {
       onClose();
     }
@@ -250,41 +315,76 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
           onKeyDown={onKey}
           placeholder="Search patterns, tools, controls, risks, incidents…"
           aria-label="Search the site"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={rows.length > 0}
+          aria-controls={rows.length ? "site-search-results" : undefined}
+          aria-activedescendant={rows.length ? `site-search-row-${cursor}` : undefined}
           className="w-full border-b border-line bg-paper px-4 py-3.5 text-[15px] text-ink placeholder:text-ink-3 focus:outline-none"
         />
-        {q && (
-          <ul ref={listRef} className="max-h-[55vh] overflow-y-auto p-1.5" role="listbox">
-            {results.map((r, i) => (
-              <li key={r.href} role="option" aria-selected={i === cursor}>
-                <Link
-                  href={r.href}
-                  onClick={onClose}
-                  onMouseEnter={() => setCursor(i)}
-                  className={`flex items-baseline gap-3 rounded-md px-3 py-2 ${
-                    i === cursor ? "bg-ink text-white" : "text-ink hover:bg-mist"
-                  }`}
+        {q && rows.length > 0 && (
+          <div ref={listRef} id="site-search-results" role="listbox" aria-label="Results" className="max-h-[60vh] overflow-y-auto px-1.5 pb-1.5">
+            {groups.map((g, gi) => (
+              <div key={g.label} role="group" aria-labelledby={`site-search-group-${gi}`}>
+                <div
+                  id={`site-search-group-${gi}`}
+                  data-heading
+                  className="flex items-baseline gap-1.5 px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3"
                 >
-                  <span
-                    className={`ident w-[88px] shrink-0 text-[10px] uppercase tracking-[0.08em] ${
-                      i === cursor ? "text-white/70" : "text-ink-3"
-                    }`}
-                  >
-                    {r.kind}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{r.title}</span>
-                  {r.hint && (
-                    <span className={`ident shrink-0 text-[11px] ${i === cursor ? "text-white/70" : "text-ink-3"}`}>
-                      {r.hint}
-                    </span>
-                  )}
-                </Link>
-              </li>
+                  {g.label}
+                  <span className="font-normal">{g.total}</span>
+                </div>
+                {g.rows.map((row) => {
+                  const active = row.i === cursor;
+                  if (row.type === "more")
+                    return (
+                      <div key="more" id={`site-search-row-${row.i}`} data-row={row.i} role="option" aria-selected={active}>
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          // Keep focus in the input, so the arrow keys carry on from here.
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => showAll(row.group)}
+                          onMouseEnter={() => setCursor(row.i)}
+                          className={`w-full rounded-md px-3 py-1.5 text-left text-[12.5px] font-semibold ${
+                            active ? "bg-ink text-white" : "text-introduced hover:bg-mist"
+                          }`}
+                        >
+                          Show all {row.total} {g.noun}
+                        </button>
+                      </div>
+                    );
+                  const r = row.entry;
+                  return (
+                    <div key={`${r.kind}:${r.href}`} id={`site-search-row-${row.i}`} data-row={row.i} role="option" aria-selected={active}>
+                      {/* Below sm the title takes the full width and wraps; "kind · hint" sits under it. */}
+                      <Link
+                        href={r.href}
+                        tabIndex={-1}
+                        onClick={onClose}
+                        onMouseEnter={() => setCursor(row.i)}
+                        className={`flex flex-col gap-0.5 rounded-md px-3 py-2 sm:flex-row sm:items-baseline sm:gap-3 ${
+                          active ? "bg-ink text-white" : "text-ink hover:bg-mist"
+                        }`}
+                      >
+                        <span className="min-w-0 text-[13.5px] font-medium leading-snug sm:flex-1 sm:truncate">{r.title}</span>
+                        <span
+                          className={`flex min-w-0 items-baseline gap-1 text-[11.5px] leading-snug sm:max-w-[45%] ${
+                            active ? "text-white/75" : "text-ink-3"
+                          }`}
+                        >
+                          <span className={`shrink-0 font-medium ${active ? "text-white" : "text-ink-2"}`}>{tagOf(r.kind)}</span>
+                          {r.hint && <span className="min-w-0 truncate">· {r.hint}</span>}
+                        </span>
+                      </Link>
+                    </div>
+                  );
+                })}
+              </div>
             ))}
-            {!results.length && (
-              <li className="px-3 py-3 text-[13px] text-ink-3">Nothing matches “{query}”.</li>
-            )}
-          </ul>
+          </div>
         )}
+        {q && !rows.length && <p className="px-4 py-3 text-[13px] text-ink-3">Nothing matches “{query}”.</p>}
         <div className="flex gap-4 border-t border-line px-4 py-2 text-[10.5px] text-ink-3">
           <span>↑↓ move</span>
           <span>↵ open</span>
