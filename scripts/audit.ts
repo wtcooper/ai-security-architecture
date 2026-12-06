@@ -27,6 +27,7 @@ import {
   CONTAINMENT_EDGES,
   EDGE_DEVIATIONS,
   EDGES,
+  LINK_LAYERS,
   UNDRAWN_EDGES,
 } from "../src/lib/map-layout";
 import { DISPLAY_NAME, MAP_ABBREVIATION, NAME_REASON } from "../src/lib/naming";
@@ -170,8 +171,11 @@ async function main() {
       `CoSAI declares ${declaredEdges.size} edges; drawing all of them turns the picture into a ` +
       "wiring diagram, and CoSAI's own generated diagram does not draw them all either (its " +
       "ADR-036). Each edge is drawn, shown by nesting, carried by a pair of port tags, or listed " +
-      "below as deliberately undrawn. The build fails if an edge is drawn that CoSAI does not " +
-      "declare, or if a declared edge is none of these.",
+      "below as deliberately undrawn. The port-tag and undrawn edges also form the map's " +
+      `${LINK_LAYERS.length} link sets (${LINK_LAYERS.map((l) => `${l.label.toLowerCase()} ${l.edges.length}`).join(", ")}), ` +
+      "which a reader can draw on the map with Hidden links. The build fails if an edge is drawn " +
+      "that CoSAI does not declare, if a declared edge is none of these, or if a hidden edge is in " +
+      "no link set.",
   );
   p();
   p("| From | To |");

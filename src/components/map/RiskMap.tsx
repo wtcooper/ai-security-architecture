@@ -12,9 +12,11 @@ import {
   CHANNEL_EDGES,
   CHANNELS,
   EDGES,
+  FOLDS,
   FRAMES,
   GROUPS,
   HEIGHT,
+  LINK_LAYERS,
   RAILS,
   TAG_H,
   TOP_MARGIN,
@@ -25,8 +27,11 @@ import {
   type Actor,
   type Box,
   type Channel,
+  type Fold,
+  type LinkLayer,
   type Tag,
 } from "@/lib/map-layout";
+import { LINK_ROUTES } from "@/lib/map-links";
 import { componentById, componentTitle, components } from "@/lib/data";
 import { MAP_ABBREVIATION } from "@/lib/naming";
 import type { Phase } from "@/lib/types";
@@ -85,6 +90,18 @@ const tagInside = (t: Tag, b: Box) =>
 const TAG_ROWS = new Map(
   BOXES.map((b) => [b.id, new Set(ALL_TAGS.filter((t) => tagInside(t.tag, b)).map((t) => t.tag.y)).size]),
 );
+
+const LAYER_BY_ID = new Map(LINK_LAYERS.map((l) => [l.id, l]));
+
+/** How a drawn-on-demand link reads: a consult dashed, a hosting relation dotted, a write solid. */
+const LAYER_DASH: Record<LinkLayer["style"], string | undefined> = {
+  consult: "6 4",
+  hosts: "0.5 5",
+  flow: undefined,
+};
+
+const insideRect = (t: Tag, r: { x: number; y: number; w: number; h: number }) =>
+  t.x >= r.x && t.x + t.w <= r.x + r.w && t.y >= r.y && t.y + TAG_H <= r.y + r.h;
 
 const listOf = (ids: string[]) => {
   const names = [...new Set(ids)].map(componentTitle);
@@ -252,6 +269,40 @@ export function RiskMap({
     if (next.view) setView(next.view);
   }
 
+  // Link sets drawn on demand, on a laptop or desktop: the edges the map otherwise shows as
+  // port tags or as a sink, drawn as curves over the dimmed map.
+  const [layers, setLayers] = useState<Set<string>>(() => new Set());
+  const shownLayers = mobile ? new Set<string>() : layers;
+  const routes = LINK_ROUTES.filter((r) => shownLayers.has(r.layer));
+  const linking = routes.length > 0;
+  const linkEnds = new Set(routes.flatMap((r) => [r.from, r.to]));
+  const drawnConcerns = new Set(
+    CHANNEL_EDGES.filter((e) => routes.some((r) => r.from === e.from && r.to === e.to)).map((e) => e.concern),
+  );
+  const toggleLayer = (id: string) =>
+    setLayers((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  // On a phone, CoSAI's subcategories fold into one tile each until something inside is lit
+  // or the visitor opens one. What the visitor opened or folded holds until the step changes.
+  const lit = new Set([...active, ...(focus ? [focus] : []), ...Object.keys(stepMarks ?? {})]);
+  const [foldState, setFoldState] = useState<{ sig: string; open: Record<string, boolean> }>({
+    sig: "",
+    open: {},
+  });
+  const foldOverrides = foldState.sig === frameSig ? foldState.open : {};
+  const foldOpen = (f: Fold) =>
+    !mobile || (foldOverrides[f.id] ?? (lit.has(f.id) || f.members.some((m) => lit.has(m))));
+  const folded = FOLDS.filter((f) => !foldOpen(f));
+  const foldedIds = new Set(folded.map((f) => f.id));
+  const foldOf = new Map(folded.flatMap((f) => f.members.map((m) => [m, f.id] as const)));
+  const setAllFolds = (open: boolean) =>
+    setFoldState({ sig: frameSig, open: Object.fromEntries(FOLDS.map((f) => [f.id, open])) });
+
   /** Client coordinates -> the map's own coordinate space. */
   const toMap = useCallback((clientX: number, clientY: number) => {
     const svg = svgRef.current;
@@ -378,6 +429,10 @@ export function RiskMap({
       }
     : undefined;
 
+  const openFold = (id: string) => {
+    if (!moved.current) setFoldState({ sig: frameSig, open: { ...foldOverrides, [id]: true } });
+  };
+
   const centre = { x: WIDTH / 2, y: HEIGHT / 2 };
 
   /** A drawn edge is lit when both its ends are lit, or it touches the selected component. */
@@ -396,8 +451,15 @@ export function RiskMap({
         ref={svgRef}
         viewBox={`0 ${-TOP_MARGIN} ${WIDTH} ${HEIGHT + TOP_MARGIN}`}
         className="block h-full w-full"
-        role="img"
-        aria-label={`AI system component map, highlighting where the risk is ${phase}`}
+        // A group, not an image: the boxes and folded groups inside are buttons, and children of
+        // an image are hidden from screen readers.
+        role="group"
+        aria-roledescription="map"
+        aria-label={
+          selectionOnly
+            ? "AI system component map. Select a component to read about it."
+            : `AI system component map, highlighting where the risk is ${phase}`
+        }
         onPointerDown={startPan}
         onPointerMove={doPan}
         onPointerUp={endPan}
@@ -416,6 +478,7 @@ export function RiskMap({
           {[
             { id: markerId, fill: "var(--ink-3)" },
             { id: `${markerId}-lit`, fill: style.stroke },
+            { id: `${markerId}-ink`, fill: "var(--ink)" },
           ].map((m) => (
             <marker
               key={m.id}
@@ -436,13 +499,16 @@ export function RiskMap({
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
           <Bands />
           <Rails />
-          <Frames />
-          <Groups onSelect={select} selected={active} />
+          <Frames hidden={foldedIds} />
+          <Groups onSelect={select} selected={active} hidden={foldedIds} />
 
           <g>
             {EDGES.filter(
               // A pair CoSAI declares both ways is listed twice on one path; draw it once.
-              (edge, i) => !edge.both || EDGES.findIndex((e) => e.both && e.d === edge.d) === i,
+              (edge, i) =>
+                (!edge.both || EDGES.findIndex((e) => e.both && e.d === edge.d) === i) &&
+                // An edge inside a folded group is part of what the tile stands for.
+                !(foldOf.has(edge.from) && foldOf.get(edge.from) === foldOf.get(edge.to)),
             ).map((edge) => {
               const lit = edgeLit(edge.from, edge.to) || (edge.both && edgeLit(edge.to, edge.from));
               return (
@@ -455,19 +521,30 @@ export function RiskMap({
                   strokeDasharray={edge.soft ? "4 4" : undefined}
                   markerEnd={`url(#${lit ? `${markerId}-lit` : markerId})`}
                   markerStart={edge.both ? `url(#${lit ? `${markerId}-lit` : markerId})` : undefined}
-                  opacity={lit ? 1 : dim ? 0.3 : edge.soft ? 0.6 : 0.8}
+                  opacity={lit ? 1 : dim || linking ? 0.3 : edge.soft ? 0.6 : 0.8}
                   style={{ transition: "stroke 200ms, opacity 200ms" }}
                 />
               );
             })}
           </g>
 
+          {folded.map((fold) => (
+            <FoldTile
+              key={fold.id}
+              fold={fold}
+              lit={fold.members.some((m) => activeSet.has(m))}
+              dimmed={(dim && !fold.members.some((m) => activeSet.has(m))) || linking}
+              style={style}
+              onOpen={() => openFold(fold.id)}
+            />
+          ))}
+
           {ACTORS.map((actor) => (
             <MapActor
               key={actor.id}
               actor={actor}
               active={activeSet.has(actor.id)}
-              dimmed={dim && !activeSet.has(actor.id)}
+              dimmed={(dim && !activeSet.has(actor.id)) || linking}
               style={style}
               arrow={`url(#${markerId})`}
               stepMark={stepMarks?.[actor.id]}
@@ -475,13 +552,13 @@ export function RiskMap({
             />
           ))}
 
-          {BOXES.map((box) => (
+          {BOXES.filter((box) => !foldOf.has(box.id)).map((box) => (
             <MapBox
               key={box.id}
               box={box}
               active={activeSet.has(box.id)}
-              neighbour={neighbours.has(box.id)}
-              dimmed={dim && !activeSet.has(box.id)}
+              neighbour={neighbours.has(box.id) || linkEnds.has(box.id)}
+              dimmed={(dim || linking) && !activeSet.has(box.id) && !linkEnds.has(box.id)}
               phase={phase}
               style={style}
               showBadge={!selectionOnly}
@@ -490,19 +567,43 @@ export function RiskMap({
             />
           ))}
 
-          {ALL_TAGS.map(({ tag, channel, to }) => (
+          {routes.map((r) => {
+            const layer = LAYER_BY_ID.get(r.layer)!;
+            const on = edgeLit(r.from, r.to);
+            return (
+              <g key={`${r.layer}:${r.from}->${r.to}`}>
+                <title>{`${layer.label}: ${componentTitle(r.from)} → ${componentTitle(r.to)}`}</title>
+                {/* A paper casing keeps each line legible where it crosses a box. */}
+                <path d={r.d} fill="none" stroke="var(--paper)" strokeWidth={5} opacity={0.8} />
+                <path
+                  d={r.d}
+                  fill="none"
+                  stroke={on ? style.stroke : "var(--ink)"}
+                  strokeWidth={on ? 2.25 : layer.style === "hosts" ? 2.4 : 1.6}
+                  strokeDasharray={LAYER_DASH[layer.style]}
+                  strokeLinecap={layer.style === "hosts" ? "round" : "butt"}
+                  markerEnd={`url(#${on ? `${markerId}-lit` : `${markerId}-ink`})`}
+                />
+              </g>
+            );
+          })}
+
+          {ALL_TAGS.filter(
+            ({ tag, channel }) =>
+              !drawnConcerns.has(channel.concern) && !folded.some((f) => insideRect(tag, f)),
+          ).map(({ tag, channel, to }) => (
             <PortTag
               key={`${channel.concern}-${to ?? "out"}`}
               tag={tag}
               channel={channel}
               to={to}
               lit={tagLit(channel, to)}
-              dimmed={dim && !tagLit(channel, to)}
+              dimmed={(dim && !tagLit(channel, to)) || linking}
               style={style}
             />
           ))}
 
-          <Legend dimmed={dim} arrow={`url(#${markerId})`} />
+          <Legend dimmed={dim || linking} arrow={`url(#${markerId})`} />
         </g>
 
         {/* Rendered only once a wheel has asked for it: the map is server-rendered, and the
@@ -538,11 +639,29 @@ export function RiskMap({
         onIn={() => zoomAbout(1.3, centre)}
         onOut={() => zoomAbout(1 / 1.3, centre)}
         onReset={() => setView(HOME)}
-      />
+      >
+        {!mobile && (
+          <LinkLayersMenu
+            on={layers}
+            onToggle={toggleLayer}
+            onAll={(all) => setLayers(new Set(all ? LINK_LAYERS.map((l) => l.id) : []))}
+          />
+        )}
+      </ZoomControls>
       {mobile && (
-        <p className="mt-1.5 text-[12px] text-ink-3">
-          Each step zooms to what it lights. Pinch to zoom; drag with two fingers to move.
-        </p>
+        <div className="mt-1.5 flex items-start justify-between gap-3">
+          <p className="text-[12px] leading-snug text-ink-3">
+            Groups stay folded until something in them is lit; tap one to open it. Pinch to zoom;
+            drag with two fingers to move.
+          </p>
+          <button
+            type="button"
+            onClick={() => setAllFolds(folded.length > 0)}
+            className="shrink-0 rounded-lg border border-line-strong bg-paper px-3 py-2 text-[12.5px] font-medium text-ink-2"
+          >
+            {folded.length > 0 ? "Open all" : "Fold all"}
+          </button>
+        </div>
       )}
     </div>
   );
@@ -557,11 +676,13 @@ function ZoomControls({
   onIn,
   onOut,
   onReset,
+  children,
 }: {
   zoom: number;
   onIn: () => void;
   onOut: () => void;
   onReset: () => void;
+  children?: React.ReactNode;
 }) {
   const buttons = [
     { label: "Zoom in", onClick: onIn, glyph: <><path d="M -6 0 H 6" /><path d="M 0 -6 V 6" /></> },
@@ -579,6 +700,7 @@ function ZoomControls({
   ];
   return (
     <div className="pointer-events-none absolute right-1.5 top-1.5 flex items-center gap-1.5">
+      {children}
       {zoom !== 1 && (
         <span className="mr-1 font-mono text-[11px] text-ink-3">{Math.round(zoom * 100)}%</span>
       )}
@@ -599,6 +721,214 @@ function ZoomControls({
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * The link sets the map hides by default, drawn on request. A menu beside the zoom buttons, so
+ * it costs the drawing no room; each row shows the line style that set is drawn in.
+ */
+function LinkLayersMenu({
+  on,
+  onToggle,
+  onAll,
+}: {
+  on: Set<string>;
+  onToggle: (id: string) => void;
+  onAll: (all: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+
+  // Close on a press outside the menu, or on Escape (which returns focus to the button).
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const all = on.size === LINK_LAYERS.length;
+  return (
+    <div ref={root} className="pointer-events-auto relative">
+      <button
+        ref={button}
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+        className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-medium shadow-sm transition-colors ${
+          on.size
+            ? "border-ink bg-ink text-paper"
+            : "border-line-strong bg-paper/90 text-ink-2 hover:border-ink-3 hover:text-ink"
+        }`}
+      >
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
+          <g fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
+            <circle cx="3.5" cy="12.5" r="2" />
+            <circle cx="12.5" cy="3.5" r="2" />
+            <path d="M 5 11 C 8 11 8 5 11 5" strokeDasharray="2 2" />
+          </g>
+        </svg>
+        Hidden links
+        {on.size > 0 && <span className="font-mono text-[11px] opacity-80">{on.size}</span>}
+      </button>
+      {open && (
+        <div
+          id={panelId}
+          role="group"
+          aria-label="Draw the links the map hides"
+          className="absolute right-0 top-full z-20 mt-1.5 w-[340px] rounded-xl border border-line bg-paper p-3 text-left shadow-lg"
+        >
+          <p className="px-1 text-[12.5px] leading-snug text-ink-2">
+            CoSAI links the map shows as matching tags or as a sink. Draw a set to follow each one.
+          </p>
+          <ul className="mt-2 space-y-0.5">
+            {LINK_LAYERS.map((layer) => (
+              <li key={layer.id}>
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg px-1.5 py-1.5 hover:bg-mist">
+                  <input
+                    type="checkbox"
+                    checked={on.has(layer.id)}
+                    onChange={() => onToggle(layer.id)}
+                    className="mt-[3px] h-4 w-4 shrink-0 accent-[var(--ink)]"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                      {layer.label}
+                      <span className="font-mono text-[11px] font-normal text-ink-3">{layer.edges.length}</span>
+                      <svg viewBox="0 0 36 8" className="ml-auto h-2 w-9 shrink-0" aria-hidden>
+                        <path
+                          d="M 1 4 H 35"
+                          stroke="var(--ink)"
+                          strokeWidth={layer.style === "hosts" ? 2.4 : 1.6}
+                          strokeDasharray={LAYER_DASH[layer.style]}
+                          strokeLinecap={layer.style === "hosts" ? "round" : "butt"}
+                        />
+                      </svg>
+                    </span>
+                    <span className="mt-0.5 block text-[12px] leading-snug text-ink-3">{layer.note}</span>
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 flex justify-end border-t border-line pt-2">
+            <button
+              type="button"
+              onClick={() => onAll(!all)}
+              className="rounded-md px-2 py-1 text-[12.5px] font-medium text-ink-2 hover:bg-mist hover:text-ink"
+            >
+              {all ? "Hide all" : "Draw all"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A CoSAI subcategory folded into one tile on a phone: its name, large enough to read with the
+ * whole map on screen, and how many components it holds. Tapping it opens it.
+ */
+function FoldTile({
+  fold,
+  lit,
+  dimmed,
+  style,
+  onOpen,
+}: {
+  fold: Fold;
+  lit: boolean;
+  dimmed: boolean;
+  style: Style;
+  onOpen: () => void;
+}) {
+  const t = BAND_TOKENS[bandOf(fold.x + 8, fold.y + 8)];
+  const label = componentById.has(fold.id) ? componentTitle(fold.id) : fold.label;
+  const count = `${fold.members.length} components`;
+  // The largest type that fits: the label wrapped into as few lines as the tile allows.
+  let size = Math.min(46, fold.h * 0.34);
+  let lines = wrapLabel(label, fold.w - 12, size);
+  const fits = () =>
+    lines.every((l) => l.length * size * 0.56 <= fold.w - 28) &&
+    lines.length * size * 1.12 + size * 0.95 <= fold.h - 24;
+  while (!fits() && size > 16) {
+    size -= 2;
+    lines = wrapLabel(label, fold.w - 12, size);
+  }
+  const lineHeight = size * 1.12;
+  const sub = Math.round(size * 0.6);
+  const block = lines.length * lineHeight + sub * 1.4;
+  const firstY = fold.y + fold.h / 2 - block / 2 + lineHeight / 2;
+  const open = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onOpen();
+    }
+  };
+  return (
+    <g
+      role="button"
+      tabIndex={0}
+      aria-expanded={false}
+      aria-label={`${label}: ${count}, folded. Open it.`}
+      onClick={onOpen}
+      onKeyDown={open}
+      style={{ cursor: "pointer", opacity: dimmed ? DIM : 1, transition: "opacity 200ms" }}
+    >
+      <rect
+        x={fold.x}
+        y={fold.y}
+        width={fold.w}
+        height={fold.h}
+        rx={12}
+        fill={lit ? style.fill : `color-mix(in srgb, ${t.rail} 9%, var(--paper))`}
+        stroke={lit ? style.stroke : t.rail}
+        strokeWidth={2.5}
+      />
+      <text
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill={lit ? "var(--ink)" : t.rail}
+        style={{ font: `700 ${size}px var(--font-display), sans-serif`, pointerEvents: "none" }}
+      >
+        {lines.map((line, i) => (
+          <tspan key={i} x={fold.x + fold.w / 2} y={firstY + i * lineHeight}>
+            {line}
+          </tspan>
+        ))}
+      </text>
+      <text
+        x={fold.x + fold.w / 2}
+        y={firstY + (lines.length - 1) * lineHeight + lineHeight / 2 + sub * 0.9}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill="var(--ink-2)"
+        style={{ font: `500 ${sub}px var(--font-mono-id), monospace`, pointerEvents: "none" }}
+      >
+        {count}
+      </text>
+      {/* A plus in the corner says the tile opens. */}
+      <g transform={`translate(${fold.x + fold.w - 20} ${fold.y + 20})`} style={{ pointerEvents: "none" }}>
+        <circle r={12} fill="var(--paper)" stroke={t.rail} strokeWidth={2} />
+        <path d="M -5.5 0 H 5.5 M 0 -5.5 V 5.5" stroke={t.rail} strokeWidth={2.4} strokeLinecap="round" />
+      </g>
+    </g>
   );
 }
 
@@ -697,10 +1027,10 @@ function Rails() {
 }
 
 /** CoSAI subcategories named by a light frame, as CoSAI's own diagram nests them. */
-function Frames() {
+function Frames({ hidden }: { hidden: Set<string> }) {
   return (
     <g style={{ pointerEvents: "none" }}>
-      {FRAMES.map((f) => {
+      {FRAMES.filter((f) => !hidden.has(f.id)).map((f) => {
         const t = BAND_TOKENS[bandOf(f.x + 8, f.y + 8)];
         return (
           <g key={f.id}>
@@ -741,14 +1071,16 @@ function Frames() {
 function Groups({
   onSelect,
   selected,
+  hidden,
 }: {
   onSelect?: (id: string) => void;
   selected: string[];
+  hidden: Set<string>;
 }) {
   const selectedSet = new Set(selected);
   return (
     <g>
-      {GROUPS.map((group) => {
+      {GROUPS.filter((g) => !hidden.has(g.id)).map((group) => {
         const t = BAND_TOKENS[bandOf(group.x, group.y)];
         const interactive = Boolean(onSelect);
         const active = selectedSet.has(group.id);

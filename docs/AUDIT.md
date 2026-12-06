@@ -81,7 +81,7 @@ CoSAI's titles are written for a table, where a category column disambiguates th
 
 ## 2. Flows
 
-Every arrow on the map is an edge declared in `components.yaml` — nothing is invented. CoSAI declares 96 edges; drawing all of them turns the picture into a wiring diagram, and CoSAI's own generated diagram does not draw them all either (its ADR-036). Each edge is drawn, shown by nesting, carried by a pair of port tags, or listed below as deliberately undrawn. The build fails if an edge is drawn that CoSAI does not declare, or if a declared edge is none of these.
+Every arrow on the map is an edge declared in `components.yaml` — nothing is invented. CoSAI declares 96 edges; drawing all of them turns the picture into a wiring diagram, and CoSAI's own generated diagram does not draw them all either (its ADR-036). Each edge is drawn, shown by nesting, carried by a pair of port tags, or listed below as deliberately undrawn. The port-tag and undrawn edges also form the map's 4 link sets (identity & authz 11, endpoint enumeration 1, runtime hosting 3, audit writes 22), which a reader can draw on the map with Hidden links. The build fails if an edge is drawn that CoSAI does not declare, if a declared edge is none of these, or if a hidden edge is in no link set.
 
 | From | To |
 | --- | --- |

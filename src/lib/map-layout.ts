@@ -23,7 +23,8 @@
  * audit writes are lifted (UNDRAWN_EDGES), and the identity and authorization consults, the
  * runtime-hosting substrate and the tool registry's endpoint check are CHANNELS, a tag where
  * they leave and a matching tag where they land. Every edge also stays on the Components tab,
- * which lists each component's full "receives from / sends to".
+ * which lists each component's full "receives from / sends to", and any of these hidden sets
+ * can be drawn on the map on demand (LINK_LAYERS, routed in map-links.ts).
  *
  * Arrows drawn dashed (`soft`) are the consult edges ADR-030 D9 says are not data flow;
  * `both` draws a mirrored pair CoSAI declares in each direction as one double-headed line,
@@ -589,6 +590,95 @@ export const UNDRAWN_EDGES: { from: string; to: string; reason: string }[] = AUD
  * draws it as declared. The build still checks any entry added here.
  */
 export const EDGE_DEVIATIONS: { from: string; to: string; reason: string }[] = [];
+
+/**
+ * The CoSAI edges the map does not draw by default, in sets a reader can draw on demand. Each
+ * channelled and each undrawn edge belongs to exactly one set (the build checks it), so with
+ * every set drawn, every one of CoSAI's edges is on the map. `style` says how the line reads:
+ * a consult (dashed, as ADR-030 D9 types it), a hosting relation (dotted), or a write (solid).
+ */
+export interface LinkLayer {
+  id: string;
+  label: string;
+  note: string;
+  style: "consult" | "hosts" | "flow";
+  edges: { from: string; to: string }[];
+}
+
+const channelEdges = (concern: string) => CHANNEL_EDGES.filter((e) => e.concern === concern);
+
+export const LINK_LAYERS: LinkLayer[] = [
+  {
+    id: "identity",
+    label: "Identity & authz",
+    note: "The enforcement points and model serving consult the identity services for a verdict.",
+    style: "consult",
+    edges: channelEdges("identity & authz"),
+  },
+  {
+    id: "endpoints",
+    label: "Endpoint enumeration",
+    note: "The agent's network enforcement point checks the tool registry before admitting a tool endpoint.",
+    style: "consult",
+    edges: channelEdges("endpoint enumeration"),
+  },
+  {
+    id: "hosting",
+    label: "Runtime hosting",
+    note: "The substrate the application, the reasoning core and model serving run on.",
+    style: "hosts",
+    edges: channelEdges("runtime hosting"),
+  },
+  {
+    id: "audit",
+    label: "Audit writes",
+    note: "Every component that makes or enforces a decision writes its record here.",
+    style: "flow",
+    edges: UNDRAWN_EDGES,
+  },
+];
+
+/**
+ * On a phone the map folds each of these CoSAI subcategories into one labelled tile, so the
+ * whole map reads at a glance; a tile opens when a step lights something inside it, or when
+ * it is tapped. The members are the boxes drawn inside the outline.
+ */
+export interface Fold {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  members: string[];
+}
+
+const boxesInside = (r: { x: number; y: number; w: number; h: number }) =>
+  BOXES.filter((b) => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h).map(
+    (b) => b.id,
+  );
+
+export const FOLDS: Fold[] = [
+  ...GROUPS.map((g) => ({ id: g.id, label: g.label, x: g.x, y: g.y, w: g.w, h: g.h, members: g.members })),
+  ...FRAMES.filter((f) => boxesInside(f).length > 1).map((f) => ({
+    id: f.id,
+    label: f.label,
+    x: f.x,
+    y: f.y,
+    w: f.w,
+    h: f.h,
+    members: boxesInside(f),
+  })),
+  ...BOXES.filter((b) => b.group && b.id === "componentIsolationRuntime").map((b) => ({
+    id: b.id,
+    label: "Isolation Runtime Boundary",
+    x: b.x,
+    y: b.y,
+    w: b.w,
+    h: b.h,
+    members: boxesInside(b),
+  })),
+];
 
 /**
  * Boundary actors: the User and the external world. Neither is a CoSAI component — CoSAI

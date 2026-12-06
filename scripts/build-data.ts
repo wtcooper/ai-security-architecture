@@ -73,6 +73,7 @@ import {
   CONTAINMENT_EDGES,
   EDGE_DEVIATIONS,
   EDGES,
+  LINK_LAYERS,
   UNDRAWN_EDGES,
 } from "../src/lib/map-layout";
 
@@ -2037,6 +2038,24 @@ function checkMapFidelity(components: Component[]) {
     }
   }
 
+  // Every edge the map hides must be drawable on demand, in exactly one link set, and a set
+  // may hold only hidden edges: together the sets and the drawing show every CoSAI edge.
+  const layered = new Map<string, string>();
+  for (const layer of LINK_LAYERS) {
+    if (!layer.note.trim()) fail(`map link sets: "${layer.label}" has no note`);
+    for (const e of layer.edges) {
+      const edge = `${e.from} -> ${e.to}`;
+      if (layered.has(edge)) fail(`map link sets: ${edge} is in "${layered.get(edge)}" and "${layer.label}"`);
+      layered.set(edge, layer.label);
+      if (!channelled.has(edge) && !undrawn.has(edge)) {
+        fail(`map link sets: "${layer.label}" holds ${edge}, which is not a hidden edge`);
+      }
+    }
+  }
+  for (const edge of [...channelled, ...undrawn]) {
+    if (!layered.has(edge)) fail(`map link sets: hidden edge ${edge} is in no link set`);
+  }
+
   const flippedSources = new Set([...flipped].map(reverse));
   for (const edge of cosaiEdges) {
     if (
@@ -2061,7 +2080,8 @@ function checkMapFidelity(components: Component[]) {
       `${drawnEdges.size}/${cosaiEdges.size} edges drawn ` +
       `(${flipped.size} direction deviations), ${contained.size} shown by nesting, ` +
       `${channelled.size} through ${CHANNELS.length} port channels, ` +
-      `${undrawn.size} documented as undrawn`,
+      `${undrawn.size} documented as undrawn; all ${layered.size} hidden edges drawable in ` +
+      `${LINK_LAYERS.length} link sets`,
   );
 }
 
