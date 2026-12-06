@@ -14,12 +14,12 @@ export const STATUS_META: Record<DisplayStatus, { label: string; blurb: string }
   notSet: { label: "Not set", blurb: "None of your organisation's controls is mapped to it yet (data/org/controls.yaml)." },
 };
 
-/** Pale tints so a column of pills stays quiet; the text colour does the work. */
+/** Pale tints so a column of pills stays quiet; the text colour does the work, at AA (4.5:1) on its tint. */
 export const STATUS_STYLE: Record<DisplayStatus, { bg: string; border: string; text: string }> = {
-  enabled: { bg: "#e8f6ef", border: "#a7dcc4", text: "#06845a" },
+  enabled: { bg: "#e8f6ef", border: "#a7dcc4", text: "var(--mitigated-ink)" },
   inProgress: { bg: "#fef8dc", border: "#ecd58a", text: "#a16207" },
-  gap: { bg: "#fdeadf", border: "#f0c1a3", text: "#c2410c" },
-  notSet: { bg: "transparent", border: "transparent", text: "#8792a2" },
+  gap: { bg: "#fdeadf", border: "#f0c1a3", text: "#9a3412" },
+  notSet: { bg: "transparent", border: "transparent", text: "var(--ink-3)" },
 };
 
 export { STATUSES };
@@ -70,7 +70,7 @@ export function InfoTip({ text }: { text: string }) {
       <button
         type="button"
         aria-label={text}
-        className="flex h-[15px] w-[15px] items-center justify-center rounded-full border border-current text-[9.5px] font-bold leading-none opacity-60 hover:opacity-100 focus:opacity-100"
+        className="flex h-[15px] w-[15px] items-center justify-center rounded-full border border-current text-[9.5px] font-bold leading-none hover:text-ink focus:text-ink"
       >
         i
       </button>

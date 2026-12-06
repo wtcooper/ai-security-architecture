@@ -97,7 +97,7 @@ export function SettingLine({ row, sameAs, defaultOpen = false }: { row: ShownSe
   return (
     <li className="text-[12.5px] leading-snug" data-setting-line={`${row.product.id}:${s.id}`} data-practice={s.practice || undefined} data-open={open || undefined}>
       <div className="relative flex flex-wrap items-baseline gap-x-2 gap-y-0">
-        <span className="min-w-0 flex-[1_1_16rem]">
+        <span className="min-w-0 flex-[1_1_16rem] [overflow-wrap:anywhere]">
           {opens ? (
             <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="group/set text-left after:absolute after:inset-0" title={open ? "Fold" : "How to set it: where, the steps, the code"} data-setting-toggle>
               <svg width="9" height="9" viewBox="0 0 12 12" className={`mr-1.5 inline-block align-[0px] text-ink-3 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden>
@@ -233,7 +233,7 @@ function SettingDetail({ row, impl, loading }: { row: ShownSetting; impl?: Imple
   const { setting: s, product } = row;
   const { value, how } = recommendedOf(s);
   return (
-    <div className="space-y-1.5 rounded-lg border border-line bg-paper px-3 py-2.5" data-setting-detail={`${product.id}:${s.id}`}>
+    <div className="space-y-1.5 rounded-lg border border-line bg-paper px-3 py-2.5 [overflow-wrap:anywhere]" data-setting-detail={`${product.id}:${s.id}`}>
       <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px] leading-snug">
         <span className="font-semibold text-ink">{s.name}</span>
         <span className="rounded border border-line bg-mist px-1.5 py-px text-[10.5px] font-semibold text-ink-2">{s.product ? `If you use ${s.product}` : productShort(product)}</span>

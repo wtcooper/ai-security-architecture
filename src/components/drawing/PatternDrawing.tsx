@@ -342,7 +342,7 @@ export function PatternDrawing({
       {expanded ? (
         <div aria-hidden style={{ aspectRatio: `${spec.width} / ${spec.height}` }} />
       ) : (
-        <div className="overflow-x-auto p-3" {...panHandlers}>
+        <div className="edge-fade overflow-x-auto p-3" {...panHandlers}>
           {drawing}
         </div>
       )}

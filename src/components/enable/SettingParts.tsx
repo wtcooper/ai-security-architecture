@@ -19,7 +19,7 @@ export function recommendedOf(s: ProductSetting): { value: string | null; how: s
 /** The value to set, tinted so it is never mistaken for the default. */
 export function ValueChip({ text }: { text: string }) {
   return (
-    <span className="inline-block rounded border border-[#a7dcc4] bg-[#e8f6ef] px-1.5 py-px text-[12px] font-semibold leading-snug text-[#06644a]" data-recommended-value>
+    <span className="inline-block rounded border border-[#a7dcc4] bg-[#e8f6ef] px-1.5 py-px text-[12px] font-semibold leading-snug text-[#06644a] [overflow-wrap:anywhere]" data-recommended-value>
       {text}
     </span>
   );
@@ -41,7 +41,7 @@ export function Recommended({
 }) {
   const { value, how } = recommendedOf(setting);
   return (
-    <div className="min-w-0 text-[12.5px] leading-snug" data-setting-value>
+    <div className="min-w-0 text-[12.5px] leading-snug [overflow-wrap:anywhere]" data-setting-value>
       <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         {label && <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-3">Set to</span>}
         {value ? <ValueChip text={value} /> : <span className="font-semibold text-ink">{how}</span>}
@@ -73,7 +73,7 @@ export function SetVia({ setting }: { setting: ProductSetting }) {
 /** The setting's name, linked to the vendor's page for it. */
 export function SettingLink({ setting }: { setting: ProductSetting }) {
   return (
-    <a href={setting.url} target="_blank" rel="noreferrer" className="font-semibold text-ink hover:text-introduced hover:underline" title="The vendor's page for this setting">
+    <a href={setting.url} target="_blank" rel="noreferrer" className="font-semibold text-ink [overflow-wrap:anywhere] hover:text-introduced hover:underline" title="The vendor's page for this setting">
       {setting.name} <span className="text-introduced">↗</span>
     </a>
   );
@@ -88,7 +88,7 @@ export function SettingCard({ setting, tag = setting.product ? productTag(settin
         {tag && <span className="rounded border border-line bg-mist px-1.5 py-px text-[10.5px] font-semibold text-ink-2">{tag}</span>}
         <SetVia setting={setting} />
       </p>
-      <p className="ident mt-0.5 break-words text-[10.5px] leading-snug text-ink-3">{setting.where}</p>
+      <p className="ident mt-0.5 break-words text-[10.5px] leading-snug text-ink-2">{setting.where}</p>
       <div className="mt-1.5">
         <Recommended setting={setting} />
       </div>

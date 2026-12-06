@@ -29,7 +29,7 @@ export function CrossingsRegister({ archetype, onPickMitigation }: { archetype: 
         {direct ? `; ${direct} of them ${direct === 1 ? "has" : "have"} nothing of ours in the path` : ""}. Each row says what crosses, what it
         passes through on our side, and the controls held there.
       </p>
-      <div className="overflow-x-auto rounded-xl border border-line bg-paper">
+      <div className="edge-fade overflow-x-auto rounded-xl border border-line bg-paper">
         <table className="w-full min-w-[760px] text-left text-[12.5px]">
           <thead className="border-b border-line bg-mist/60 text-[11px] uppercase tracking-[0.06em] text-ink-3">
             <tr>

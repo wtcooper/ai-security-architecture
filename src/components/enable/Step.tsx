@@ -50,7 +50,7 @@ export function Step({
         </svg>
       </button>
       {expanded && (
-        <div id={`${id}-body`} className="border-t border-line px-4 pb-5 pt-4 sm:pl-[56px]">
+        <div id={`${id}-body`} className="border-t border-line px-4 pb-5 pt-4 md:pl-[56px]">
           {children}
         </div>
       )}

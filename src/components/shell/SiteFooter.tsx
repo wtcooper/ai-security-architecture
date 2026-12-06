@@ -33,7 +33,7 @@ export function SiteFooter() {
         </span>
         <span
           className="rounded-full border px-2 py-[2px] text-[10.5px] font-semibold"
-          style={{ borderColor: "var(--band-data-rail)", color: "var(--band-data-rail)" }}
+          style={{ borderColor: "var(--band-data-rail)", color: "var(--band-data-ink)" }}
           title="Control definitions come from pinned MITRE D3FEND and ATLAS releases. Their NIST CSF categories and CoSAI mappings, deployment scope, the patterns and the guidance are authored here and under review."
         >
           Authored layers under review

@@ -34,7 +34,7 @@ export function DefenseMatrix({ items, selectedId, onSelect, category, surface, 
   cellExtra?: (category: string, surface: string, items: MatrixItem[]) => ReactNode;
 }) {
   const columns = surfaces.filter((s) => !surface || s.id === surface);
-  return <div className="overflow-x-auto rounded-xl border border-line bg-paper">
+  return <div className="edge-fade overflow-x-auto rounded-xl border border-line bg-paper">
     <table aria-label={label} className="w-full min-w-[700px] table-fixed border-collapse text-left">
       <thead><tr className="bg-ink text-white">
         <th scope="col" className="w-[200px] px-4 py-3.5 text-sm">{rowHeader}</th>

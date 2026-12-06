@@ -51,7 +51,7 @@ export function CataloguePage<T extends { id: string; title: string; category: s
       <div className="mt-5 flex flex-wrap gap-1.5">
         <FilterPill active={!category} onClick={() => setCategory(null)}>All</FilterPill>
         {controlCategories.map((c) => <FilterPill key={c.id} active={category === c.id} accent={CONTROL_CATEGORY_ACCENT[c.id]} onClick={() => setCategory(category === c.id ? null : c.id)}>
-          {c.title}<span className="ml-1.5 opacity-60">{items.filter((x) => x.category === c.id).length}</span>
+          {c.title}<span className={`ml-1.5 ${category === c.id ? "" : "text-ink-3"}`}>{items.filter((x) => x.category === c.id).length}</span>
         </FilterPill>)}
       </div>
       <input type="search" aria-label={`Search ${title}`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={placeholder}

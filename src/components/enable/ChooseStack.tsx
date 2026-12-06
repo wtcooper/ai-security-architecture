@@ -73,8 +73,8 @@ function PackComparison({ packs }: { packs: TechPack[] }) {
   return (
     <details className="mt-3 rounded-lg border border-line bg-paper" data-pack-comparison>
       <summary className="cursor-pointer px-3 py-2 text-[12.5px] font-semibold text-ink">Compare the packs row by row</summary>
-      <div className="overflow-x-auto border-t border-line px-3 pb-3 pt-2">
-        <table className="w-full min-w-[760px] table-fixed border-collapse text-left text-[12.5px] leading-snug">
+      <div className="edge-fade overflow-x-auto border-t border-line px-3 pb-3 pt-2">
+        <table className="w-full min-w-[760px] table-fixed border-collapse break-words text-left text-[12.5px] leading-snug">
           <thead>
             <tr className="border-b border-line-strong text-[11px] uppercase tracking-[0.06em] text-ink-3">
               <th className="w-[14%] py-2 pr-4 font-semibold" />
@@ -137,7 +137,7 @@ function RoleOptions({ archetype, platform, stack }: { archetype: Archetype; pla
   const chosen = stackChosen(stack);
   const chosenName = stack.pack && stack.pack !== MIX ? packs.get(stack.pack)?.name : null;
   return (
-    <div className="mt-3 overflow-x-auto rounded-lg border border-line bg-paper" data-role-options>
+    <div className="edge-fade mt-3 overflow-x-auto rounded-lg border border-line bg-paper" data-role-options>
       <table className="w-full min-w-[720px] border-collapse text-left text-[12.5px] leading-snug">
         <thead>
           <tr className="border-b border-line-strong text-[11px] uppercase tracking-[0.06em] text-ink-3">

@@ -135,7 +135,7 @@ export function IncidentReports({
       <div className="mt-3 rounded-xl border border-line bg-paper/60 px-3 py-3 sm:px-4" data-incident-filters>
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Incident pattern">
           <button type="button" onClick={() => setCategory(null)} aria-pressed={category === null} className={filterChip(category === null)}>
-            All <span className="font-normal opacity-70">{count.category(null)}</span>
+            All <span className={`font-normal ${category === null ? "text-white/75" : "text-ink-3"}`}>{count.category(null)}</span>
           </button>
           {INCIDENT_CATEGORIES.map((c) => {
             const n = count.category(c.id);
@@ -151,7 +151,7 @@ export function IncidentReports({
                 className={`${filterChip(category === c.id)} inline-flex items-center gap-1.5 disabled:opacity-40`}
               >
                 <CategoryDot category={c.id} />
-                {c.label} <span className="font-normal opacity-70">{n}</span>
+                {c.label} <span className={`font-normal ${category === c.id ? "text-white/75" : "text-ink-3"}`}>{n}</span>
               </button>
             );
           })}

@@ -22,7 +22,7 @@ export function Prose({
   const text = size === "sm" ? "text-[13.5px] leading-[1.65]" : "text-[15px] leading-[1.7]";
 
   return (
-    <div className={`prose-tight text-ink-2 ${text} ${className}`}>
+    <div className={`prose-tight break-words text-ink-2 ${text} ${className}`}>
       {blocks.map((block, i) =>
         Array.isArray(block) ? (
           <ul key={i} className="mt-2 space-y-1.5 pl-4">

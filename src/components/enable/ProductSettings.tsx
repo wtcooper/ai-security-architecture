@@ -188,7 +188,7 @@ export function SettingsTable({
                         // Opening a setting lights the control it delivers, as opening a control row does.
                         if (!expanded && first && lit !== first) onLight(first);
                       }}
-                      className={`grid w-full grid-cols-[28px_minmax(0,1fr)] items-start gap-x-4 gap-y-1 py-2.5 pl-8 pr-4 text-left text-[12.5px] leading-snug transition-colors hover:bg-mist/50 ${expanded ? "bg-mist/50" : ""} ${grid}`}
+                      className={`grid w-full grid-cols-[21px_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1 py-2.5 pl-3 pr-4 text-left md:gap-x-4 md:pl-8 text-[12.5px] leading-snug transition-colors hover:bg-mist/50 ${expanded ? "bg-mist/50" : ""} ${grid}`}
                     >
                       {/* The control it delivers leads the row, as in the controls step: its chip, then its name. */}
                       <span
@@ -204,7 +204,7 @@ export function SettingsTable({
                             {controls.length > 1 && <span title={controls.slice(1).map(controlName).join(" · ")}> +{controls.length - 1} more</span>}
                           </span>
                         )}
-                        <span className="mt-0.5 block text-[13px] font-semibold text-ink" data-setting-name>
+                        <span className="mt-0.5 block text-[13px] font-semibold text-ink [overflow-wrap:anywhere]" data-setting-name>
                           {s.name}
                           {source}
                         </span>
@@ -222,7 +222,7 @@ export function SettingsTable({
                       )}
                     </button>
                     {expanded && (
-                      <div className="space-y-2.5 border-t border-line bg-mist/30 py-3 pl-4 pr-4 text-[12.5px] leading-relaxed text-ink-2 md:pl-[76px]" data-setting-open={key}>
+                      <div className="space-y-2.5 border-t border-line bg-mist/30 py-3 pl-4 pr-4 text-[12.5px] leading-relaxed text-ink-2 [overflow-wrap:anywhere] md:pl-[76px]" data-setting-open={key}>
                         <p>
                           <span className="font-semibold text-ink" data-do>
                             {how ?? `Set it to ${value}.`}

@@ -25,7 +25,7 @@ export function ToolRecord({ tool, focus, onClose }: { tool: Tool; focus?: strin
   }, [focus, tool.id]);
 
   return (
-    <div>
+    <div className="[overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <p className="eyebrow">
           {vendor?.name ?? tool.vendor} · {tool.family}

@@ -353,7 +353,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
 
       <div
         id="pattern-tabs"
-        className="sticky top-14 z-20 -mx-6 mt-5 flex scroll-mt-20 gap-1 overflow-x-auto border-b border-line bg-mist/95 px-6 backdrop-blur lg:mx-0 lg:px-0"
+        className="edge-fade sticky top-14 z-20 -mx-6 mt-5 flex scroll-mt-20 gap-1 overflow-x-auto border-b border-line bg-mist/95 px-6 backdrop-blur lg:mx-0 lg:px-0"
         role="tablist"
       >
         {tabs.map((t) => (
@@ -369,7 +369,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
             }`}
           >
             {t.label}
-            {t.count !== undefined && <span className="ml-1.5 opacity-60">{t.count}</span>}
+            {t.count !== undefined && <span className="ml-1.5 text-ink-3">{t.count}</span>}
           </button>
         ))}
       </div>

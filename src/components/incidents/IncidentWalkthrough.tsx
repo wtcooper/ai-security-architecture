@@ -114,7 +114,7 @@ export function IncidentWalkthrough({ id, feed: items = [] }: { id: string; /** 
         <section aria-label="Steps" className="self-start rounded-xl border border-line bg-paper lg:sticky lg:top-20">
           <StepRail phases={incident.steps.map((s) => s.phase)} current={index} onSelect={setIndex} />
           <div className="px-5 py-5">
-            <p className="text-[12.5px] font-semibold" style={{ color: meta.token }}>
+            <p className="text-[12.5px] font-semibold" style={{ color: meta.ink }}>
               Step {step.n} of {incident.steps.length} · {breaking ? "Where it breaks" : meta.label}
             </p>
             <h2 className="display mt-1 text-[18px] font-semibold leading-snug text-ink">{step.title}</h2>
@@ -145,7 +145,7 @@ export function IncidentWalkthrough({ id, feed: items = [] }: { id: string; /** 
                 </ul>
                 <Link
                   href={patternHref(archetype.id)}
-                  className="mt-4 inline-block text-[13px] font-semibold text-mitigated hover:underline"
+                  className="mt-4 inline-block text-[13px] font-semibold text-mitigated-ink hover:underline"
                 >
                   Enable {archetype.title} securely →
                 </Link>
@@ -158,9 +158,9 @@ export function IncidentWalkthrough({ id, feed: items = [] }: { id: string; /** 
                     <Link
                       key={r}
                       href={riskHref(r)}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-exposed-soft px-2.5 py-[3px] text-[12px] font-medium text-exposed hover:underline"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-exposed-soft px-2.5 py-[3px] text-[12px] font-medium text-exposed-ink hover:underline"
                     >
-                      <span className="ident text-[10px] font-bold">{riskCode(r)}</span>
+                      <span className="ident text-[10px] font-bold text-exposed-ink">{riskCode(r)}</span>
                       {riskTitle(r)}
                     </Link>
                   ))}
@@ -260,7 +260,7 @@ function StepRail({ phases, current, onSelect }: { phases: Phase[]; current: num
             className="flex-1 text-left"
           >
             <span className="block h-[3px] rounded-full" style={{ background: i <= current ? color : "var(--line)" }} />
-            <span className="ident mt-1.5 block" style={{ color: active ? color : "var(--ink-3)" }}>
+            <span className="ident mt-1.5 block" style={{ color: active ? PHASE_META[phase].ink : "var(--ink-3)" }}>
               {i + 1}
             </span>
           </button>

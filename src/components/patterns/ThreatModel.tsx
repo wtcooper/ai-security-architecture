@@ -303,7 +303,7 @@ export function AssetsAndActors({ model }: { model: ThreatModel }) {
           ))}
         </ul>
       </div>
-      <div className="overflow-x-auto">
+      <div className="edge-fade overflow-x-auto">
         <table className="w-full min-w-[480px] border-collapse text-left text-[12.5px] leading-snug" data-threat-actors>
           <thead>
             <tr className="border-b border-line-strong text-[11px] uppercase tracking-[0.05em] text-ink-3">

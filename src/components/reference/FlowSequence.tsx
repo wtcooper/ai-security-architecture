@@ -81,7 +81,7 @@ export function FlowSequence({
         <figcaption className="mb-2.5 px-1 text-[11.5px] leading-snug text-ink-3">{walk.moves}</figcaption>
       )}
 
-      <div className="overflow-x-auto rounded-xl border border-line bg-paper">
+      <div className="edge-fade overflow-x-auto rounded-xl border border-line bg-paper">
         <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="block" role="img">
           <defs>
             {Object.entries(PATH_COLOR).map(([id, color]) => (

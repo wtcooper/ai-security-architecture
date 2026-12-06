@@ -120,7 +120,7 @@ export function Section({
       >
         <span className="eyebrow flex-1">
           {title}
-          {count !== null && <span className="ml-1.5 opacity-60">{count}</span>}
+          {count !== null && <span className="ml-1.5 text-ink-3">{count}</span>}
         </span>
         <svg
           width="12"
