@@ -7,8 +7,9 @@
  * Components tab to show.
  */
 import { BAND_DEVIATIONS } from "./bands";
-import { CONTAINMENT_EDGES, EDGE_DEVIATIONS, UNDRAWN_EDGES } from "./map-layout";
-import { NAME_REASON } from "./naming";
+import { componentTitle } from "./data";
+import { CHANNEL_EDGES, CHANNELS, CONTAINMENT_EDGES, EDGE_DEVIATIONS, UNDRAWN_EDGES } from "./map-layout";
+import { MAP_ABBREVIATION, NAME_REASON } from "./naming";
 
 export interface ComponentNote {
   kind: "band" | "direction" | "label";
@@ -47,6 +48,34 @@ export function notesFor(componentId: string): ComponentNote[] {
     if (e.from === componentId || e.to === componentId) {
       notes.push({ kind: "direction", text: `${e.reason} No arrow is drawn for a flow that nesting already shows.` });
     }
+  }
+
+  // A channel: CoSAI's own port pair, a tag where the flows leave and a matching tag where
+  // each lands. One note per channel, from whichever side this component is on.
+  const list = (ids: string[]) =>
+    ids.length < 3 ? ids.join(" and ") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`;
+  for (const c of CHANNELS) {
+    const out = CHANNEL_EDGES.filter((e) => e.concern === c.concern && e.from === componentId);
+    const into = CHANNEL_EDGES.filter((e) => e.concern === c.concern && e.to === componentId);
+    if (out.length) {
+      notes.push({
+        kind: "direction",
+        text: `Its flows to ${list(out.map((e) => componentTitle(e.to)))} are shown by the “${c.concern}” tags rather than lines: one where they leave, and a matching tag on each box they reach. ${c.reason}`,
+      });
+    }
+    if (into.length) {
+      notes.push({
+        kind: "direction",
+        text: `Its ${into.length === 1 ? "flow" : "flows"} from ${list(into.map((e) => componentTitle(e.from)))} ${into.length === 1 ? "is" : "are"} shown by the “${c.concern}” tag on its box rather than a line. ${c.reason}`,
+      });
+    }
+  }
+
+  if (MAP_ABBREVIATION[componentId]) {
+    notes.push({
+      kind: "label",
+      text: `Labelled “${MAP_ABBREVIATION[componentId]}” on the map, as CoSAI's own diagram labels it: its ADR-036 shortens “policy enforcement point” to PEP on the drawing only. The full title is used everywhere else.`,
+    });
   }
 
   // One note per reason: a sink with twenty-two undrawn writers gets one note, not twenty-two.

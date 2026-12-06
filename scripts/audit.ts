@@ -20,8 +20,16 @@ import { join } from "node:path";
 import { parse } from "yaml";
 
 import { BAND_DEVIATIONS, bandFor, cosaiBandFor } from "../src/lib/bands";
-import { ACTORS, CONTAINMENT_EDGES, EDGE_DEVIATIONS, EDGES, UNDRAWN_EDGES } from "../src/lib/map-layout";
-import { DISPLAY_NAME, NAME_REASON } from "../src/lib/naming";
+import {
+  ACTORS,
+  CHANNEL_EDGES,
+  CHANNELS,
+  CONTAINMENT_EDGES,
+  EDGE_DEVIATIONS,
+  EDGES,
+  UNDRAWN_EDGES,
+} from "../src/lib/map-layout";
+import { DISPLAY_NAME, MAP_ABBREVIATION, NAME_REASON } from "../src/lib/naming";
 import type {
   Archetype,
   Mitigation,
@@ -150,14 +158,20 @@ async function main() {
   p();
 
   // --- 2. Edges -----------------------------------------------------------------------
+  const declaredEdges = new Set<string>();
+  for (const c of components) {
+    for (const to of c.edges?.to ?? []) declaredEdges.add(`${c.id} -> ${to}`);
+    for (const from of c.edges?.from ?? []) declaredEdges.add(`${from} -> ${c.id}`);
+  }
   p("## 2. Flows");
   p();
   p(
     "Every arrow on the map is an edge declared in `components.yaml` — nothing is invented. " +
-      "CoSAI declares 32 edges; drawing all of them turns the picture into a wiring diagram, " +
-      "so a small number are deliberately left out and listed below. The build fails if an " +
-      "edge is drawn that CoSAI does not declare, or if a declared edge is neither drawn nor " +
-      "documented as undrawn.",
+      `CoSAI declares ${declaredEdges.size} edges; drawing all of them turns the picture into a ` +
+      "wiring diagram, and CoSAI's own generated diagram does not draw them all either (its " +
+      "ADR-036). Each edge is drawn, shown by nesting, carried by a pair of port tags, or listed " +
+      "below as deliberately undrawn. The build fails if an edge is drawn that CoSAI does not " +
+      "declare, or if a declared edge is none of these.",
   );
   p();
   p("| From | To |");
@@ -170,25 +184,31 @@ async function main() {
   p();
   p("### Edges drawn in the opposite direction");
   p();
+  if (!EDGE_DEVIATIONS.length) p("None.");
   for (const e of EDGE_DEVIATIONS) {
     p(`- **${title(e.from)} → ${title(e.to)}** — ${e.reason}`);
   }
-  p();
-  p("### Routing convention at the agent boundary");
-  p();
-  p(
-    "Four flows cross between the application layer and the model: the application's round " +
-      "trip through the model handlers, and the agent's own round trip through the model. " +
-      "Drawing each to its exact component means routing a line around the entire agent. " +
-      "Following SAIF, these four are drawn as short arrows meeting the Agent group's edge, " +
-      "with the group standing in for the component inside it. The declared endpoints are " +
-      "unchanged and still checked by the build — only the drawn geometry is abbreviated.",
-  );
   p();
   p("### Edges shown by nesting");
   p();
   for (const e of CONTAINMENT_EDGES) {
     p(`- **${title(e.from)} → ${title(e.to)}** — ${e.reason}`);
+  }
+  p();
+  p("### Edges shown through port tags");
+  p();
+  p(
+    "CoSAI's own diagram shows a fan-out that would cross the whole drawing as a pair of " +
+      "labelled ports instead of a line (its ADR-036): one tag where the edges leave, counting " +
+      "them, and a tag with the same label beside each component they reach. The map uses the " +
+      "same labels.",
+  );
+  p();
+  for (const c of CHANNELS) {
+    p(`- **“${c.concern}”** — ${c.reason}`);
+    for (const e of CHANNEL_EDGES.filter((x) => x.concern === c.concern)) {
+      p(`  - ${title(e.from)} → ${title(e.to)}`);
+    }
   }
   p();
   p("### Declared edges not drawn");
@@ -198,26 +218,36 @@ async function main() {
   }
   p();
   p(
-    "Both remain visible in the product: the Components tab lists every component's full " +
-      "`receives from` / `sends to` set, so no CoSAI relationship is hidden.",
+    "All of them remain visible in the product: the Components tab lists every component's " +
+      "full `receives from` / `sends to` set, so no CoSAI relationship is hidden.",
   );
+  p();
+  p("### Map labels");
+  p();
+  p(
+    "On the drawing only, “policy enforcement point” is shortened to PEP, as CoSAI's own " +
+      "diagram shortens it (its ADR-036, D8). The full title shows on hover and everywhere else.",
+  );
+  p();
+  for (const [id, label] of Object.entries(MAP_ABBREVIATION)) {
+    p(`- ${byId.get(id)?.title ?? id} → **${label}**`);
+  }
   p();
   p("### Known tension in the upstream data");
   p();
   p(
-    "CoSAI's edge list and CoSAI's prose disagree about the Application core round trip. " +
-      "The edges say `Application → Output Handling → The Model` and " +
-      "`The Model → Input Handling → Application` — an application-centric reading, where " +
-      "output handling is what the app sends out. The prose for Output Handling instead says it " +
-      "protects against *\"dangerous outputs from a model\"*, a model-centric reading that matches " +
-      "SAIF's original diagram, where the arrows run the other way.",
+    "CoSAI's edges run the application loop from the application's side: out through " +
+      "`Application → Application Output Handling → Application Network Policy Enforcement " +
+      "Point`, and in through `Application Network Policy Enforcement Point → Application Input " +
+      "Handling → Application`. The first paragraph of Application Output Handling's prose still " +
+      "reads the other way, as SAIF drew it: it protects against *\"dangerous outputs from a " +
+      "model\"*. Its second paragraph calls it *\"the application's own outbound gate\"*, " +
+      "which matches the edges.",
   );
   p();
   p(
     "**We follow the edge data**, because it is the machine-readable artefact CoSAI validates " +
-      "in its own CI, and because following it lets the build prove the map matches the source. " +
-      "This is the one place where the map deliberately differs from the SAIF diagram's arrow " +
-      "direction, and it is worth raising upstream.",
+      "in its own CI, and because following it lets the build prove the map matches the source.",
   );
   p();
 

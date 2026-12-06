@@ -15,6 +15,8 @@
  *   componentsInfrastructure / anything else               -> modelInfrastructure
  *     (Deployment, Registries, Identity)
  *
+ * The only exceptions are the three model-training components (see BAND_DEVIATIONS).
+ *
  * CoSAI folding data under Infrastructure is a genuine improvement on SAIF — data and model
  * infrastructure really are two halves of the same layer — so the band names say so. The
  * External tools category arrived with CoSAI's agentic component model (October 2026); it is
@@ -33,26 +35,10 @@ export type BandId =
  * default band without an entry here, so this list is the complete set of divergences.
  */
 export const BAND_DEVIATIONS: Record<string, { band: BandId; reason: string }> = {
-  // Orchestration is the harness around the model, not the model artefact. CoSAI files it
-  // under componentsModel and, since October 2026, reaches it only through Model Serving;
-  // SAIF drew it inside the Agent box, and so do we — memory and retrieval are plumbing the
-  // agent's operator owns. The arrows still run to and from Model Serving, as CoSAI declares.
-  componentOrchestrationInputHandling: {
-    band: "application",
-    reason: "Agent plumbing — drawn inside the Agent group, as in SAIF",
-  },
-  componentOrchestrationOutputHandling: {
-    band: "application",
-    reason: "Agent plumbing — drawn inside the Agent group, as in SAIF",
-  },
-  componentRAGContent: {
-    band: "application",
-    reason: "Agent plumbing — drawn inside the Agent group, as in SAIF",
-  },
-  componentMemory: {
-    band: "application",
-    reason: "Agent plumbing — drawn inside the Agent group, as in SAIF",
-  },
+  // Orchestration (memory, retrieval and their handlers) used to be drawn inside the Agent
+  // group, as SAIF drew it. Since October 2026 CoSAI reaches it only through Model Serving and
+  // calls it "the served model's own machinery" (ADR-030), so it now sits in the Model band
+  // where CoSAI files it, and is no longer a deviation.
 
   // Training, evaluation and framework code are model-creation processes. CoSAI files them
   // under componentsModel; SAIF drew them in the infrastructure layer beneath the model,

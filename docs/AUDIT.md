@@ -23,12 +23,12 @@ Every box on the map is a CoSAI component. Band assignment starts from each comp
 | Application Output Handling | `componentsApplication` / `componentsApplicationCore` | application | **application** |  |
 | Application Input Handling | `componentsApplication` / `componentsApplicationCore` | application | **application** |  |
 | Agent Reasoning Core | `componentsApplication` / `componentsAgent` | application | **application** |  |
-| Orchestration Output Handling | `componentsModel` / `componentsOrchestration` | model | **application** | deviation |
-| Orchestration Input Handling | `componentsModel` / `componentsOrchestration` | model | **application** | deviation |
+| Orchestration Output Handling | `componentsModel` / `componentsOrchestration` | model | **model** |  |
+| Orchestration Input Handling | `componentsModel` / `componentsOrchestration` | model | **model** |  |
 | External Tool Capabilities | `componentsExternalTools` / `componentsToolInvocationPath` | externalTools | **externalTools** |  |
 | Tool Registry and Discovery | `componentsInfrastructure` / `componentsRegistries` | modelInfrastructure | **modelInfrastructure** |  |
-| Model Memory | `componentsModel` / `componentsOrchestration` | model | **application** | deviation |
-| Content / RAG | `componentsModel` / `componentsOrchestration` | model | **application** | deviation |
+| Model Memory | `componentsModel` / `componentsOrchestration` | model | **model** |  |
+| Content / RAG | `componentsModel` / `componentsOrchestration` | model | **model** |  |
 | User Query | `componentsApplication` / `componentsAgent` | application | **application** |  |
 | System Instructions | `componentsApplication` / `componentsAgent` | application | **application** |  |
 | Perception | `componentsApplication` / `componentsAgent` | application | **application** |  |
@@ -51,15 +51,11 @@ Every box on the map is a CoSAI component. Band assignment starts from each comp
 | Tool Output Handling | `componentsExternalTools` / `componentsToolInvocationPath` | externalTools | **externalTools** |  |
 | Audit Record Repository | `componentsInfrastructure` / `componentsDeployment` | modelInfrastructure | **modelInfrastructure** |  |
 
-42 components, all drawn on the map. 7 are drawn outside the band CoSAI's classification implies. Each is a deliberate, declared choice in `BAND_DEVIATIONS` (`src/lib/bands.ts`); the build fails on any undeclared divergence:
+42 components, all drawn on the map. 3 are drawn outside the band CoSAI's classification implies. Each is a deliberate, declared choice in `BAND_DEVIATIONS` (`src/lib/bands.ts`); the build fails on any undeclared divergence:
 
 - **Model Frameworks and Code** — Model-creation process — kept in the creation half, as in SAIF
 - **Model Evaluation** — Model-creation process — kept in the creation half, as in SAIF
 - **Training and Tuning** — Model-creation process — kept in the creation half, as in SAIF
-- **Orchestration Output Handling** — Agent plumbing — drawn inside the Agent group, as in SAIF
-- **Orchestration Input Handling** — Agent plumbing — drawn inside the Agent group, as in SAIF
-- **Model Memory** — Agent plumbing — drawn inside the Agent group, as in SAIF
-- **Content / RAG** — Agent plumbing — drawn inside the Agent group, as in SAIF
 
 ### Boundary actors
 
@@ -67,7 +63,7 @@ The map also draws what sits *outside* the system. CoSAI models the system only,
 
 | Actor | Boundary it marks |
 | --- | --- |
-| User (`actorUser`) | The person the system acts for — and the untrusted side of the application boundary. |
+| User (`actorUser`) | The person the system acts for — and the untrusted side of the application boundary, whose input Application Input Handling filters before the application sees it. |
 | External Sources (`actorExternalSources`) | Third-party services, package proxies and content the agent's tools reach out to at runtime. |
 | External Data (`actorExternalData`) | Data gathered from outside the organisation before it ever reaches the pipeline. |
 
@@ -85,7 +81,7 @@ CoSAI's titles are written for a table, where a category column disambiguates th
 
 ## 2. Flows
 
-Every arrow on the map is an edge declared in `components.yaml` — nothing is invented. CoSAI declares 32 edges; drawing all of them turns the picture into a wiring diagram, so a small number are deliberately left out and listed below. The build fails if an edge is drawn that CoSAI does not declare, or if a declared edge is neither drawn nor documented as undrawn.
+Every arrow on the map is an edge declared in `components.yaml` — nothing is invented. CoSAI declares 96 edges; drawing all of them turns the picture into a wiring diagram, and CoSAI's own generated diagram does not draw them all either (its ADR-036). Each edge is drawn, shown by nesting, carried by a pair of port tags, or listed below as deliberately undrawn. The build fails if an edge is drawn that CoSAI does not declare, or if a declared edge is none of these.
 
 | From | To |
 | --- | --- |
@@ -113,8 +109,6 @@ Every arrow on the map is an edge declared in `components.yaml` — nothing is i
 | Data Storage Infrastructure | Training and Tuning |
 | Identity Provider | Authorization Policy Decision Point |
 | Identity Provider | Authorization Federation Proxy |
-| Isolation Runtime Boundary | Tool Hosting |
-| Isolation Runtime Boundary | Runtime Hosting |
 | Model Memory | Orchestration Output Handling |
 | Model Evaluation | Training and Tuning |
 | Model Frameworks and Code | Training and Tuning |
@@ -147,67 +141,84 @@ Every arrow on the map is an edge declared in `components.yaml` — nothing is i
 | Tool Server | External Tool Capabilities |
 | Training Data | Data Storage Infrastructure |
 
-57 edges drawn.
+55 edges drawn.
 
 ### Edges drawn in the opposite direction
 
-
-### Routing convention at the agent boundary
-
-Four flows cross between the application layer and the model: the application's round trip through the model handlers, and the agent's own round trip through the model. Drawing each to its exact component means routing a line around the entire agent. Following SAIF, these four are drawn as short arrows meeting the Agent group's edge, with the group standing in for the component inside it. The declared endpoints are unchanged and still checked by the build — only the drawn geometry is abbreviated.
+None.
 
 ### Edges shown by nesting
 
 - **System Instructions → Perception** — System Instructions is drawn inside Perception, which is the handler that consumes it.
 - **User Query → Perception** — User Query is drawn inside Perception, which is the handler that consumes it.
+- **Isolation Runtime Boundary → Tool Hosting** — Tool Hosting is drawn inside the Isolation Runtime Boundary, the confinement it runs in; CoSAI's ADR-030 (D9) types this edge as containment, not data flow.
+- **Isolation Runtime Boundary → Runtime Hosting** — Runtime Hosting is drawn inside the Isolation Runtime Boundary, the confinement it runs in; CoSAI's ADR-030 (D9) types this edge as containment, not data flow.
+
+### Edges shown through port tags
+
+CoSAI's own diagram shows a fan-out that would cross the whole drawing as a pair of labelled ports instead of a line (its ADR-036): one tag where the edges leave, counting them, and a tag with the same label beside each component they reach. The map uses the same labels.
+
+- **“identity & authz”** — The enforcement points and model serving consult the identity provider, the policy decision point and the federation proxy for a verdict; no traffic passes through them. CoSAI's ADR-030 (D9) types these as consult edges, and its own diagram routes them as one "identity & authz" broadcast to five places (its ADR-036), so the map does the same.
+  - Identity Provider → Agent Network Policy Enforcement Point
+  - Identity Provider → Application Network Policy Enforcement Point
+  - Identity Provider → Tool Network Policy Enforcement Point
+  - Identity Provider → Model Serving Infrastructure & Policy Enforcement Point
+  - Authorization Policy Decision Point → Agent Network Policy Enforcement Point
+  - Authorization Policy Decision Point → Application Network Policy Enforcement Point
+  - Authorization Policy Decision Point → Tool Network Policy Enforcement Point
+  - Authorization Policy Decision Point → Authorization Policy Enforcement Point
+  - Authorization Policy Decision Point → Model Serving Infrastructure & Policy Enforcement Point
+  - Authorization Federation Proxy → Agent Network Policy Enforcement Point
+  - Authorization Federation Proxy → Tool Network Policy Enforcement Point
+- **“runtime hosting”** — Runtime Hosting is the substrate the application, the agent's reasoning core and model serving run on, not a flow between them. CoSAI's own diagram routes it through a "runtime hosting" port to each of the three (its ADR-036), so the map does the same.
+  - Runtime Hosting → Application
+  - Runtime Hosting → Agent Reasoning Core
+  - Runtime Hosting → Model Serving Infrastructure & Policy Enforcement Point
+- **“endpoint enumeration”** — The agent's enforcement point checks the tool registry before it admits a connection to a tool endpoint. CoSAI's ADR-030 (D9, D14) types this as a consult, and its own diagram routes it through an "endpoint enumeration" port (its ADR-036) rather than a line up through the whole agent, so the map does the same.
+  - Tool Registry and Discovery → Agent Network Policy Enforcement Point
 
 ### Declared edges not drawn
 
-- **Perception → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Agent Network Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Rendering → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Application → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Application Input Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Application Network Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Application Output Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Authorization Policy Decision Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Authorization Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Authorization Federation Proxy → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Identity Provider → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Model Registry and Marketplace → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Model Serving Infrastructure & Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Orchestration Input Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Orchestration Output Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Agent Reasoning Core → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Tool Input Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Tool Network Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Tool Output Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Tool Registry and Discovery → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Tool Server → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **External Tool Capabilities → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts these writes rather than drawing them (its ADR-036), because a line from each writer buries the flows the map exists to show; the box states how many components write to it.
-- **Identity Provider → Agent Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
-- **Identity Provider → Application Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
-- **Identity Provider → Tool Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
-- **Identity Provider → Model Serving Infrastructure & Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
-- **Authorization Policy Decision Point → Agent Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
-- **Authorization Policy Decision Point → Application Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
-- **Authorization Policy Decision Point → Tool Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
-- **Authorization Policy Decision Point → Authorization Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
-- **Authorization Policy Decision Point → Model Serving Infrastructure & Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
-- **Authorization Federation Proxy → Agent Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
-- **Authorization Federation Proxy → Tool Network Policy Enforcement Point** — Identity and authorization are consulted by the enforcement points for a verdict; they do not carry the traffic. CoSAI's ADR-030 (D9) types these as consult edges rather than data flow, and its own diagram collapses the fan-out into one "identity & authz" broadcast. Drawing each one would run a line from the infrastructure band to every gate on the map.
-- **Tool Registry and Discovery → Agent Network Policy Enforcement Point** — The agent's enforcement point checks the tool registry before it admits a connection to a tool endpoint. CoSAI's ADR-030 (D9, D14) types this as a consult, not a data flow, and the line would run from the infrastructure band up through the whole agent.
-- **Runtime Hosting → Application** — Runtime Hosting is the substrate the application, the agent's reasoning core and model serving run on, not a flow between them. CoSAI's own diagram routes it through a single "runtime hosting" port rather than lines; here the box sits with the rest of Deployment.
-- **Runtime Hosting → Agent Reasoning Core** — Runtime Hosting is the substrate the application, the agent's reasoning core and model serving run on, not a flow between them. CoSAI's own diagram routes it through a single "runtime hosting" port rather than lines; here the box sits with the rest of Deployment.
-- **Runtime Hosting → Model Serving Infrastructure & Policy Enforcement Point** — Runtime Hosting is the substrate the application, the agent's reasoning core and model serving run on, not a flow between them. CoSAI's own diagram routes it through a single "runtime hosting" port rather than lines; here the box sits with the rest of Deployment.
+- **Perception → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Agent Network Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Rendering → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Application → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Application Input Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Application Network Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Application Output Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Authorization Policy Decision Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Authorization Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Authorization Federation Proxy → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Identity Provider → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Model Registry and Marketplace → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Model Serving Infrastructure & Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Orchestration Input Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Orchestration Output Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Agent Reasoning Core → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Tool Input Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Tool Network Policy Enforcement Point → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Tool Output Handling → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Tool Registry and Discovery → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **Tool Server → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
+- **External Tool Capabilities → Audit Record Repository** — Every component that makes or enforces a decision writes its record to the Audit Record Repository, a write-only sink. CoSAI's own diagram lifts the 17 writes that arrive from other categories rather than drawing them (its ADR-036), keeping only the five from inside Infrastructure; this map lifts all 22, since those five would still run across the band. The box is drawn dashed, as CoSAI marks a lifted sink, and states how many components write to it.
 
-Both remain visible in the product: the Components tab lists every component's full `receives from` / `sends to` set, so no CoSAI relationship is hidden.
+All of them remain visible in the product: the Components tab lists every component's full `receives from` / `sends to` set, so no CoSAI relationship is hidden.
+
+### Map labels
+
+On the drawing only, “policy enforcement point” is shortened to PEP, as CoSAI's own diagram shortens it (its ADR-036, D8). The full title shows on hover and everywhere else.
+
+- Application Network Policy Enforcement Point → **Application Network PEP**
+- Agent Network Policy Enforcement Point → **Agent Network PEP**
+- Tool Network Policy Enforcement Point → **Tool Network PEP**
+- Authorization Policy Enforcement Point → **Authorization PEP**
+- Model Serving Infrastructure & Policy Enforcement Point → **Model Serving Infrastructure & PEP**
 
 ### Known tension in the upstream data
 
-CoSAI's edge list and CoSAI's prose disagree about the Application core round trip. The edges say `Application → Output Handling → The Model` and `The Model → Input Handling → Application` — an application-centric reading, where output handling is what the app sends out. The prose for Output Handling instead says it protects against *"dangerous outputs from a model"*, a model-centric reading that matches SAIF's original diagram, where the arrows run the other way.
+CoSAI's edges run the application loop from the application's side: out through `Application → Application Output Handling → Application Network Policy Enforcement Point`, and in through `Application Network Policy Enforcement Point → Application Input Handling → Application`. The first paragraph of Application Output Handling's prose still reads the other way, as SAIF drew it: it protects against *"dangerous outputs from a model"*. Its second paragraph calls it *"the application's own outbound gate"*, which matches the edges.
 
-**We follow the edge data**, because it is the machine-readable artefact CoSAI validates in its own CI, and because following it lets the build prove the map matches the source. This is the one place where the map deliberately differs from the SAIF diagram's arrow direction, and it is worth raising upstream.
+**We follow the edge data**, because it is the machine-readable artefact CoSAI validates in its own CI, and because following it lets the build prove the map matches the source.
 
 ## 3. Risk highlights
 

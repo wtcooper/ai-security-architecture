@@ -23,6 +23,9 @@ export function TourExplorer() {
     Math.max(0, PHASES.indexOf(params.get("phase") as Phase)),
   );
 
+  // A component chip tapped beside the map zooms the map to it, until the step changes.
+  const [focus, setFocus] = useState<{ step: number; id: string } | null>(null);
+
   const risk = risksInOrder[riskIndex];
   const phase = PHASES[phaseIndex];
   const overlay = overlayFor(risk.id);
@@ -68,8 +71,10 @@ export function TourExplorer() {
   return (
     <div className="flex-1 flex flex-col lg:flex-row min-h-0">
       {/* ---------------------------------------------------------------- panel */}
-      <aside className="lg:w-[400px] xl:w-[440px] shrink-0 bg-paper border-b lg:border-b-0 lg:border-r border-line flex flex-col">
-        <div className="px-6 pt-5 pb-4 border-b border-line">
+      {/* On a phone the panel dissolves into the column, so the map sits right under the
+          phase rail instead of after all the prose: header, rail, map, then the prose. */}
+      <aside className="contents lg:flex lg:w-[400px] xl:w-[440px] shrink-0 bg-paper lg:border-r border-line lg:flex-col">
+        <div className="order-1 bg-paper px-6 pt-5 pb-4 border-b border-line">
           <div className="flex items-center justify-between gap-3">
             <span className="eyebrow">
               Risk {riskIndex + 1} of {risksInOrder.length}
@@ -112,7 +117,7 @@ export function TourExplorer() {
           </p>
         </div>
 
-        <div className="px-6 py-4 border-b border-line">
+        <div className="order-2 bg-paper px-6 py-4 border-b border-line">
           <PhaseRail phase={phase} onChange={(p) => setPhaseIndex(PHASES.indexOf(p))} counts={counts} />
           <div className="mt-3.5 flex items-center justify-between border-t border-line pt-3">
             <button
@@ -132,7 +137,7 @@ export function TourExplorer() {
           </div>
         </div>
 
-        <div className="px-6 py-5 flex-1 overflow-y-auto">
+        <div className="order-4 bg-paper px-6 py-5 flex-1 overflow-y-auto border-t border-line lg:border-t-0">
           <p
             className="display text-[15px] font-semibold"
             style={{ color: meta.token }}
@@ -151,12 +156,16 @@ export function TourExplorer() {
           </p>
           <ul className="mt-2 flex flex-wrap gap-1.5">
             {active.map((id) => (
-              <li
-                key={id}
-                className="rounded-md px-2 py-[3px] text-[12px] font-medium"
-                style={{ background: `color-mix(in srgb, ${meta.token} 10%, white)`, color: meta.token }}
-              >
-                {componentTitle(id)}
+              <li key={id}>
+                <button
+                  type="button"
+                  onClick={() => setFocus({ step: stepNumber, id })}
+                  title="Zoom the map to it"
+                  className="rounded-md px-2 py-[3px] text-[12px] font-medium transition-shadow hover:shadow-[inset_0_0_0_1px_currentColor]"
+                  style={{ background: `color-mix(in srgb, ${meta.token} 10%, white)`, color: meta.token }}
+                >
+                  {componentTitle(id)}
+                </button>
               </li>
             ))}
           </ul>
@@ -191,15 +200,16 @@ export function TourExplorer() {
       </aside>
 
       {/* ------------------------------------------------------------------ map */}
-      <section className="flex-1 min-w-0 p-4 sm:p-6 flex flex-col">
-        <div className="flex items-center justify-between gap-4 pb-3">
-          <span className="ident ml-auto hidden sm:block">← → to step through</span>
+      <section className="order-3 lg:order-none flex-1 min-w-0 p-4 sm:p-6 flex flex-col">
+        <div className="hidden items-center justify-between gap-4 pb-3 lg:flex">
+          <span className="ident ml-auto">← → to step through</span>
         </div>
         <div className="flex-1 min-h-0">
           <RiskMap
             phase={phase}
             active={active}
-            className="h-full w-full max-h-[calc(100vh-11rem)]"
+            focus={focus?.step === stepNumber ? focus.id : undefined}
+            className="h-full w-full max-h-[calc(100vh-8rem)]"
           />
         </div>
       </section>

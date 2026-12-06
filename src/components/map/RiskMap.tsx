@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import {
   ACTORS,
@@ -9,39 +9,50 @@ import {
   BAND_RIGHT,
   BANDS,
   BOXES,
-  CAPTIONS,
+  CHANNEL_EDGES,
+  CHANNELS,
   EDGES,
+  FRAMES,
   GROUPS,
   HEIGHT,
   RAILS,
+  TAG_H,
   TOP_MARGIN,
   WIDTH,
+  actorById,
   bandAt,
+  boxById,
   type Actor,
   type Box,
+  type Channel,
+  type Tag,
 } from "@/lib/map-layout";
 import { componentById, componentTitle, components } from "@/lib/data";
+import { MAP_ABBREVIATION } from "@/lib/naming";
 import type { Phase } from "@/lib/types";
 
-const PHASE_STYLE: Record<Phase, { stroke: string; fill: string; badge: string }> = {
-  introduced: {
-    stroke: "var(--introduced)",
-    fill: "var(--introduced-soft)",
-    badge: "var(--introduced)",
-  },
-  exposed: { stroke: "var(--exposed)", fill: "var(--exposed-soft)", badge: "var(--exposed)" },
-  mitigated: {
-    stroke: "var(--mitigated)",
-    fill: "var(--mitigated-soft)",
-    badge: "var(--mitigated)",
-  },
+type Style = { stroke: string; fill: string; badge: string };
+
+/** A highlighted box takes a clear tint of the phase colour, so it reads at a glance. */
+const tint = (color: string, pct = 20) => `color-mix(in srgb, ${color} ${pct}%, var(--paper))`;
+
+const PHASE_STYLE: Record<Phase, Style> = {
+  introduced: { stroke: "var(--introduced)", fill: tint("var(--introduced)"), badge: "var(--introduced)" },
+  exposed: { stroke: "var(--exposed)", fill: tint("var(--exposed)"), badge: "var(--exposed)" },
+  mitigated: { stroke: "var(--mitigated)", fill: tint("var(--mitigated)"), badge: "var(--mitigated)" },
 };
 
 /** Browsing the map, not touring a risk: highlight without claiming a phase. */
-const SELECTION_STYLE = { stroke: "var(--ink)", fill: "var(--mist)", badge: "var(--ink)" };
+const SELECTION_STYLE: Style = { stroke: "var(--ink)", fill: tint("var(--ink)", 9), badge: "var(--ink)" };
+
+/** Unhighlighted parts recede while a risk is lit, so the lit path stands out. */
+const DIM = 0.42;
 
 /** Which band a point falls in, for tinting boxes and group outlines. */
 const bandOf = (x: number, y: number) => bandAt(x, y) ?? "application";
+
+/** What the map writes on a box: CoSAI's title, or its PEP abbreviation on the drawing. */
+const mapLabel = (id: string) => MAP_ABBREVIATION[id] ?? componentTitle(id);
 
 /** How many components write to a lifted sink: its in-degree in CoSAI's edge list. */
 const writersOf = (id: string) =>
@@ -49,6 +60,36 @@ const writersOf = (id: string) =>
     ...(componentById.get(id)?.edges?.from ?? []),
     ...components.filter((c) => c.edges?.to?.includes(id)).map((c) => c.id),
   ]).size;
+
+/** Every component CoSAI connects to each component, either way: the selection's neighbours. */
+const NEIGHBOURS = new Map<string, Set<string>>();
+for (const c of components) {
+  for (const to of c.edges?.to ?? []) {
+    if (!NEIGHBOURS.has(c.id)) NEIGHBOURS.set(c.id, new Set());
+    if (!NEIGHBOURS.has(to)) NEIGHBOURS.set(to, new Set());
+    NEIGHBOURS.get(c.id)!.add(to);
+    NEIGHBOURS.get(to)!.add(c.id);
+  }
+}
+
+/** Every port tag, with the channel it belongs to and, for an arm, where it lands. */
+const ALL_TAGS: { tag: Tag; channel: Channel; to?: string }[] = CHANNELS.flatMap((channel) => [
+  { tag: channel.egress, channel },
+  ...channel.arms.map((arm) => ({ tag: arm, channel, to: arm.to })),
+]);
+
+const tagInside = (t: Tag, b: Box) =>
+  t.x >= b.x && t.x + t.w <= b.x + b.w && t.y >= b.y && t.y + TAG_H <= b.y + b.h;
+
+/** Rows of tags sitting inside each box: its title moves up to leave them room. */
+const TAG_ROWS = new Map(
+  BOXES.map((b) => [b.id, new Set(ALL_TAGS.filter((t) => tagInside(t.tag, b)).map((t) => t.tag.y)).size]),
+);
+
+const listOf = (ids: string[]) => {
+  const names = [...new Set(ids)].map(componentTitle);
+  return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+};
 
 /**
  * Wrap a label into the fewest lines that fit the box, splitting where the longest line is
@@ -88,6 +129,23 @@ function wrapLabel(label: string, width: number, size: number): string[] {
   return best;
 }
 
+/**
+ * A label set slightly smaller reads better than one broken onto another line, so the font
+ * gives up to 14% before a line is added, and never more than three lines are used.
+ */
+function fitLabel(label: string, width: number, size: number): { lines: string[]; size: number } {
+  const lines = wrapLabel(label, width, size);
+  for (const scale of [0.93, 0.86, 0.8]) {
+    if (lines.length === 1) break;
+    const smaller = wrapLabel(label, width, size * scale);
+    if (smaller.length < lines.length && (scale < 0.8 || smaller.length <= 3)) {
+      return { lines: smaller, size: size * scale };
+    }
+  }
+  if (lines.length > 3) return { lines: wrapLabel(label, width, size * 0.8), size: size * 0.8 };
+  return { lines, size };
+}
+
 interface RiskMapProps {
   phase: Phase;
   /** CoSAI component ids highlighted at this step. */
@@ -97,6 +155,8 @@ interface RiskMapProps {
   /** Highlight as a plain selection — no phase colour, no phase badge. */
   selectionOnly?: boolean;
   onSelect?: (componentId: string) => void;
+  /** On a phone, zoom to this component (a chip tapped beside the map) instead of the whole lit set. */
+  focus?: string;
   className?: string;
 }
 
@@ -104,19 +164,55 @@ const MIN_ZOOM = 0.6;
 const MAX_ZOOM = 6;
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
+/** The rectangle a component, group or actor occupies, for framing it on a phone. */
+function rectOf(id: string) {
+  const r = boxById.get(id) ?? GROUPS.find((g) => g.id === id) ?? actorById.get(id);
+  return r ? { x: r.x, y: r.y, w: r.w, h: r.h } : undefined;
+}
+
+type View = { k: number; x: number; y: number };
+const HOME: View = { k: 1, x: 0, y: 0 };
+
+/** The view that frames what a step lights (on a phone) or a focused chip (anywhere). */
+function frameFor(
+  mobile: boolean,
+  focus: string | undefined,
+  active: string[],
+  framed: boolean,
+): { view?: View; framed: boolean } {
+  if (!mobile && !focus) return { view: framed ? HOME : undefined, framed: false };
+  const rects = (focus ? [focus] : active).map(rectOf).filter((r) => r !== undefined);
+  if (!rects.length) return { view: HOME, framed: true };
+  const pad = 24;
+  const x0 = Math.min(...rects.map((r) => r.x)) - pad;
+  const y0 = Math.min(...rects.map((r) => r.y)) - pad;
+  const x1 = Math.max(...rects.map((r) => r.x + r.w)) + pad;
+  const y1 = Math.max(...rects.map((r) => r.y + r.h)) + pad;
+  const k = clamp(Math.min(WIDTH / (x1 - x0), (HEIGHT + TOP_MARGIN) / (y1 - y0)), 1, 2.5);
+  const centre = { x: WIDTH / 2, y: (HEIGHT - TOP_MARGIN) / 2 };
+  return { view: { k, x: centre.x - k * ((x0 + x1) / 2), y: centre.y - k * ((y0 + y1) / 2) }, framed: true };
+}
+
 export function RiskMap({
   phase,
   active,
   stepMarks,
   selectionOnly,
   onSelect,
+  focus,
   className,
 }: RiskMapProps) {
   const activeSet = new Set(active);
   const style = selectionOnly ? SELECTION_STYLE : PHASE_STYLE[phase];
+  // While a risk is lit, everything else steps back. A plain selection keeps the map whole and
+  // outlines what the selected component connects to instead.
+  const dim = !selectionOnly && activeSet.size > 0;
+  const selected = selectionOnly && active.length === 1 ? active[0] : undefined;
+  const neighbours = selected ? (NEIGHBOURS.get(selected) ?? new Set<string>()) : new Set<string>();
+  const markerId = `arrow-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const svgRef = useRef<SVGSVGElement>(null);
-  const [view, setView] = useState({ k: 1, x: 0, y: 0 });
+  const [view, setView] = useState<View>(HOME);
   const [panning, setPanning] = useState(false);
   const drag = useRef<{ x: number; y: number } | null>(null);
   const moved = useRef(false);
@@ -134,8 +230,8 @@ export function RiskMap({
   const hintTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(hintTimer.current), []);
 
-  // On a phone the width-fit rendering makes the drawing unreadably small, so small screens get
-  // a tall viewport and an initial zoom that fills it; pinch and pan take it from there.
+  // On a phone the whole drawing is shown at its own proportions, and each step zooms to what
+  // it lights, so the lit boxes are legible without the visitor having to find them.
   const [mobile, setMobile] = useState(false);
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 1023px)");
@@ -145,22 +241,16 @@ export function RiskMap({
     return () => mq.removeEventListener("change", update);
   }, []);
 
-  useEffect(() => {
-    if (!mobile) return;
-    const svg = svgRef.current;
-    if (!svg) return;
-    const s0 = svg.clientWidth / WIDTH;
-    if (!s0) return;
-    const k = Math.min(3, svg.clientHeight / (HEIGHT + TOP_MARGIN) / s0);
-    if (k > 1.15) {
-      setView((v) =>
-        v.k === 1 && v.x === 0 && v.y === 0
-          ? { k, x: (WIDTH / 2) * (1 - k), y: (HEIGHT / 2) * (1 - k) }
-          : v,
-      );
-    }
-     
-  }, [mobile]);
+  // A focused chip zooms the map on any screen; on a phone each step also zooms to what it
+  // lights. On a desktop the view is otherwise left as the visitor set it, and only a zoom made
+  // for a chip is undone when the step moves on. Adjusted while rendering, when the step changes.
+  const frameSig = `${mobile ? "phone" : "desk"}|${focus ?? ""}|${active.join(",")}`;
+  const [frame, setFrame] = useState({ sig: "", framed: false });
+  if (frame.sig !== frameSig) {
+    const next = frameFor(mobile, focus, active, frame.framed);
+    setFrame({ sig: frameSig, framed: next.framed });
+    if (next.view) setView(next.view);
+  }
 
   /** Client coordinates -> the map's own coordinate space. */
   const toMap = useCallback((clientX: number, clientY: number) => {
@@ -181,7 +271,7 @@ export function RiskMap({
       const ratio = k / v.k;
       return { k, x: at.x - (at.x - v.x) * ratio, y: at.y - (at.y - v.y) * ratio };
     });
-  }, []);
+  }, [setView]);
 
   // Wheel needs a non-passive listener to stop the page scrolling underneath. A two-finger
   // touch gesture likewise cancels its touchmove, or the browser would scroll the page too.
@@ -290,143 +380,178 @@ export function RiskMap({
 
   const centre = { x: WIDTH / 2, y: HEIGHT / 2 };
 
+  /** A drawn edge is lit when both its ends are lit, or it touches the selected component. */
+  const edgeLit = (from: string, to: string) =>
+    selected ? from === selected || to === selected : activeSet.has(from) && activeSet.has(to);
+
+  /** A port tag is lit when an edge it carries is. */
+  const tagLit = (channel: Channel, to?: string) =>
+    CHANNEL_EDGES.some(
+      (e) => e.concern === channel.concern && (to === undefined || e.to === to) && edgeLit(e.from, e.to),
+    );
+
   return (
-    <svg
-      ref={svgRef}
-      viewBox={`0 ${-TOP_MARGIN} ${WIDTH} ${HEIGHT + TOP_MARGIN}`}
-      className={className}
-      role="img"
-      aria-label={`AI system component map, highlighting where the risk is ${phase}`}
-      onPointerDown={startPan}
-      onPointerMove={doPan}
-      onPointerUp={endPan}
-      onPointerCancel={endPan}
-      onPointerLeave={(e) => {
-        if (e.pointerType === "mouse") engaged.current = false;
-      }}
-      style={{
-        touchAction: "pan-x pan-y",
-        cursor: panning ? "grabbing" : "grab",
-        height: mobile ? "62vh" : undefined,
-      }}
-    >
-      <defs>
-        <marker
-          id="arrow"
-          viewBox="0 0 8 8"
-          refX="6.5"
-          refY="4"
-          markerWidth="5"
-          markerHeight="5"
-          orient="auto-start-reverse"
-        >
-          <path d="M 0 1 L 7 4 L 0 7 z" fill="var(--line-strong)" />
-        </marker>
-      </defs>
+    <div className={`relative ${className ?? ""}`}>
+      <svg
+        ref={svgRef}
+        viewBox={`0 ${-TOP_MARGIN} ${WIDTH} ${HEIGHT + TOP_MARGIN}`}
+        className="block h-full w-full"
+        role="img"
+        aria-label={`AI system component map, highlighting where the risk is ${phase}`}
+        onPointerDown={startPan}
+        onPointerMove={doPan}
+        onPointerUp={endPan}
+        onPointerCancel={endPan}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") engaged.current = false;
+        }}
+        style={{
+          touchAction: "pan-x pan-y",
+          cursor: panning ? "grabbing" : "grab",
+          maxHeight: "inherit",
+          aspectRatio: mobile ? `${WIDTH} / ${HEIGHT + TOP_MARGIN}` : undefined,
+        }}
+      >
+        <defs>
+          {[
+            { id: markerId, fill: "var(--ink-3)" },
+            { id: `${markerId}-lit`, fill: style.stroke },
+          ].map((m) => (
+            <marker
+              key={m.id}
+              id={m.id}
+              viewBox="0 0 8 8"
+              refX="6.5"
+              refY="4"
+              markerUnits="userSpaceOnUse"
+              markerWidth="9"
+              markerHeight="9"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 7 4 L 0 7 z" fill={m.fill} />
+            </marker>
+          ))}
+        </defs>
 
-      <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-      <Bands />
-      <Rails />
-      <Groups onSelect={select} selected={active} />
+        <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+          <Bands />
+          <Rails />
+          <Frames />
+          <Groups onSelect={select} selected={active} />
 
-      <g>
-        {EDGES.filter(
-          // A pair CoSAI declares both ways is listed twice on one path; draw it once.
-          (edge, i) => !edge.both || EDGES.findIndex((e) => e.both && e.d === edge.d) === i,
-        ).map((edge) => (
-          <path
-            key={`${edge.from}->${edge.to}`}
-            d={edge.d}
-            fill="none"
-            stroke="var(--line-strong)"
-            strokeWidth={edge.soft ? 1.25 : 1.6}
-            strokeDasharray={edge.soft ? "4 4" : undefined}
-            markerEnd="url(#arrow)"
-            markerStart={edge.both ? "url(#arrow)" : undefined}
-            opacity={edge.soft ? 0.6 : 0.95}
-          />
-        ))}
-      </g>
+          <g>
+            {EDGES.filter(
+              // A pair CoSAI declares both ways is listed twice on one path; draw it once.
+              (edge, i) => !edge.both || EDGES.findIndex((e) => e.both && e.d === edge.d) === i,
+            ).map((edge) => {
+              const lit = edgeLit(edge.from, edge.to) || (edge.both && edgeLit(edge.to, edge.from));
+              return (
+                <path
+                  key={`${edge.from}->${edge.to}`}
+                  d={edge.d}
+                  fill="none"
+                  stroke={lit ? style.stroke : "var(--ink-3)"}
+                  strokeWidth={lit ? 2.25 : edge.soft ? 1.25 : 1.5}
+                  strokeDasharray={edge.soft ? "4 4" : undefined}
+                  markerEnd={`url(#${lit ? `${markerId}-lit` : markerId})`}
+                  markerStart={edge.both ? `url(#${lit ? `${markerId}-lit` : markerId})` : undefined}
+                  opacity={lit ? 1 : dim ? 0.3 : edge.soft ? 0.6 : 0.8}
+                  style={{ transition: "stroke 200ms, opacity 200ms" }}
+                />
+              );
+            })}
+          </g>
 
-      {CAPTIONS.map((c) => (
-        <text
-          key={c.text}
-          x={c.x}
-          y={c.y}
-          textAnchor="middle"
-          fill="var(--ink-3)"
-          style={{
-            font: `600 ${c.small ? 12 : 13}px var(--font-mono-id), monospace`,
-            letterSpacing: "0.04em",
-          }}
-        >
-          {c.text}
-        </text>
-      ))}
+          {ACTORS.map((actor) => (
+            <MapActor
+              key={actor.id}
+              actor={actor}
+              active={activeSet.has(actor.id)}
+              dimmed={dim && !activeSet.has(actor.id)}
+              style={style}
+              arrow={`url(#${markerId})`}
+              stepMark={stepMarks?.[actor.id]}
+              onSelect={select}
+            />
+          ))}
 
-      {ACTORS.map((actor) => (
-        <MapActor
-          key={actor.id}
-          actor={actor}
-          active={activeSet.has(actor.id)}
-          style={style}
-          stepMark={stepMarks?.[actor.id]}
-          onSelect={select}
-        />
-      ))}
+          {BOXES.map((box) => (
+            <MapBox
+              key={box.id}
+              box={box}
+              active={activeSet.has(box.id)}
+              neighbour={neighbours.has(box.id)}
+              dimmed={dim && !activeSet.has(box.id)}
+              phase={phase}
+              style={style}
+              showBadge={!selectionOnly}
+              stepMark={stepMarks?.[box.id]}
+              onSelect={select}
+            />
+          ))}
 
-      {BOXES.map((box) => (
-        <MapBox
-          key={box.id}
-          box={box}
-          active={activeSet.has(box.id)}
-          phase={phase}
-          style={style}
-          showBadge={!selectionOnly}
-          stepMark={stepMarks?.[box.id]}
-          onSelect={select}
-        />
-      ))}
-      </g>
+          {ALL_TAGS.map(({ tag, channel, to }) => (
+            <PortTag
+              key={`${channel.concern}-${to ?? "out"}`}
+              tag={tag}
+              channel={channel}
+              to={to}
+              lit={tagLit(channel, to)}
+              dimmed={dim && !tagLit(channel, to)}
+              style={style}
+            />
+          ))}
+
+          <Legend dimmed={dim} arrow={`url(#${markerId})`} />
+        </g>
+
+        {/* Rendered only once a wheel has asked for it: the map is server-rendered, and the
+            key name comes from the browser. */}
+        {hintScale !== null && (
+          <foreignObject
+            x={0}
+            y={-TOP_MARGIN}
+            width={WIDTH}
+            height={HEIGHT + TOP_MARGIN}
+            aria-hidden
+            style={{ pointerEvents: "none" }}
+          >
+            <div style={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center" }}>
+              <span
+                style={{
+                  background: "var(--ink)",
+                  color: "var(--paper)",
+                  borderRadius: 6 / hintScale,
+                  padding: `${8 / hintScale}px ${12 / hintScale}px`,
+                  font: `500 ${12 / hintScale}px/1.3 var(--font-body, sans-serif)`,
+                }}
+              >
+                {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl"} + scroll to zoom, or click into the map
+              </span>
+            </div>
+          </foreignObject>
+        )}
+      </svg>
 
       <ZoomControls
         zoom={view.k}
         onIn={() => zoomAbout(1.3, centre)}
         onOut={() => zoomAbout(1 / 1.3, centre)}
-        onReset={() => setView({ k: 1, x: 0, y: 0 })}
+        onReset={() => setView(HOME)}
       />
-
-      {/* Rendered only once a wheel has asked for it: the map is server-rendered, and the
-          key name comes from the browser. */}
-      {hintScale !== null && (
-        <foreignObject
-          x={0}
-          y={-TOP_MARGIN}
-          width={WIDTH}
-          height={HEIGHT + TOP_MARGIN}
-          aria-hidden
-          style={{ pointerEvents: "none" }}
-        >
-          <div style={{ display: "flex", height: "100%", alignItems: "center", justifyContent: "center" }}>
-            <span
-              style={{
-                background: "var(--ink)",
-                color: "var(--paper)",
-                borderRadius: 6 / hintScale,
-                padding: `${8 / hintScale}px ${12 / hintScale}px`,
-                font: `500 ${12 / hintScale}px/1.3 var(--font-body, sans-serif)`,
-              }}
-            >
-              {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "⌘" : "Ctrl"} + scroll to zoom, or click into the map
-            </span>
-          </div>
-        </foreignObject>
+      {mobile && (
+        <p className="mt-1.5 text-[12px] text-ink-3">
+          Each step zooms to what it lights. Pinch to zoom; drag with two fingers to move.
+        </p>
       )}
-    </svg>
+    </div>
   );
 }
 
-/** Zoom controls, drawn outside the pan/zoom transform so they stay put. */
+/**
+ * Zoom controls as real buttons over the drawing's corner, so they keep a finger-sized target
+ * on a phone, where the drawing itself is shown at a third of its size.
+ */
 function ZoomControls({
   zoom,
   onIn,
@@ -453,51 +578,27 @@ function ZoomControls({
     },
   ];
   return (
-    <g>
+    <div className="pointer-events-none absolute right-1.5 top-1.5 flex items-center gap-1.5">
       {zoom !== 1 && (
-        <text
-          x={WIDTH - 122}
-          y={HEIGHT - 19}
-          textAnchor="end"
-          fill="var(--ink-3)"
-          style={{ font: "500 11px var(--font-mono-id), monospace" }}
-        >
-          {Math.round(zoom * 100)}%
-        </text>
+        <span className="mr-1 font-mono text-[11px] text-ink-3">{Math.round(zoom * 100)}%</span>
       )}
-      {buttons.map((b, i) => (
-        <g
+      {buttons.map((b) => (
+        <button
           key={b.label}
-          transform={`translate(${WIDTH - 81 + i * 32} ${HEIGHT - 24})`}
-          role="button"
-          tabIndex={0}
+          type="button"
           aria-label={b.label}
+          title={b.label}
           onClick={b.onClick}
-          onPointerDown={(e) => e.stopPropagation()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              b.onClick();
-            }
-          }}
-          style={{ cursor: "pointer" }}
+          className="pointer-events-auto grid h-11 w-11 place-items-center rounded-lg border border-line-strong bg-paper/90 text-ink-2 shadow-sm transition-colors hover:border-ink-3 hover:text-ink lg:h-8 lg:w-8"
         >
-          <rect
-            x={-13}
-            y={-13}
-            width={26}
-            height={26}
-            rx={7}
-            fill="var(--paper)"
-            stroke="var(--line-strong)"
-            strokeWidth={1.25}
-          />
-          <g fill="none" stroke="var(--ink-2)" strokeWidth={1.6} strokeLinecap="round">
-            {b.glyph}
-          </g>
-        </g>
+          <svg viewBox="-9 -9 18 18" className="h-4 w-4" aria-hidden>
+            <g fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
+              {b.glyph}
+            </g>
+          </svg>
+        </button>
       ))}
-    </g>
+    </div>
   );
 }
 
@@ -522,7 +623,7 @@ function Bands() {
               <rect x={x0} y={band.y} width={w} height={4} rx={2} fill={t.rail} />
               <text
                 x={x0 + w / 2}
-                y={band.y + 26}
+                y={band.y + 28}
                 textAnchor="middle"
                 fill={t.rail}
                 style={{ font: "700 13.5px var(--font-mono-id), monospace", letterSpacing: "0.11em" }}
@@ -587,6 +688,47 @@ function Rails() {
               style={{ font: "700 17px var(--font-display), sans-serif" }}
             >
               {rail.label}
+            </text>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/** CoSAI subcategories named by a light frame, as CoSAI's own diagram nests them. */
+function Frames() {
+  return (
+    <g style={{ pointerEvents: "none" }}>
+      {FRAMES.map((f) => {
+        const t = BAND_TOKENS[bandOf(f.x + 8, f.y + 8)];
+        return (
+          <g key={f.id}>
+            <rect
+              x={f.x}
+              y={f.y}
+              width={f.w}
+              height={f.h}
+              rx={10}
+              fill="none"
+              stroke={t.rail}
+              strokeWidth={1}
+              strokeDasharray="3 4"
+              opacity={0.55}
+            />
+            <text
+              x={f.x + 10}
+              y={f.y + 15}
+              fill={t.rail}
+              style={{ font: "600 11.5px var(--font-mono-id), monospace", letterSpacing: "0.1em" }}
+            >
+              <title>{f.hint}</title>
+              {f.label.toUpperCase()}
+              {f.note && (
+                <tspan fill="var(--ink-3)" style={{ fontWeight: 500, letterSpacing: "0.02em" }}>
+                  {`  ${f.note}`}
+                </tspan>
+              )}
             </text>
           </g>
         );
@@ -666,38 +808,49 @@ function Groups({
 interface MapBoxProps {
   box: Box;
   active: boolean;
+  /** Connected by a CoSAI edge to the selected component. */
+  neighbour: boolean;
+  dimmed: boolean;
   phase: Phase;
-  style: { stroke: string; fill: string; badge: string };
+  style: Style;
   showBadge: boolean;
   stepMark?: number;
   onSelect?: (id: string) => void;
 }
 
-function MapBox({ box, active, phase, style, showBadge, stepMark, onSelect }: MapBoxProps) {
+function MapBox({ box, active, neighbour, dimmed, phase, style, showBadge, stepMark, onSelect }: MapBoxProps) {
   const t = BAND_TOKENS[bandOf(box.x, box.y)];
   const interactive = Boolean(onSelect);
-  const label = componentTitle(box.id);
-  const labelSize = box.emphasis ? 18 : box.compact ? 12 : box.group ? 15.5 : 14;
+  const label = mapLabel(box.id);
+  const fullTitle = componentTitle(box.id);
+  const baseSize = box.emphasis ? 18 : box.compact ? 13 : box.group ? 15.5 : 14;
   // A lifted sink states, under its title, how many components write to it.
   const sublabel = box.liftedSink ? `${writersOf(box.id)} components write here` : box.sublabel;
 
-  // Long labels wrap onto as few lines as fit the box.
-  const lines = wrapLabel(label, box.w, labelSize);
+  // Long labels shrink a little, then wrap onto as few lines as fit the box.
+  const { lines, size: labelSize } = fitLabel(label, box.w, baseSize);
   const lineHeight = Math.round(labelSize * 1.15);
+  // Port tags inside the box sit along its bottom; the title moves up to leave them room.
+  const tagShift = box.group ? 0 : ((TAG_ROWS.get(box.id) ?? 0) * (TAG_H + 4)) / 2;
 
   // Group boxes carry their title at the top, leaving room for the children inside; a box
   // with a note under its title shifts the title up to make room.
   const titleY = box.group
     ? box.y + 22
-    : box.y + box.h / 2 - (sublabel ? 8 : 0) - ((lines.length - 1) * lineHeight) / 2;
+    : box.y + box.h / 2 - tagShift - (sublabel ? 8 : 0) - ((lines.length - 1) * lineHeight) / 2;
 
   return (
     <g
+      className={interactive && !active ? "map-box" : undefined}
       onClick={interactive ? () => onSelect?.(box.id) : undefined}
-      style={{ cursor: interactive ? "pointer" : "default" }}
+      style={{
+        cursor: interactive ? "pointer" : "default",
+        opacity: dimmed ? DIM : 1,
+        transition: "opacity 200ms",
+      }}
       tabIndex={interactive ? 0 : undefined}
       role={interactive ? "button" : undefined}
-      aria-label={interactive ? `${label}${active ? `, ${phase}` : ""}` : undefined}
+      aria-label={interactive ? `${fullTitle}${active ? `, ${phase}` : ""}` : undefined}
       onKeyDown={
         interactive
           ? (e) => {
@@ -709,6 +862,21 @@ function MapBox({ box, active, phase, style, showBadge, stepMark, onSelect }: Ma
           : undefined
       }
     >
+      <title>{fullTitle}</title>
+      {/* A selected component gets a soft halo, so it is found at a glance on a busy map. */}
+      {active && !showBadge && (
+        <rect
+          x={box.x - 5}
+          y={box.y - 5}
+          width={box.w + 10}
+          height={box.h + 10}
+          rx={11}
+          fill="none"
+          stroke={style.stroke}
+          strokeWidth={5}
+          opacity={0.14}
+        />
+      )}
       <rect
         x={box.x}
         y={box.y}
@@ -722,10 +890,10 @@ function MapBox({ box, active, phase, style, showBadge, stepMark, onSelect }: Ma
               ? "color-mix(in srgb, var(--paper) 70%, transparent)"
               : "var(--paper)"
         }
-        stroke={active ? style.stroke : t.edge}
-        strokeWidth={active ? 2.25 : 1.5}
-        opacity={1}
-        style={{ transition: "fill 200ms, stroke 200ms, opacity 200ms" }}
+        stroke={active ? style.stroke : neighbour ? "var(--ink-2)" : t.edge}
+        strokeWidth={active ? 2.25 : neighbour ? 1.75 : 1.5}
+        strokeDasharray={box.liftedSink && !active ? "5 4" : undefined}
+        style={{ transition: "fill 200ms, stroke 200ms" }}
       />
       <text
         x={box.x + box.w / 2}
@@ -753,10 +921,10 @@ function MapBox({ box, active, phase, style, showBadge, stepMark, onSelect }: Ma
           y={box.group ? box.y + 39 : titleY + (lines.length - 1) * lineHeight + 18}
           textAnchor="middle"
           dominantBaseline="central"
-          fill="var(--ink-3)"
+          fill="var(--ink-2)"
           style={{
             font: "500 11.5px var(--font-mono-id), monospace",
-            letterSpacing: "0.03em",
+            letterSpacing: "0.01em",
             pointerEvents: "none",
           }}
         >
@@ -765,7 +933,7 @@ function MapBox({ box, active, phase, style, showBadge, stepMark, onSelect }: Ma
       )}
 
       {active && showBadge && (
-        <PhaseBadge phase={phase} x={box.x} y={box.y + box.h / 2} color={style.badge} />
+        <PhaseBadge phase={phase} x={box.x + 2} y={box.y + 2} color={style.badge} />
       )}
 
       {stepMark !== undefined && (
@@ -795,19 +963,152 @@ function MapBox({ box, active, phase, style, showBadge, stepMark, onSelect }: Ma
 }
 
 /**
+ * One end of a channel: CoSAI's port idiom (its ADR-036). The egress tag, where the flows
+ * leave, reads "▸ concern ⇢ n"; each landing reads "concern ▸". Matching labels stand for the
+ * line that is not drawn.
+ */
+function PortTag({
+  tag,
+  channel,
+  to,
+  lit,
+  dimmed,
+  style,
+}: {
+  tag: Tag;
+  channel: Channel;
+  to?: string;
+  lit: boolean;
+  dimmed: boolean;
+  style: Style;
+}) {
+  const edges = CHANNEL_EDGES.filter((e) => e.concern === channel.concern && (!to || e.to === to));
+  const text = to ? `${channel.concern} ▸` : `▸ ${channel.concern} ⇢ ${channel.arms.length}`;
+  const hint = to
+    ? `“${channel.concern}” from ${listOf(edges.map((e) => e.from))}. CoSAI's diagram shows this as a port rather than a line; the matching tag is where it leaves.`
+    : `“${channel.concern}” to ${listOf(edges.map((e) => e.to))}, each marked with a matching tag. CoSAI's diagram shows this as a port rather than lines.`;
+  return (
+    <g style={{ opacity: dimmed ? DIM : 1, transition: "opacity 200ms" }}>
+      <title>{hint}</title>
+      <rect
+        x={tag.x}
+        y={tag.y}
+        width={tag.w}
+        height={TAG_H}
+        rx={TAG_H / 2}
+        fill={lit ? tint(style.stroke, 14) : "var(--paper)"}
+        stroke={lit ? style.stroke : "var(--ink-3)"}
+        strokeWidth={lit ? 1.5 : 1}
+        strokeDasharray={lit ? undefined : "3 2"}
+      />
+      <text
+        x={tag.x + tag.w / 2}
+        y={tag.y + TAG_H / 2 + 0.5}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fill={lit ? "var(--ink)" : "var(--ink-2)"}
+        style={{ font: "500 10px var(--font-mono-id), monospace", pointerEvents: "none" }}
+      >
+        {text}
+      </text>
+    </g>
+  );
+}
+
+/** The key, in the empty corner beside the data pipeline. */
+const LEGEND = { x: 944, y: 828, w: 214, h: 190 };
+
+function Legend({ dimmed, arrow }: { dimmed: boolean; arrow: string }) {
+  const { x, y, w, h } = LEGEND;
+  const row = (i: number) => y + 40 + i * 21;
+  const gx = x + 14;
+  const tx = x + 62;
+  const rows: { key: string; label: string; glyph: (cy: number) => React.ReactNode }[] = [
+    {
+      key: "flow",
+      label: "Data flow",
+      glyph: (cy) => <path d={`M ${gx} ${cy} H ${gx + 36}`} stroke="var(--ink-3)" strokeWidth={1.5} markerEnd={arrow} />,
+    },
+    {
+      key: "both",
+      label: "Flows both ways",
+      glyph: (cy) => (
+        <path d={`M ${gx + 2} ${cy} H ${gx + 36}`} stroke="var(--ink-3)" strokeWidth={1.5} markerStart={arrow} markerEnd={arrow} />
+      ),
+    },
+    {
+      key: "consult",
+      label: "Consulted for a verdict",
+      glyph: (cy) => <path d={`M ${gx} ${cy} H ${gx + 36}`} stroke="var(--ink-3)" strokeWidth={1.25} strokeDasharray="4 4" markerEnd={arrow} />,
+    },
+    {
+      key: "port",
+      label: "Port: find the same tag",
+      glyph: (cy) => <rect x={gx} y={cy - 7} width={38} height={14} rx={7} fill="var(--paper)" stroke="var(--ink-3)" strokeDasharray="3 2" />,
+    },
+    {
+      key: "nest",
+      label: "Runs inside",
+      glyph: (cy) => (
+        <>
+          <rect x={gx} y={cy - 9} width={38} height={18} rx={4} fill="var(--paper)" stroke="var(--ink-3)" />
+          <rect x={gx + 8} y={cy - 3} width={22} height={9} rx={2} fill="var(--paper)" stroke="var(--ink-3)" />
+        </>
+      ),
+    },
+    {
+      key: "sink",
+      label: "Sink: writes not drawn",
+      glyph: (cy) => <rect x={gx} y={cy - 8} width={38} height={16} rx={4} fill="var(--paper)" stroke="var(--ink-3)" strokeDasharray="5 4" />,
+    },
+    {
+      key: "frame",
+      label: "CoSAI subcategory",
+      glyph: (cy) => <rect x={gx} y={cy - 8} width={38} height={16} rx={5} fill="none" stroke="var(--ink-3)" strokeDasharray="3 4" />,
+    },
+  ];
+  return (
+    <g style={{ pointerEvents: "none", opacity: dimmed ? 0.6 : 1 }} aria-hidden>
+      <rect x={x} y={y} width={w} height={h} rx={10} fill="var(--paper)" stroke="var(--line-strong)" />
+      <text x={x + 14} y={y + 21} fill="var(--ink-2)" style={{ font: "700 11.5px var(--font-mono-id), monospace", letterSpacing: "0.12em" }}>
+        KEY
+      </text>
+      {rows.map((r, i) => (
+        <g key={r.key}>
+          <g fill="none">{r.glyph(row(i))}</g>
+          <text
+            x={tx}
+            y={row(i)}
+            dominantBaseline="central"
+            fill="var(--ink-2)"
+            style={{ font: "500 12.5px var(--font-body), sans-serif" }}
+          >
+            {r.label}
+          </text>
+        </g>
+      ))}
+    </g>
+  );
+}
+
+/**
  * The User and the external world, drawn on the boundary they cross. Dashed and unfilled so
  * they read as outside the system rather than as another component.
  */
 function MapActor({
   actor,
   active,
+  dimmed,
   style,
+  arrow,
   stepMark,
   onSelect,
 }: {
   actor: Actor;
   active: boolean;
-  style: { stroke: string; fill: string; badge: string };
+  dimmed: boolean;
+  style: Style;
+  arrow: string;
   stepMark?: number;
   onSelect?: (id: string) => void;
 }) {
@@ -817,7 +1118,7 @@ function MapActor({
   return (
     <g
       onClick={interactive ? () => onSelect?.(actor.id) : undefined}
-      style={{ cursor: interactive ? "pointer" : "default" }}
+      style={{ cursor: interactive ? "pointer" : "default", opacity: dimmed ? DIM : 1, transition: "opacity 200ms" }}
       tabIndex={interactive ? 0 : undefined}
       role={interactive ? "button" : undefined}
       aria-label={interactive ? actor.label : undefined}
@@ -835,10 +1136,10 @@ function MapActor({
       <path
         d={actor.d}
         fill="none"
-        stroke={active ? style.stroke : "var(--line-strong)"}
+        stroke={active ? style.stroke : "var(--ink-3)"}
         strokeWidth={active ? 1.75 : 1.25}
         strokeDasharray="4 4"
-        markerEnd={actor.directed ? "url(#arrow)" : undefined}
+        markerEnd={actor.directed ? arrow : undefined}
         opacity={active ? 1 : 0.7}
         style={{ transition: "stroke 200ms" }}
       />
@@ -849,7 +1150,7 @@ function MapActor({
         height={actor.h}
         rx={11}
         fill={active ? style.fill : "var(--paper)"}
-        stroke={active ? style.stroke : "var(--line-strong)"}
+        stroke={active ? style.stroke : "var(--ink-3)"}
         strokeWidth={active ? 1.75 : 1.25}
         strokeDasharray={active ? undefined : "4 3"}
         style={{ transition: "fill 200ms, stroke 200ms" }}
@@ -862,7 +1163,7 @@ function MapActor({
         textAnchor="middle"
         dominantBaseline="central"
         transform={actor.rotated ? `rotate(-90 ${cx} ${cy})` : undefined}
-        fill={active ? "var(--ink)" : "var(--ink-3)"}
+        fill={active ? "var(--ink)" : "var(--ink-2)"}
         style={{
           font: "600 12px var(--font-mono-id), monospace",
           letterSpacing: "0.06em",

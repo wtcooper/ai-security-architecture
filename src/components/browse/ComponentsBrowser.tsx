@@ -76,7 +76,7 @@ export function ComponentsBrowser() {
             <ActorPanel actor={actor} onSelect={setClicked} />
           ) : group ? (
             <div className="sticky top-20 rounded-xl border border-line bg-paper p-6">
-              <p className="eyebrow">Grouping · not a CoSAI component</p>
+              <p className="eyebrow">CoSAI subcategory · not one component</p>
               <h2 className="display mt-1.5 text-[24px] font-bold leading-tight text-ink">
                 {group.label}
               </h2>

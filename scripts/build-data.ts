@@ -68,6 +68,8 @@ import {
   ACTOR_IDS,
   bandAt,
   BOXES,
+  CHANNEL_EDGES,
+  CHANNELS,
   CONTAINMENT_EDGES,
   EDGE_DEVIATIONS,
   EDGES,
@@ -1979,6 +1981,7 @@ function checkMapFidelity(components: Component[]) {
   const drawnEdges = new Set(EDGES.map((e) => `${e.from} -> ${e.to}`));
   const undrawn = new Set(UNDRAWN_EDGES.map((e) => `${e.from} -> ${e.to}`));
   const contained = new Set(CONTAINMENT_EDGES.map((e) => `${e.from} -> ${e.to}`));
+  const channelled = new Set(CHANNEL_EDGES.map((e) => `${e.from} -> ${e.to}`));
   const flipped = new Set(EDGE_DEVIATIONS.map((e) => `${e.from} -> ${e.to}`));
   const reverse = (edge: string) => edge.split(" -> ").reverse().join(" -> ");
 
@@ -2008,9 +2011,42 @@ function checkMapFidelity(components: Component[]) {
     if (!cosaiEdges.has(edge)) fail(`map edges: UNDRAWN_EDGES names "${edge}", which CoSAI does not declare`);
     if (drawnEdges.has(edge)) fail(`map edges: "${edge}" is both drawn and listed as undrawn`);
   }
+  // A channel edge is shown by a tag where it leaves and a matching tag where it lands, as
+  // CoSAI's own diagram shows it (ADR-036): each must be real, not also drawn, and land on a
+  // tag of its channel. Every channel tag must carry at least one edge.
+  if (channelled.size !== CHANNEL_EDGES.length) fail("map channels: an edge is listed twice");
+  for (const e of CHANNEL_EDGES) {
+    const edge = `${e.from} -> ${e.to}`;
+    const channel = CHANNELS.find((c) => c.concern === e.concern);
+    if (!cosaiEdges.has(edge)) fail(`map channels: "${edge}" is not a CoSAI edge`);
+    if (drawnEdges.has(edge) || undrawn.has(edge) || contained.has(edge)) {
+      fail(`map channels: "${edge}" is both carried by a channel and drawn, nested or undrawn`);
+    }
+    if (!channel) fail(`map channels: "${edge}" names unknown channel "${e.concern}"`);
+    else if (!channel.arms.some((a) => a.to === e.to)) {
+      fail(`map channels: "${edge}" has no "${e.concern}" tag at ${e.to}`);
+    }
+  }
+  for (const c of CHANNELS) {
+    if (!c.reason.trim()) fail(`map channels: "${c.concern}" has no reason`);
+    for (const a of c.arms) {
+      if (!drawnSet.has(a.to)) fail(`map channels: "${c.concern}" lands on ${a.to}, which is not drawn`);
+      if (!CHANNEL_EDGES.some((e) => e.concern === c.concern && e.to === a.to)) {
+        fail(`map channels: the "${c.concern}" tag at ${a.to} carries no edge`);
+      }
+    }
+  }
+
   const flippedSources = new Set([...flipped].map(reverse));
   for (const edge of cosaiEdges) {
-    if (drawnEdges.has(edge) || undrawn.has(edge) || contained.has(edge) || flippedSources.has(edge)) continue;
+    if (
+      drawnEdges.has(edge) ||
+      undrawn.has(edge) ||
+      contained.has(edge) ||
+      channelled.has(edge) ||
+      flippedSources.has(edge)
+    )
+      continue;
     fail(`map edges: CoSAI declares "${edge}" but it is neither drawn nor documented as undrawn`);
   }
   for (const e of [...UNDRAWN_EDGES, ...CONTAINMENT_EDGES]) {
@@ -2024,6 +2060,7 @@ function checkMapFidelity(components: Component[]) {
       `(${deviations} documented band deviations), ` +
       `${drawnEdges.size}/${cosaiEdges.size} edges drawn ` +
       `(${flipped.size} direction deviations), ${contained.size} shown by nesting, ` +
+      `${channelled.size} through ${CHANNELS.length} port channels, ` +
       `${undrawn.size} documented as undrawn`,
   );
 }

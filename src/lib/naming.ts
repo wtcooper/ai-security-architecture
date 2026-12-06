@@ -31,3 +31,18 @@ export const NAME_REASON: Record<string, string> = {
   componentRAGContent:
     "CoSAI titles this “Retrieval Augmented Generation & Content”, which does not fit the box. Shortened to SAIF's label.",
 };
+
+/**
+ * Shorter labels used on the map drawing only, never in panels or prose. CoSAI's own generated
+ * diagram renders "policy enforcement point" as "PEP" (its ADR-036, D8: a closed set of one
+ * standard acronym, applied at display time), because the full phrase was what pushed every
+ * enforcement point past its box. The map follows the same rule, and nothing else; the full
+ * title shows on hover and everywhere else in the product.
+ */
+export const MAP_ABBREVIATION: Record<string, string> = {
+  componentApplicationNetworkPolicyEnforcementPoint: "Application Network PEP",
+  componentAgentNetworkPolicyEnforcementPoint: "Agent Network PEP",
+  componentToolNetworkPolicyEnforcementPoint: "Tool Network PEP",
+  componentAuthorizationPolicyEnforcementPoint: "Authorization PEP",
+  componentModelServing: "Model Serving Infrastructure & PEP",
+};
