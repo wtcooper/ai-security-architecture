@@ -78,6 +78,8 @@ build, and surfaced in the product on the component it affects:
 
 `npm run build` fails if a component is drawn in a band nobody declared, if an arrow appears that
 CoSAI does not declare, or if a CoSAI edge is neither drawn, nested, nor documented as omitted.
+Inconsistencies found in CoSAI's own data along the way are drafted for upstream in
+[docs/COSAI-UPSTREAM-NOTES.md](docs/COSAI-UPSTREAM-NOTES.md).
 
 ### The larger judgement calls
 
@@ -85,10 +87,13 @@ CoSAI does not declare, or if a CoSAI edge is neither drawn, nested, nor documen
   `componentsModel`. They are the harness around the model, not the model artefact, so they are
   drawn inside the Agent group as SAIF drew them; the arrows still run to and from Model Serving,
   as CoSAI declares.
-- **External tools get a column.** CoSAI's October 2026 release added an External Tools category
-  (the tool's network enforcement point, its input and output handling, authorization, the tool
-  server and the capabilities it exposes). It is drawn as a column beside the application and
-  model bands, where SAIF drew external sources.
+- **Tools get a column, named Tool Invocation Path.** CoSAI's October 2026 release added an
+  External tools category (the tool's network enforcement point, its input and output handling,
+  authorization, the tool server and the capabilities it exposes). It is drawn as a column beside
+  the application and model bands, where SAIF drew external sources, and labelled with the name of
+  CoSAI's own subcategory, because CoSAI's Tool Server "can range from a local subprocess sharing
+  the host's user context to a multi-tenant remote service": a local MCP server is on this path
+  too, so "external" would mislead.
 - **Data is infrastructure.** CoSAI folds data under Infrastructure, which is a genuine
   improvement on SAIF. The bands are named for it: **Infrastructure** (deployment, registries,
   identity and training) and **Data Infrastructure**.
@@ -500,10 +505,13 @@ chips** seated where each of the pattern's controls must be deployed, **coded ri
 
 A box's accent answers "what is this thing" in three layers plus grey: **Application** (running
 code), **Model** (the model and its serving infrastructure, one green), **Data** (anything at
-rest — records, memory files, indexes, registries), and a quiet grey for the security and
-governance machinery CoSAI has no component for — gateways, identity edges, sandboxes, the
-governance plane itself. That grey is a finding about the taxonomy, not a gap in the drawings:
-it marks the 2026 product categories the component list has not caught up to. The **boundaries**
+rest — records, memory files, indexes, registries), and a quiet grey for what CoSAI still has
+no component for, chiefly the governance plane. Since CoSAI's October 2026 release, AI gateways
+anchor to its network policy enforcement points, sandboxes to its Isolation Runtime, peer agents
+and local MCP servers to its Tool Server and identity services to its Identity Provider, so they
+take their layer's colour. A harness's built-in tools (files, shell, computer use) anchor to
+Reasoning Core: CoSAI's tool components are what "a third-party provider exposes", and it has no
+component for an agent's own built-in tools. The **boundaries**
 say who runs each block: dashed grey for what you operate, violet for a vendor's platform,
 red-tinted for the outside world. Paths are dark grey and differ by dash alone (solid data
 path, dashed external content & actions), and control chips are violet — so each colour on the

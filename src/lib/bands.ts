@@ -18,7 +18,8 @@
  * CoSAI folding data under Infrastructure is a genuine improvement on SAIF — data and model
  * infrastructure really are two halves of the same layer — so the band names say so. The
  * External tools category arrived with CoSAI's agentic component model (October 2026); it is
- * drawn as a column beside the application and model bands, where SAIF drew external sources.
+ * drawn as a column beside the application and model bands, where SAIF drew external sources,
+ * and labelled Tool Invocation Path (its subcategory), since a tool server can run locally.
  */
 export type BandId =
   | "application"

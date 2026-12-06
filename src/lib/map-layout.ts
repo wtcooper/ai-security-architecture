@@ -37,6 +37,8 @@ export interface Band {
   label: string;
   /** The CoSAI grouping this band renders, shown small beneath the label. */
   sublabel: string;
+  /** Hover text on the band's label, where the label departs from CoSAI's wording. */
+  hint?: string;
   y: number;
   height: number;
   /** A column band beside the others rather than a full-width row; labelled across its top. */
@@ -121,8 +123,12 @@ export const BANDS: Band[] = [
   },
   {
     id: "externalTools",
-    label: "External Tools",
-    sublabel: "Tool network controls · Tool invocation path",
+    // CoSAI calls this category External tools, but its own Tool Server "can range from a local
+    // subprocess sharing the host's user context to a multi-tenant remote service", so the
+    // column is named for its subcategory: the path a tool call travels, wherever the tool runs.
+    label: "Tool Invocation Path",
+    sublabel: "Local or remote tools · CoSAI's External tools",
+    hint: "CoSAI's External tools category. A tool server can be a local subprocess on the user's machine or a remote service; this column is the path a tool call travels, not a statement that the tool runs outside your organisation.",
     x: 932,
     width: BAND_RIGHT - 932,
     y: 152,

@@ -785,7 +785,7 @@ Highlights below are Google's original mapping, not ours.
 - Dynamic Analysis (`D3-DA`)
 - Software Update (`D3-SU`)
 
-### 4c. CoSAI components no architecture anchors — 24 of 42
+### 4c. CoSAI components no architecture anchors — 19 of 42
 
 - Model Frameworks and Code (`componentModelFrameworksAndCode`)
 - The Model (`componentTheModel`)
@@ -793,17 +793,12 @@ Highlights below are Google's original mapping, not ours.
 - Application Input Handling (`componentApplicationInputHandling`)
 - Orchestration Output Handling (`componentOrchestrationOutputHandling`)
 - Orchestration Input Handling (`componentOrchestrationInputHandling`)
-- Tool Registry and Discovery (`componentToolRegistry`)
 - Perception (`componentAgentInputHandling`)
 - Rendering (`componentAgentOutputHandling`)
 - Authorization Policy Decision Point (`componentAuthorizationPolicyDecisionPoint`)
 - Agent Consent Elicitation Surface (`componentAgentConsentSurface`)
-- Isolation Runtime Boundary (`componentIsolationRuntime`)
 - Agent Tool Transport Channel (`componentAgentToolTransport`)
-- Authorization Federation Proxy (`componentFederationProxy`)
-- Agent Network Policy Enforcement Point (`componentAgentNetworkPolicyEnforcementPoint`)
 - Authorization Policy Enforcement Point (`componentAuthorizationPolicyEnforcementPoint`)
-- Tool Network Policy Enforcement Point (`componentToolNetworkPolicyEnforcementPoint`)
 - Application Consent Surface (`componentApplicationConsentSurface`)
 - Application Network Policy Enforcement Point (`componentApplicationNetworkPolicyEnforcementPoint`)
 - Tool Hosting (`componentToolHosting`)
@@ -817,10 +812,10 @@ Highlights below are Google's original mapping, not ours.
 | Architecture | Block | Kind | CoSAI anchor |
 | --- | --- | --- | --- |
 | Single agent workflow | Triggers & schedules | service | `componentAgentUserQuery` |
-| Single agent workflow | Native tools | service | `componentTools` |
+| Single agent workflow | Native tools | service | `componentReasoningCore` |
 | Single agent workflow | Agent harness | service | `componentReasoningCore` |
 | Single agent workflow | Memory & state | service | `componentDataStorage` |
-| Single agent workflow | AI gateway | service | (none) |
+| Single agent workflow | AI gateway | service | `componentAgentNetworkPolicyEnforcementPoint` |
 | Single agent workflow | Tool services | service | `componentTools` |
 | Single agent workflow | Model provider | provider | `componentModelServing` |
 | Single agent workflow | Enterprise data | external | `componentDataSources` |
@@ -836,25 +831,25 @@ Highlights below are Google's original mapping, not ours.
 | Agent-to-agent federation across platforms | Application front end | service | `componentApplication` |
 | Agent-to-agent federation across platforms | Authorization server | service | `componentIdentityProvider` |
 | Agent-to-agent federation across platforms | Agent harness | service | `componentReasoningCore` |
-| Agent-to-agent federation across platforms | Native tools | service | `componentTools` |
+| Agent-to-agent federation across platforms | Native tools | service | `componentReasoningCore` |
 | Agent-to-agent federation across platforms | Memory & state | service | `componentDataStorage` |
-| Agent-to-agent federation across platforms | AI gateway | service | (none) |
+| Agent-to-agent federation across platforms | AI gateway | service | `componentAgentNetworkPolicyEnforcementPoint` |
 | Agent-to-agent federation across platforms | Tool services | service | `componentToolServer` |
 | Agent-to-agent federation across platforms | Enterprise data | external | `componentDataSources` |
-| Agent-to-agent federation across platforms | Peer agent | provider | (none) |
+| Agent-to-agent federation across platforms | Peer agent | provider | `componentToolServer` |
 | Agent-to-agent federation across platforms | Model provider | provider | (none) |
-| Agent-to-agent federation across platforms | Peer agent | provider | (none) |
+| Agent-to-agent federation across platforms | Peer agent | provider | `componentToolServer` |
 | Agent-to-agent federation across platforms | Identity services | governance | (none) |
 | Agent-to-agent federation across platforms | Secrets & key management | governance | (none) |
 | Agent-to-agent federation across platforms | Policy & authorization | governance | (none) |
 | Agent-to-agent federation across platforms | Supply-chain assurance | governance | (none) |
 | Agent-to-agent federation across platforms | Observability & response | governance | (none) |
 | Agent sandbox for RL & evaluation | Graders & reward models | service | `componentModelEvaluation` |
-| Agent sandbox for RL & evaluation | Platform services | service | (none) |
+| Agent sandbox for RL & evaluation | Platform services | service | `componentIdentityProvider` |
 | Agent sandbox for RL & evaluation | Run orchestrator | service | `componentModelTrainingTuning` |
-| Agent sandbox for RL & evaluation | Sandbox | boundary | (none) |
+| Agent sandbox for RL & evaluation | Sandbox | boundary | `componentIsolationRuntime` |
 | Agent sandbox for RL & evaluation | Agent harness | service | `componentReasoningCore` |
-| Agent sandbox for RL & evaluation | Native tools | service | `componentTools` |
+| Agent sandbox for RL & evaluation | Native tools | service | `componentReasoningCore` |
 | Agent sandbox for RL & evaluation | Storage | external | `componentModelStorage` |
 | Agent sandbox for RL & evaluation | Inference runtime | service | `componentModelServing` |
 | Agent sandbox for RL & evaluation | Offline web | service | `componentDataSources` |
@@ -868,11 +863,11 @@ Highlights below are Google's original mapping, not ours.
 | Agent sandbox for RL & evaluation | Observability & response | governance | (none) |
 | Multi-agent workflow | Triggers & schedules | service | `componentAgentUserQuery` |
 | Multi-agent workflow | Agent harness | service | `componentReasoningCore` |
-| Multi-agent workflow | Native tools | service | `componentTools` |
+| Multi-agent workflow | Native tools | service | `componentReasoningCore` |
 | Multi-agent workflow | Orchestrator | service | `componentReasoningCore` |
 | Multi-agent workflow | Subagents | service | `componentReasoningCore` |
 | Multi-agent workflow | Memory & state | service | `componentDataStorage` |
-| Multi-agent workflow | AI gateway | service | (none) |
+| Multi-agent workflow | AI gateway | service | `componentAgentNetworkPolicyEnforcementPoint` |
 | Multi-agent workflow | Model provider | provider | `componentModelServing` |
 | Multi-agent workflow | Tool services | service | `componentTools` |
 | Multi-agent workflow | Enterprise data | external | `componentDataSources` |
@@ -886,10 +881,10 @@ Highlights below are Google's original mapping, not ours.
 | Multi-agent workflow | Private pkg registry | external | `componentDataSources` |
 | Chat agent with tools | Triggers & schedules | service | `componentAgentUserQuery` |
 | Chat agent with tools | Application front end | service | `componentApplication` |
-| Chat agent with tools | Native tools | service | `componentTools` |
+| Chat agent with tools | Native tools | service | `componentReasoningCore` |
 | Chat agent with tools | Agent harness | service | `componentReasoningCore` |
 | Chat agent with tools | Memory & state | service | `componentDataStorage` |
-| Chat agent with tools | AI gateway | service | (none) |
+| Chat agent with tools | AI gateway | service | `componentAgentNetworkPolicyEnforcementPoint` |
 | Chat agent with tools | Model provider | provider | `componentModelServing` |
 | Chat agent with tools | Tool services | service | `componentToolServer` |
 | Chat agent with tools | Enterprise data | external | `componentDataSources` |
@@ -904,11 +899,11 @@ Highlights below are Google's original mapping, not ours.
 | Managed agent service in your cloud | Agent definition & code | service | `componentAgentSystemInstruction` |
 | Managed agent service in your cloud | Memory & state | service | `componentDataStorage` |
 | Managed agent service in your cloud | Application front end | service | `componentApplication` |
-| Managed agent service in your cloud | AI gateway | service | (none) |
+| Managed agent service in your cloud | AI gateway | service | `componentToolNetworkPolicyEnforcementPoint` |
 | Managed agent service in your cloud | Tool services | service | `componentToolServer` |
 | Managed agent service in your cloud | Enterprise data | external | `componentDataSources` |
 | Managed agent service in your cloud | Managed runtime | provider | `componentReasoningCore` |
-| Managed agent service in your cloud | Native tools | provider | `componentTools` |
+| Managed agent service in your cloud | Native tools | provider | `componentReasoningCore` |
 | Managed agent service in your cloud | Tool services | service | `componentToolServer` |
 | Managed agent service in your cloud | Open web | external | `componentDataSources` |
 | Managed agent service in your cloud | Identity services | governance | (none) |
@@ -918,7 +913,7 @@ Highlights below are Google's original mapping, not ours.
 | Managed agent service in your cloud | Observability & response | governance | (none) |
 | Remote MCP server you publish | MCP clients | origin | (none) |
 | Remote MCP server you publish | Identity provider | service | `componentIdentityProvider` |
-| Remote MCP server you publish | AI gateway | service | (none) |
+| Remote MCP server you publish | AI gateway | service | `componentToolNetworkPolicyEnforcementPoint` |
 | Remote MCP server you publish | Authorization server | service | `componentIdentityProvider` |
 | Remote MCP server you publish | MCP service | service | `componentToolServer` |
 | Remote MCP server you publish | Tool definitions | service | `componentTools` |
@@ -929,7 +924,7 @@ Highlights below are Google's original mapping, not ours.
 | Remote MCP server you publish | Supply-chain assurance | governance | (none) |
 | Remote MCP server you publish | Observability & response | governance | (none) |
 | Self-hosted model inference | Consuming applications | service | (none) |
-| Self-hosted model inference | AI gateway | service | (none) |
+| Self-hosted model inference | AI gateway | service | `componentModelServing` |
 | Self-hosted model inference | Inference API | service | `componentModelServing` |
 | Self-hosted model inference | Inference runtime | service | `componentModelServing` |
 | Self-hosted model inference | Storage | external | `componentModelStorage` |
@@ -944,8 +939,8 @@ Highlights below are Google's original mapping, not ours.
 | Agentic software factory | Preview environments | service | (none) |
 | Agentic software factory | Deploy gate | service | (none) |
 | Agentic software factory | Agent harness | service | `componentReasoningCore` |
-| Agentic software factory | Native tools | service | `componentTools` |
-| Agentic software factory | AI gateway | service | (none) |
+| Agentic software factory | Native tools | service | `componentReasoningCore` |
+| Agentic software factory | AI gateway | service | `componentAgentNetworkPolicyEnforcementPoint` |
 | Agentic software factory | Private pkg registry | external | `componentDataSources` |
 | Agentic software factory | Source control | service | `componentDataSources` |
 | Agentic software factory | Build & test pipeline | service | (none) |
@@ -976,10 +971,10 @@ Highlights below are Google's original mapping, not ours.
 | Model training & release pipeline | Identity services | governance | (none) |
 | Browser AI agents & extensions | Browser profile | boundary | (none) |
 | Browser AI agents & extensions | Agent harness | service | `componentReasoningCore` |
-| Browser AI agents & extensions | Native tools | service | `componentTools` |
+| Browser AI agents & extensions | Native tools | service | `componentReasoningCore` |
 | Browser AI agents & extensions | Browser | service | `componentAgentUserQuery` |
 | Browser AI agents & extensions | Memory & state | service | `componentDataStorage` |
-| Browser AI agents & extensions | Web inspection point | service | (none) |
+| Browser AI agents & extensions | Web inspection point | service | `componentAgentNetworkPolicyEnforcementPoint` |
 | Browser AI agents & extensions | Vendor service | provider | (none) |
 | Browser AI agents & extensions | Model provider | provider | `componentModelServing` |
 | Browser AI agents & extensions | Open web | external | `componentDataSources` |
@@ -991,8 +986,8 @@ Highlights below are Google's original mapping, not ours.
 | Browser AI agents & extensions | Observability & response | governance | (none) |
 | First-party coding & desktop agents | Agent harness | service | `componentReasoningCore` |
 | First-party coding & desktop agents | Memory & state | service | `componentDataStorage` |
-| First-party coding & desktop agents | Native tools | service | `componentTools` |
-| First-party coding & desktop agents | AI gateway | service | (none) |
+| First-party coding & desktop agents | Native tools | service | `componentReasoningCore` |
+| First-party coding & desktop agents | AI gateway | service | `componentAgentNetworkPolicyEnforcementPoint` |
 | First-party coding & desktop agents | Tool services | service | `componentToolServer` |
 | First-party coding & desktop agents | Enterprise data | external | `componentDataSources` |
 | First-party coding & desktop agents | Source control | service | `componentDataSources` |
@@ -1009,8 +1004,8 @@ Highlights below are Google's original mapping, not ours.
 | Third-party coding & desktop agents | Remote device | service | `componentAgentUserQuery` |
 | Third-party coding & desktop agents | Agent harness | service | `componentReasoningCore` |
 | Third-party coding & desktop agents | Memory & state | service | `componentDataStorage` |
-| Third-party coding & desktop agents | Native tools | service | `componentTools` |
-| Third-party coding & desktop agents | AI gateway | service | (none) |
+| Third-party coding & desktop agents | Native tools | service | `componentReasoningCore` |
+| Third-party coding & desktop agents | AI gateway | service | `componentAgentNetworkPolicyEnforcementPoint` |
 | Third-party coding & desktop agents | Tool services | service | `componentToolServer` |
 | Third-party coding & desktop agents | Enterprise data | external | `componentDataSources` |
 | Third-party coding & desktop agents | Vendor service | provider | (none) |
@@ -1033,14 +1028,14 @@ Highlights below are Google's original mapping, not ours.
 | Local model runtime | Observability & response | governance | (none) |
 | Local model runtime | Public model hub | external | `componentModelStorage` |
 | Personal autonomous agent | Remote device | service | `componentAgentUserQuery` |
-| Personal autonomous agent | Sandbox | boundary | (none) |
+| Personal autonomous agent | Sandbox | boundary | `componentIsolationRuntime` |
 | Personal autonomous agent | Channel bridges | service | `componentAgentUserQuery` |
 | Personal autonomous agent | Agent harness | service | `componentReasoningCore` |
 | Personal autonomous agent | Memory & state | service | `componentDataStorage` |
-| Personal autonomous agent | Native tools | service | `componentTools` |
+| Personal autonomous agent | Native tools | service | `componentReasoningCore` |
 | Personal autonomous agent | Owner workspace | external | `componentDataSources` |
 | Personal autonomous agent | Messaging relay | service | (none) |
-| Personal autonomous agent | AI gateway | service | (none) |
+| Personal autonomous agent | AI gateway | service | `componentAgentNetworkPolicyEnforcementPoint` |
 | Personal autonomous agent | Private pkg registry | external | `componentDataSources` |
 | Personal autonomous agent | Public package sources | external | (none) |
 | Personal autonomous agent | Identity services | governance | (none) |
@@ -1056,7 +1051,7 @@ Highlights below are Google's original mapping, not ours.
 | Enterprise AI chat with connectors | Browser | service | `componentAgentUserQuery` |
 | Enterprise AI chat with connectors | Vendor chat service | provider | `componentApplication` |
 | Enterprise AI chat with connectors | Tool services | service | `componentTools` |
-| Enterprise AI chat with connectors | AI gateway | service | (none) |
+| Enterprise AI chat with connectors | AI gateway | service | `componentToolNetworkPolicyEnforcementPoint` |
 | Enterprise AI chat with connectors | Tool services | service | `componentToolServer` |
 | Enterprise AI chat with connectors | Enterprise data | external | `componentDataSources` |
 | Enterprise AI chat with connectors | Consumer product | external | `componentApplication` |
@@ -1070,9 +1065,9 @@ Highlights below are Google's original mapping, not ours.
 | Coding & desktop session managed agent runtime | Browser | service | `componentAgentUserQuery` |
 | Coding & desktop session managed agent runtime | Source control | service | `componentDataSources` |
 | Coding & desktop session managed agent runtime | Managed runtime | provider | `componentReasoningCore` |
-| Coding & desktop session managed agent runtime | Native tools | provider | `componentTools` |
+| Coding & desktop session managed agent runtime | Native tools | provider | `componentReasoningCore` |
 | Coding & desktop session managed agent runtime | Vendor service | provider | `componentApplication` |
-| Coding & desktop session managed agent runtime | AI gateway | service | (none) |
+| Coding & desktop session managed agent runtime | AI gateway | service | `componentToolNetworkPolicyEnforcementPoint` |
 | Coding & desktop session managed agent runtime | Tool services | service | `componentToolServer` |
 | Coding & desktop session managed agent runtime | Enterprise data | external | `componentDataSources` |
 | Coding & desktop session managed agent runtime | Public package sources | external | (none) |
@@ -1105,7 +1100,7 @@ Highlights below are Google's original mapping, not ours.
 | Hosted AI app builder | Observability & response | governance | (none) |
 | UI/low-code managed agent runtime | Agent builder platform | provider | `componentApplication` |
 | UI/low-code managed agent runtime | Tool services | service | `componentTools` |
-| UI/low-code managed agent runtime | AI gateway | service | (none) |
+| UI/low-code managed agent runtime | AI gateway | service | `componentToolNetworkPolicyEnforcementPoint` |
 | UI/low-code managed agent runtime | Tool services | service | `componentToolServer` |
 | UI/low-code managed agent runtime | Enterprise data | external | `componentDataSources` |
 | UI/low-code managed agent runtime | Model provider | provider | `componentModelServing` |
@@ -1117,10 +1112,10 @@ Highlights below are Google's original mapping, not ours.
 | UI/low-code managed agent runtime | Observability & response | governance | (none) |
 | API/SDK managed agent runtime | Application front end | service | `componentApplication` |
 | API/SDK managed agent runtime | Managed runtime | provider | `componentReasoningCore` |
-| API/SDK managed agent runtime | Native tools | provider | `componentTools` |
+| API/SDK managed agent runtime | Native tools | provider | `componentReasoningCore` |
 | API/SDK managed agent runtime | Agent definition & code | service | `componentAgentSystemInstruction` |
 | API/SDK managed agent runtime | Source control | service | `componentDataSources` |
-| API/SDK managed agent runtime | AI gateway | service | (none) |
+| API/SDK managed agent runtime | AI gateway | service | `componentToolNetworkPolicyEnforcementPoint` |
 | API/SDK managed agent runtime | Tool services | service | `componentToolServer` |
 | API/SDK managed agent runtime | Enterprise data | external | `componentDataSources` |
 | API/SDK managed agent runtime | Tool services | service | `componentToolServer` |
@@ -1135,10 +1130,10 @@ Highlights below are Google's original mapping, not ours.
 | Persistent managed agents | Remote device | service | `componentAgentUserQuery` |
 | Persistent managed agents | Vendor service | provider | `componentApplication` |
 | Persistent managed agents | Managed runtime | provider | `componentReasoningCore` |
-| Persistent managed agents | Native tools | provider | `componentTools` |
+| Persistent managed agents | Native tools | provider | `componentReasoningCore` |
 | Persistent managed agents | Tool services | service | `componentTools` |
 | Persistent managed agents | Source control | service | `componentDataSources` |
-| Persistent managed agents | AI gateway | service | (none) |
+| Persistent managed agents | AI gateway | service | `componentToolNetworkPolicyEnforcementPoint` |
 | Persistent managed agents | Tool services | service | `componentToolServer` |
 | Persistent managed agents | Enterprise data | external | `componentDataSources` |
 | Persistent managed agents | Open web | external | `componentDataSources` |

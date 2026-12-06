@@ -92,7 +92,12 @@ blocks:
     rowSpan: 2               # optional
     cell: { col: 2, row: 3 } # optional: a different cell on the drawing, to fold a wide zone
     parent: sandbox          # optional: drawn inside that block (which is then a container)
-    cosaiComponent: componentAgentOrchestration   # optional anchor to the CoSAI component it is
+    cosaiComponent: componentReasoningCore   # optional anchor to the CoSAI component it is:
+                             #   AI gateway the agent's calls leave through -> componentAgentNetworkPolicyEnforcementPoint;
+                             #   gateway admitting a vendor's calls into our systems -> componentToolNetworkPolicyEnforcementPoint;
+                             #   sandbox -> componentIsolationRuntime; built-in tools -> componentReasoningCore;
+                             #   MCP servers (local or remote) and peer agents -> componentToolServer;
+                             #   governance blocks stay unanchored (grey). See data/PROVENANCE.md.
     pack: aiGatewayTraffic   # optional: a registered item list from vocabulary.yaml, instead of items
     note: >
       What it is and why it matters on this pattern.

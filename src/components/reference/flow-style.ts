@@ -64,8 +64,9 @@ export const ZONE_TINT: Record<string, { fill: string; line: string; ink: string
  * who runs it — and only a containment boundary is dashed. A governance call-out draws no box at
  * all: it is a control, not a component, so it is a title, an icon and
  * the chip numbers of what it implements. Tab colours here are only the fallback when a block
- * has no CoSAI anchor: a quiet dark grey, reserved for the security and governance machinery
- * CoSAI does not model (gateways, identity edges, sandboxes, the governance plane itself).
+ * has no CoSAI anchor: a quiet dark grey, reserved for what CoSAI still does not model, chiefly
+ * the governance plane. Gateways, sandboxes and identity services anchor to the components
+ * CoSAI's October 2026 release added for them.
  */
 export const BLOCK_STYLE: Record<
   Exclude<BlockKind, "actor">,
@@ -105,7 +106,7 @@ const LAYER_COLOR: Record<BandId, string> = {
 
 /**
  * A block anchored to a CoSAI component takes its layer's colour; the grey fallback is reserved
- * for security and governance machinery CoSAI does not model.
+ * for machinery CoSAI does not model.
  */
 export function blockTab(block: ArchBlock): string {
   const fallback = BLOCK_STYLE[block.kind as Exclude<BlockKind, "actor">]?.tab ?? "var(--ink-2)";

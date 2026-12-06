@@ -179,15 +179,22 @@ reviewed is the claim rather than the drawing. The F5 grammar maps onto this fra
   logical-over-exact deviation from CoSAI's classification, and the renderer enforces it (an
   `external` block's tab is always the data colour). Model and model infrastructure share one green on these
   diagrams — a model provider covers both, and a two-colour tab is a puzzle, not a legend; the
-  risk map keeps its five bands. Blocks anchored to CoSAI's External Tools components keep the
+  risk map keeps its five bands. Blocks anchored to CoSAI's External tools components (the map's Tool Invocation Path) keep the
   application colour, as they had before CoSAI gave tools a category of their own. CoSAI's
   Memory and RAG Content components, which the risk map
   draws inside the agent, survive as item-level anchors within those amber blocks so the
   cross-links stay precise. A quiet grey tab is
-  reserved for the security and governance machinery the drawings do not anchor to a CoSAI
-  component: gateways, identity edges, sandboxes, and the governance plane itself. Identity
-  providers and authorization servers anchor to CoSAI's Identity Provider, which the October
-  2026 release added, and so take the infrastructure green. The endpoint personal-agent architecture
+  reserved for machinery the drawings do not anchor to a CoSAI component, chiefly the governance
+  plane. The October 2026 release modelled most of the rest, so it is anchored: identity
+  providers and authorization servers to Identity Provider (infrastructure green); AI gateways
+  the agent's calls leave through to Agent Network Policy Enforcement Point, and gateways that
+  admit a vendor's or runtime's calls into our systems to Tool Network Policy Enforcement Point
+  (CoSAI: "Realized as a sidecar or gateway in front of" the tool server); sandboxes to
+  Isolation Runtime Boundary; peer agents and local MCP servers to Tool Server, which "can range
+  from a local subprocess sharing the host's user context to a multi-tenant remote service".
+  Native tools blocks (a harness's built-in files, shell and computer use) anchor to Reasoning
+  Core, because CoSAI's External Tool Capabilities are what "a third-party provider exposes" and
+  CoSAI has no component for an agent's own built-in tools. The endpoint personal-agent architecture
   draws no governance column at all, which is that diagram's finding. docs/AUDIT.md section 4d
   tables every block's anchor so the claims stay reviewable.
 - **Block titles are a standard vocabulary** — the granular, architecture-level counterpart to

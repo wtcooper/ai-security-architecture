@@ -17,7 +17,7 @@ export interface ComponentNote {
 
 const BAND_LABEL: Record<string, string> = {
   application: "Application",
-  externalTools: "External Tools",
+  externalTools: "Tool Invocation Path",
   model: "Model",
   modelInfrastructure: "Infrastructure",
   dataInfrastructure: "Data Infrastructure",

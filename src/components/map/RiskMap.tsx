@@ -527,6 +527,7 @@ function Bands() {
                 fill={t.rail}
                 style={{ font: "700 13.5px var(--font-mono-id), monospace", letterSpacing: "0.11em" }}
               >
+                {band.hint && <title>{band.hint}</title>}
                 {label}
               </text>
             </g>
