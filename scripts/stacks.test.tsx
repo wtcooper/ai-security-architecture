@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { PatternPage } from "../src/components/patterns/PatternPage";
-import { ChooseBuild } from "../src/components/enable/ChooseBuild";
 import { ProductSettings } from "../src/components/enable/ProductSettings";
 import { BoxDiagram } from "../src/components/drawing/BoxDiagram";
 import { boundaryLayout } from "../src/components/drawing/layout";
@@ -14,7 +13,6 @@ import {
   cloudSlug,
   isControlBox,
   MIX,
-  NO_STACK,
   packsFor,
   productsInEffect,
   settingApplies,
@@ -89,45 +87,6 @@ test("the model provider on the on-premises agent patterns is a choice, drawn wh
     // Drawn outside, as the pattern draws it: nothing moves it into the data centre.
     assert.equal(a.blocks.find((x) => x.id === "provider")!.zone, "zoneExternal");
   }
-});
-
-test("Enable offers Your stack on an on-premises hosted pattern: pack cards, Mix your own, add-ons, a closed comparison and the options per box", () => {
-  for (const a of hosted) {
-    const p = onpremOf(a.id);
-    if (!p) continue;
-    const { platform, addons } = packsFor(p);
-    assert.ok(platform.length >= 2, `${a.id}: at least two platform packs`);
-    const html = renderToStaticMarkup(
-      <ChooseBuild archetype={a} products={productsForArchetype(a.id)} platform={p} framework={null} host={null} stack={NO_STACK} onStack={() => {}} onPickPlatform={() => {}} onPickHost={() => {}} onPickFramework={() => {}} />,
-    );
-    // After "How it is hosted there", before "What you build it with".
-    const order = ["How it is hosted there", "Your stack", "What you build it with"].map((l) => html.indexOf(`data-choice="${l}"`)).filter((i) => i >= 0);
-    assert.ok(html.includes('data-choice="Your stack"'), `${a.id}: the choice is offered`);
-    assert.deepEqual(order, [...order].sort((x, y) => x - y), `${a.id}: in the order the choices are made`);
-    for (const pack of platform) {
-      assert.match(html, new RegExp(`data-pack="${pack.id}" data-pack-scope="platform"`), `${a.id}: a card for ${pack.id}`);
-      assert.ok(html.includes(esc(pack.fits)), `${a.id}: ${pack.id} says when it fits`);
-      assert.ok(html.includes(esc(pack.compare.covers)) && html.includes(esc(pack.compare.bringYourOwn)), `${a.id}: what ${pack.id} covers and what you bring`);
-    }
-    for (const pack of addons) assert.match(html, new RegExp(`data-pack="${pack.id}" data-pack-scope="addon"`), `${a.id}: an add-on card for ${pack.id}`);
-    assert.match(html, new RegExp(`data-pack="${MIX}"`), `${a.id}: Mix your own`);
-    // The comparison is there and closed.
-    assert.match(html, /<details class="[^"]*" data-pack-comparison/, `${a.id}: a side-by-side comparison, closed`);
-    for (const row of ["licence", "support", "covers", "bringYourOwn", "integration", "effort", "status"]) assert.match(html, new RegExp(`data-pack-row="${row}"`), `${a.id}: compares ${row}`);
-    // Nothing chosen: a table of options per box, none marked.
-    const boxes = p.implementation.bindings.filter((b) => b.options?.length);
-    assert.equal([...html.matchAll(/data-role-row=/g)].length, boxes.length, `${a.id}: a row for every box with options`);
-    assert.doesNotMatch(html, /data-in-effect/, `${a.id}: nothing in effect until a pack is chosen`);
-    assert.doesNotMatch(html, /recommended|best choice|our pick/i, `${a.id}: no ranking`);
-  }
-  // A provider's cloud offers the choice too: its own services are one pack among others.
-  const aws = cloudProductsFor(chat.id).find((p) => p.id === "cloudAws")!;
-  const html = renderToStaticMarkup(
-    <ChooseBuild archetype={chat} products={productsForArchetype(chat.id)} platform={aws} framework={null} host={null} stack={NO_STACK} onStack={() => {}} onPickPlatform={() => {}} onPickHost={() => {}} onPickFramework={() => {}} />,
-  );
-  assert.match(html, /data-choice="Your stack"/);
-  assert.match(html, /every box names the AWS service drawn/, "on a provider's cloud the box keeps the service drawn");
-  assert.doesNotMatch(html, /names its role/, "a provider's cloud names its own services, not roles");
 });
 
 /** On a provider's cloud: the pack whose option on every box with options is the service drawn. */
@@ -216,7 +175,7 @@ test("on AWS the Knowledge Bases rows go where a pack puts another store in the 
   for (const pack of packsFor(p).platform) assert.ok(!stackedAs(managed, p, { pack: pack.id, addons: [] }).hidden.some((s) => s.product === "Knowledge Bases"), `${pack.id}: keeps them`);
 });
 
-test("choosing a pack puts its products in the boxes, marks them in the options table, and narrows the settings", () => {
+test("choosing a pack puts its products in the boxes and narrows the settings", () => {
   for (const a of [chat, inference]) {
     const p = onpremOf(a.id);
     const slug = cloudSlug(p.id);
@@ -230,12 +189,6 @@ test("choosing a pack puts its products in the boxes, marks them in the options 
     assert.ok(boxText(none, "gateway").includes(esc(gateway.service.split(" ").slice(0, 3).join(" "))), `${a.id}: with nothing chosen the box names its role`);
     assert.ok(boxText(red, "gateway").includes(start(rhGateway.name)), `${a.id}: with Red Hat the box names ${rhGateway.name}`);
     assert.ok(boxText(page(a.id, `cloud=${slug}&stack=${UP}`), "gateway").includes(start(upGateway.name)), `${a.id}: with upstream, ${upGateway.name}`);
-    // The options table marks the product in effect.
-    const choose = renderToStaticMarkup(
-      <ChooseBuild archetype={a} products={productsForArchetype(a.id)} platform={p} framework={null} host={null} stack={{ pack: RH, addons: [] }} onStack={() => {}} onPickPlatform={() => {}} onPickHost={() => {}} onPickFramework={() => {}} />,
-    );
-    assert.match(choose, new RegExp(`data-option="${esc(rhGateway.name)}" data-in-effect="true"`), `${a.id}: the table marks ${rhGateway.name}`);
-    assert.match(choose, /data-pack="redHatOpenShiftAi" data-pack-scope="platform"[^>]*|aria-pressed="true"[^>]*data-pack="redHatOpenShiftAi"/);
     // The settings: every row with nothing chosen, each tagged; fewer with a pack, never one whose product it replaces.
     const all = renderToStaticMarkup(<ProductSettings archetype={a} products={productsForArchetype(a.id)} selected={p.id} platform={p} onPick={() => {}} lit={null} onLight={() => {}} />);
     assert.equal([...all.matchAll(/data-setting-name/g)].length, p.settings.length, `${a.id}: every row with nothing chosen`);
@@ -250,9 +203,6 @@ test("choosing a pack puts its products in the boxes, marks them in the options 
     assert.match(red2, /data-stack-settings-hint/);
     // Upstream is the stack this mapping drew: none of its rows is left out.
     assert.equal(stackedAs(a, p, { pack: UP, addons: [] }).hidden.length, 0, `${a.id}: upstream keeps every row`);
-    // Through the page: Set it, opened on the platform, shows the narrowed table.
-    const set = page(a.id, `tab=enable&cloud=${slug}&tool=${p.id}&stack=${RH}&layout=controls`);
-    assert.equal([...set.matchAll(/data-setting-name/g)].length, narrowed.settings.length, `${a.id}: Set it shows Red Hat's rows`);
   }
 });
 
@@ -289,7 +239,7 @@ test("the address carries the stack: unknown or unoffered packs are dropped, and
   assert.match(html, /data-cloud-caption[^>]*>[^<]*Red Hat OpenShift AI/, "the caption names the pack");
 });
 
-test("every box with options lists them in its hover help and in the options table on Enable, the one in effect marked", () => {
+test("every box with options lists them in its hover help, the one in effect marked", () => {
   for (const a of hosted) {
     const p = onpremOf(a.id);
     if (!p) continue;
@@ -302,19 +252,6 @@ test("every box with options lists them in its hover help and in the options tab
       const on = productsInEffect(b, { pack: UP, addons: [] }, isControlBox(a, b.block));
       for (const o of on) assert.ok(g.includes(`${esc(o.name)} (${o.kind === "open" ? "open source" : "commercial"}, in effect)`), `${a.id} ${b.block}: ${o.name} marked in effect`);
     }
-    // On Enable, the options table lists every option with its page, its watch notes in its hover, the ones in effect marked.
-    const table = renderToStaticMarkup(
-      <ChooseBuild archetype={a} products={productsForArchetype(a.id)} platform={p} framework={null} host={null} stack={{ pack: UP, addons: [] }} onStack={() => {}} onPickPlatform={() => {}} onPickHost={() => {}} onPickFramework={() => {}} />,
-    );
-    for (const b of bound) {
-      const row = table.slice(table.indexOf(`data-role-row="${b.block}"`));
-      for (const o of b.options!) {
-        const li = row.match(new RegExp(`<li[^>]*data-option="${esc(o.name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[\\s\\S]*?</li>`))?.[0] ?? "";
-        assert.ok(li.includes(`href="${esc(o.url)}"`), `${a.id} ${b.block}: ${o.name} links to its page`);
-        for (const w of o.watch ?? []) assert.ok(li.includes(esc(w.text)), `${a.id} ${b.block}: ${o.name}'s watch note`);
-      }
-    }
-    assert.match(table, /data-in-effect="true"/, `${a.id}: says what the stack puts in each box`);
   }
 });
 

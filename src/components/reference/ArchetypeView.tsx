@@ -11,10 +11,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { EnablePanel } from "@/components/enable/EnablePanel";
-import { EnableSteps, LayoutSelector } from "@/components/enable/EnableSteps";
+import { EnableSteps } from "@/components/enable/EnableSteps";
 import type { EnableLight } from "@/components/enable/ControlLine";
-import type { EnableLayout } from "@/components/enable/component-model";
 import { DrawingLegend, PatternDrawing } from "@/components/drawing/PatternDrawing";
 import { CrossingsRegister } from "@/components/drawing/CrossingsRegister";
 import { CloudSwitch } from "@/components/cloud/CloudSwitch";
@@ -80,9 +78,8 @@ interface ArchetypeViewProps {
   onWalk: (index: number | null) => void;
   highlight: Highlight | null;
   onHighlight: (h: Highlight | null) => void;
-  /** The product open on the Enable tab's tools step, and the control it is opened on. */
+  /** The product open on the Enable tab's step 1. */
   tool: string | null;
-  focus: string | null;
   onPickTool: (toolId: string | null, controlId?: string) => void;
   /** The cloud the pattern is shown as built on, or null for the cloud-neutral pattern. */
   cloud: string | null;
@@ -101,12 +98,9 @@ interface ArchetypeViewProps {
   onShowRisks?: (on: boolean) => void;
   /** The Incidents tab's feed: the newest incidents that would replay here, and how many there are, as the page was built with them. */
   feed?: PatternFeed;
-  /** On a pattern that offers the three-step variants: which one Enable shows, or "By control". */
-  layout?: EnableLayout;
-  onLayout?: (layout: EnableLayout) => void;
 }
 
-export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk, highlight, onHighlight, tool, focus, onPickTool, cloud, onCloud, host = null, onHost, stack: chosenStack = NO_STACK, onStack, threat: threatId = null, onThreat, showRisks = false, onShowRisks, feed, layout = "components", onLayout }: ArchetypeViewProps) {
+export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk, highlight, onHighlight, tool, onPickTool, cloud, onCloud, host = null, onHost, stack: chosenStack = NO_STACK, onStack, threat: threatId = null, onThreat, showRisks = false, onShowRisks, feed }: ArchetypeViewProps) {
   const activeWalk = walkIndex === null ? null : walks[walkIndex] ?? null;
   const drawingRef = useRef<HTMLDivElement>(null);
   const open = highlight?.kind === "mitigation" ? highlight.id : null;
@@ -137,7 +131,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
   // threat's places are, with its controls' chips lit; one chip; or one risk's tags.
   const [enableLight, setEnableLight] = useState<EnableLight | null>(null);
   const enableProducts = useMemo(() => productsForArchetype(archetype.id), [archetype.id]);
-  const lit = tab === "enable" && layout !== "controls" ? enableLight : null;
+  const lit = tab === "enable" ? enableLight : null;
   const places = openThreat ? placesOn(drawn, openThreat.at) : lit?.boxes.length ? placesOn(drawn, lit.boxes) : null;
   const tagged = showRisks || highlight?.kind === "risk" || Boolean(lit?.risk);
   const litChips = Boolean(lit?.controls.length && (lit.hover || !highlight) && !tagged);
@@ -231,25 +225,6 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
     setShowDrawing(true);
     requestAnimationFrame(() => drawingRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
-
-  const enablePanel = (
-    <EnablePanel
-      archetype={archetype}
-      open={open}
-      onOpen={(id) => onHighlight(id ? { kind: "mitigation", id } : null)}
-      onShowDrawing={scrollToDrawing}
-      tool={tool}
-      focus={focus}
-      onPickTool={pickProduct}
-      onDropFramework={() => onPickTool(cloudProduct?.id ?? null)}
-      host={host}
-      onHost={onHost}
-      cloud={cloudProduct}
-      stack={stack}
-      onStack={onStack}
-      hiddenSettings={stacked?.hidden ?? []}
-    />
-  );
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "overview", label: "How it works" },
@@ -441,34 +416,22 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
         )}
 
         {tab === "enable" && (
-          // A selector leads the tab: by component (the three steps) or by control (one table).
           <div className="space-y-4" id="enable-views">
-            <LayoutSelector
-              layout={layout}
-              onLayout={(next) => {
-                setEnableLight(null);
-                onLayout?.(next);
-              }}
+            <EnableSteps
+              archetype={archetype}
+              products={enableProducts}
+              tool={tool}
+              onPickTool={pickProduct}
+              onDropFramework={() => onPickTool(cloudProduct?.id ?? null)}
+              cloud={cloudProduct}
+              host={host}
+              onHost={onHost}
+              stack={stack}
+              onStack={onStack}
+              open={open}
+              onOpen={(id) => onHighlight(id ? { kind: "mitigation", id } : null)}
+              onLight={setEnableLight}
             />
-            {layout !== "controls" ? (
-              <EnableSteps
-                archetype={archetype}
-                products={enableProducts}
-                tool={tool}
-                onPickTool={pickProduct}
-                onDropFramework={() => onPickTool(cloudProduct?.id ?? null)}
-                cloud={cloudProduct}
-                host={host}
-                onHost={onHost}
-                stack={stack}
-                onStack={onStack}
-                open={open}
-                onOpen={(id) => onHighlight(id ? { kind: "mitigation", id } : null)}
-                onLight={setEnableLight}
-              />
-            ) : (
-              enablePanel
-            )}
           </div>
         )}
       </div>

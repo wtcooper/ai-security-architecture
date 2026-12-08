@@ -6,9 +6,8 @@
  * incidents that happened on it. The pattern itself is fixed by the address
  * (`/patterns/<slug>/`); the tab, the open threat (`threat=`), the cloud it is shown as built on,
  * how it is hosted there, the stack chosen (`stack=`, `addons=`), the open product, whether
- * the drawing tags every risk (`risks=1`) and how Enable is laid out (`layout=controls` for by
- * control; by component is the default, and an older `view=controls` still lands on "By control")
- * ride in the query, the open control
+ * the drawing tags every risk (`risks=1`) ride in the query (an older `layout=` or `view=` is
+ * ignored: Enable has one layout, by component), the open control
  * in the anchor, so every view of a pattern can be shared and comes back with Back.
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -20,7 +19,6 @@ import { ArchPicker } from "@/components/reference/ArchPicker";
 import { DataPending } from "@/components/shell/DataPending";
 import type { Highlight } from "@/components/drawing/types";
 import { cloudFromSlug, cloudProductFor, cloudSlug, hostedAs, NO_STACK, stackFrom, type Stack } from "@/components/cloud/model";
-import { layoutFrom, type EnableLayout } from "@/components/enable/component-model";
 import { archetypeById, archetypesInOrder, cloudById, productsForArchetype, surfaces, toolById, toolsForArchetype } from "@/lib/data";
 import { useData } from "@/lib/data-loader";
 import { patternPatchName } from "@/lib/data-split";
@@ -112,8 +110,6 @@ function PatternView({ archetype, feed }: { archetype: Archetype; feed?: Pattern
   // The threat open on the Threat model tab, and whether the drawing tags every pinned risk.
   const linkedThreat = params.get("threat");
   const linkedRisks = params.get("risks") === "1";
-  // Enable's layout: by component, or `?layout=controls` (an older `?view=controls`) for by control.
-  const linkedLayout = layoutFrom(params.get("layout"), params.get("view"));
   // The cloud the pattern is shown as built on: `?cloud=aws`, or an older link that opened the cloud as a product.
   const linkedCloud = cloudProductFor(archetype.id, cloudFromSlug(params.get("cloud") ?? (linkedProduct && cloudById.has(linkedProduct) ? linkedProduct : null))?.id ?? null)?.id ?? null;
   // A product named in the address opens the settings step on it, whether a tool or a cloud.
@@ -141,13 +137,12 @@ function PatternView({ archetype, feed }: { archetype: Archetype; feed?: Pattern
   const [selected, setSelected] = useState<{ tool: string } | null>(linkedToolOnly ? { tool: linkedToolOnly } : null);
   const [threat, setThreat] = useState<string | null>(linkedThreat);
   const [showRisks, setShowRisks] = useState(linkedRisks);
-  const [layout, setLayout] = useState<EnableLayout>(linkedLayout);
   // A threat named by a link from this page (search) is scrolled to once its row has opened.
   const [revealThreat, setRevealThreat] = useState<string | null>(null);
 
   // A link to this page from this page (search, say) changes the URL but not the mounted view:
   // adopt what it names. Our own replaceState echoes back here too, but matches the state already.
-  const linkKey = `${linkedTab}|${linkedTool}|${linkedCloud}|${linkedHost}|${linkedStackKey}|${linkedThreat}|${linkedRisks}|${linkedLayout}`;
+  const linkKey = `${linkedTab}|${linkedTool}|${linkedCloud}|${linkedHost}|${linkedStackKey}|${linkedThreat}|${linkedRisks}`;
   const [seenKey, setSeenKey] = useState(linkKey);
   if (linkKey !== seenKey) {
     setSeenKey(linkKey);
@@ -162,7 +157,6 @@ function PatternView({ archetype, feed }: { archetype: Archetype; feed?: Pattern
       setRevealThreat(linkedThreat);
     }
     if (linkedRisks !== showRisks) setShowRisks(linkedRisks);
-    if (linkedLayout !== layout) setLayout(linkedLayout);
   }
   useEffect(() => {
     if (!revealThreat) return;
@@ -200,9 +194,8 @@ function PatternView({ archetype, feed }: { archetype: Archetype; feed?: Pattern
       }
       setArrived(true);
       const threatRow = !control && linkedTab === "threats" && linkedThreat ? `threat-${linkedThreat}` : null;
-      // A product named on the three-step Enable is its picker, in step 1.
-      const tools = layout !== "controls" ? "enable-steps" : "tools";
-      const target = control ? `control-${control}` : threatRow ?? (linkedToolOnly ? tools : linkedTab || linkedCloud ? "pattern-drawing" : null);
+      // A product named on Enable is its picker, in step 1.
+      const target = control ? `control-${control}` : threatRow ?? (linkedToolOnly ? "enable-steps" : linkedTab || linkedCloud ? "pattern-drawing" : null);
       // A further frame, so the opened row has been painted before it is measured.
       if (target) requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView({ block: control || threatRow ? "center" : "start" }));
     });
@@ -226,11 +219,9 @@ function PatternView({ archetype, feed }: { archetype: Archetype; feed?: Pattern
     // this page's state, so leaving it out would fold the step the reader just opened.
     if (tab === "enable" && selected) query.set("tool", selected.tool);
     if (showRisks) query.set("risks", "1");
-    // By component is the default, so only By control is named.
-    if (tab === "enable" && layout !== "components") query.set("layout", layout);
     const open = tab === "enable" && highlight?.kind === "mitigation" ? `#control-${highlight.id}` : "";
     window.history.replaceState(null, "", `${window.location.pathname}${query.size ? `?${query}` : ""}${open}`);
-  }, [arrived, elsewhere, tab, selected, highlight, cloud, host, stack, threat, showRisks, layout]);
+  }, [arrived, elsewhere, tab, selected, highlight, cloud, host, stack, threat, showRisks]);
 
   const onWalk = (i: number | null) => {
     setWalkIndex(i);
@@ -255,7 +246,6 @@ function PatternView({ archetype, feed }: { archetype: Archetype; feed?: Pattern
         highlight={highlight}
         onHighlight={onHighlight}
         tool={selected?.tool ?? null}
-        focus={null}
         onPickTool={(id) => setSelected(id ? { tool: id } : null)}
         cloud={cloud}
         onCloud={(id) => {
@@ -279,8 +269,6 @@ function PatternView({ archetype, feed }: { archetype: Archetype; feed?: Pattern
         showRisks={showRisks}
         onShowRisks={setShowRisks}
         feed={feed}
-        layout={layout}
-        onLayout={setLayout}
       />
     </PatternFrame>
   );

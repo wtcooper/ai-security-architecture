@@ -25,7 +25,7 @@ import { SETTING_VIA_META } from "./labels";
 import type { LineControl, ShownSetting } from "./component-model";
 import { ownerOf, useImplementations } from "./implement";
 import { recommendedOf, ValueChip } from "./SettingParts";
-import { asFile, copyable, groupByLocation, KIND_WORDS, literalValue, locationOf, placeName, viaWords, type LocationGroup, type SettingLocation } from "./setting-location";
+import { groupByLocation, KIND_WORDS, literalValue, locationOf, placeName, viaWords, type LocationGroup, type SettingLocation } from "./setting-location";
 
 /** What hovering a part of Enable lights on the drawing: a component's boxes and chips, one chip, or one risk. */
 export interface EnableLight {
@@ -140,9 +140,8 @@ function SetValue({ value, how }: { value: string | null; how: string | null }) 
 }
 
 /**
- * The settings of a control, one block per place they are set: the file (with its keys and a copy
- * of the fixed values in the file's own format), the admin console, the policy, the API, your
- * code. A control whose rows come from more than one product names the product on each block.
+ * The settings of a control, one block per place they are set: the file and its keys, the admin console, the policy, the API, your
+ * code. Each row opens to how to apply it, snippets included. A control whose rows come from more than one product names the product on each block.
  */
 export function SettingBlocks({ rows, sameAs }: { rows: ShownSetting[]; sameAs: (row: ShownSetting) => string | undefined }) {
   const groups = groupByLocation(rows);
@@ -158,9 +157,6 @@ export function SettingBlocks({ rows, sameAs }: { rows: ShownSetting[]; sameAs: 
 
 function LocationBlock({ group: g, product, sameAs }: { group: LocationGroup<ShownSetting>; product?: string; sameAs: (row: ShownSetting) => string | undefined }) {
   const loc = g.location;
-  const entries = g.rows.filter((r) => !r.same).flatMap((r) => copyable(r.setting, locationOf(r.setting)) ?? []);
-  const format = loc.format;
-  const [copied, setCopied] = useState(false);
   const isFile = loc.kind === "file";
   const label = placeName(loc, g.rows[0].setting.product ?? productShort(g.rows[0].product));
   const via = loc.kind === "practice" ? "" : viaWords(loc.kind, g.rows.map((r) => r.setting));
@@ -175,22 +171,6 @@ function LocationBlock({ group: g, product, sameAs }: { group: LocationGroup<Sho
         )}
         {product && <span className="rounded border border-line bg-paper px-1.5 py-px text-[10.5px] font-semibold text-ink-2">{product}</span>}
         {via && <span className="text-[11.5px] text-ink-3">{via}</span>}
-        {format && entries.length > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(asFile(entries, format)).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              });
-            }}
-            className="ml-auto rounded border border-line-strong bg-paper px-2 py-0.5 text-[11.5px] font-semibold text-ink-2 hover:border-ink hover:text-ink"
-            title={`Copies ${entries.map((e) => e.key).join(", ")} with their values as ${format.toUpperCase()}. A value you choose yourself is not included: open its row for the snippet.`}
-            data-copy-place
-          >
-            {copied ? "Copied" : `Copy ${entries.length === 1 ? "" : `${entries.length} `}as ${format.toUpperCase()}`}
-          </button>
-        )}
       </header>
       {loc.full && <p className="border-b border-line px-3 py-1 text-[11.5px] leading-snug text-ink-3 [overflow-wrap:anywhere]">{loc.full}</p>}
       <ul className="divide-y divide-line">

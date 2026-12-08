@@ -38,24 +38,6 @@ import {
 import { componentChoiceFor, fillsOn, risksForMitigation, type Product } from "@/lib/data";
 import { namesProduct, type Archetype, type HostingKind, type MitigationPin, type ProductSetting, type TechPack } from "@/lib/types";
 
-// --- The gate ------------------------------------------------------------------------------
-
-/** How Enable is laid out: by component (the three steps, the default) or by control (one table, by category). */
-export type EnableLayout = "components" | "controls";
-
-export const LAYOUTS: { id: EnableLayout; label: string; hint: string }[] = [
-  { id: "components", label: "By component", hint: "Three steps: choose what you are enabling, configure each component, set the enterprise controls" },
-  { id: "controls", label: "By control", hint: "Every control in one table, by category" },
-];
-
-/**
- * The layout an address names: `?layout=controls` (or an older link's `?view=controls`) is "By
- * control"; anything else, including the retired variants' `?layout=1|2|3|a|b|c`, is "By component".
- */
-export function layoutFrom(layout: string | null | undefined, view?: string | null): EnableLayout {
-  return layout?.trim().toLowerCase() === "controls" || view === "controls" ? "controls" : "components";
-}
-
 // --- Where a control is put in place --------------------------------------------------------
 
 /**

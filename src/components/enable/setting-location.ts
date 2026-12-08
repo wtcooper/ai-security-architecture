@@ -6,7 +6,8 @@
  *
  * `where` is written the same way across the registry: "<file or policy> → <key>" for a key in a
  * file or policy, "<console> › <page> › <setting>" for a console path, anything else free text.
- * The group is the part before the first → or ›; the row is labelled with what follows.
+ * The group is the part before the first → or ›; the row is labelled with what follows. How to
+ * apply each row, snippets included, is in the row when it is opened.
  */
 import type { ProductSetting, SettingVia } from "@/lib/types";
 import { SETTING_VIA_META } from "./labels";
@@ -25,8 +26,6 @@ export interface SettingLocation {
   literalKey: boolean;
   /** True when the row names no place, so the group is named by how it is set alone. */
   fallback?: boolean;
-  /** For a file: the format a copy is given in. */
-  format?: "json" | "toml" | "yaml";
 }
 
 /** The group a row with no → or › falls in, by how it is set. */
@@ -65,11 +64,6 @@ const SETTINGS_FILE = /\b(settings|config(uration)?) file\b/i;
 /** A console page that edits the file's keys: Managed settings, Edit as TOML. */
 const EDITOR = /\bmanaged settings\b|\bedit as (json|toml)\b/i;
 
-const formatOf = (ext: string): SettingLocation["format"] => {
-  const e = ext.toLowerCase();
-  return e === "json" || e === "jsonc" ? "json" : e === "toml" ? "toml" : e === "yaml" || e === "yml" ? "yaml" : undefined;
-};
-
 const clean = (t: string) =>
   t
     .replace(/\s*\([^()]*\)/g, "")
@@ -99,19 +93,18 @@ export function locationOf(s: ProductSetting): SettingLocation {
     const before = where.slice(0, arrow).trim();
     const key = clean(where.slice(arrow + 1)) || s.name;
     const file = before.match(FILE);
-    if (file) return { kind: "file", label: file[1], full: before !== file[1] ? before : undefined, key, literalKey: true, format: formatOf(file[2]) };
+    if (file) return { kind: "file", label: file[1], full: before !== file[1] ? before : undefined, key, literalKey: true };
     const label = clean(before) || before;
     const kind: LocationKind = SETTINGS_FILE.test(before) ? "file" : ENV.test(before) ? "environment" : POLICY.test(before) ? "policy" : consoleKind(s.setVia);
     // A settings editor in a console (claude.ai › Claude Code › Managed settings, Edit as TOML) takes the same keys as the file.
-    const format = EDITOR.test(before) ? (/toml/i.test(before) ? "toml" : "json") : undefined;
-    return { kind, label, full: before !== label ? before : undefined, key, literalKey: kind !== "console" || Boolean(format), format };
+    return { kind, label, full: before !== label ? before : undefined, key, literalKey: kind !== "console" || EDITOR.test(before) };
   }
   if (chevron > 0) {
     const head = where.slice(0, chevron).trim();
     const label = clean(head) || head;
     const rest = clean(where.slice(chevron + 1).split(/\s+›\s+/).map((p) => p.trim()).filter((p) => p && !/^\([^)]*\)$/.test(p)).join(" › "));
     const file = head.match(FILE);
-    if (file) return { kind: "file", label, key: rest || s.name, literalKey: true, format: formatOf(file[2]) };
+    if (file) return { kind: "file", label, key: rest || s.name, literalKey: true };
     return { kind: SETTINGS_FILE.test(head) ? "file" : consoleKind(s.setVia), label, key: rest || s.name, literalKey: false };
   }
   const first = BY_VIA[s.setVia[0]] ?? BY_VIA.configFile;
@@ -178,7 +171,6 @@ export function placeName(loc: SettingLocation, product: string): string | null 
   return loc.kind !== "file" && GENERIC.test(loc.label) ? `${product} › ${loc.label}` : loc.label;
 }
 
-// --- The copy ---------------------------------------------------------------------------------
 
 /** A value that is already JSON (true, 30, "deny", ["hooks", "mcp"]). */
 export function literalValue(value: string | null | undefined): unknown {
@@ -188,37 +180,4 @@ export function literalValue(value: string | null | undefined): unknown {
   } catch {
     return undefined;
   }
-}
-
-/** A key that can be written as it stands: dotted words, no placeholder, no prose. */
-const CLEAN_KEY = /^[A-Za-z_$][\w$-]*(\.[A-Za-z_$][\w$-]*)*$/;
-
-/** The rows of a file group that can go in a copy: an exact key and a literal value. */
-export function copyable(s: ProductSetting, loc: SettingLocation): { key: string; value: unknown } | null {
-  if (!loc.format || !loc.literalKey || s.practice) return null;
-  if (!CLEAN_KEY.test(loc.key)) return null;
-  const v = literalValue(s.value ?? (s.recommended.length <= 70 ? s.recommended : null));
-  return v === undefined ? null : { key: loc.key, value: v };
-}
-
-/** The entries as the file's own format: nested JSON, dotted TOML, nested YAML. */
-export function asFile(entries: { key: string; value: unknown }[], format: "json" | "toml" | "yaml"): string {
-  if (format === "toml") return entries.map((e) => `${e.key} = ${tomlValue(e.value)}`).join("\n") + "\n";
-  const tree: Record<string, unknown> = {};
-  for (const e of entries) {
-    const parts = e.key.split(".");
-    let node = tree;
-    for (const p of parts.slice(0, -1)) node = (node[p] = typeof node[p] === "object" && node[p] !== null ? node[p] : {}) as Record<string, unknown>;
-    node[parts[parts.length - 1]] = e.value;
-  }
-  return format === "json" ? JSON.stringify(tree, null, 2) + "\n" : yaml(tree, 0);
-}
-
-const tomlValue = (v: unknown): string => (Array.isArray(v) ? `[${v.map(tomlValue).join(", ")}]` : typeof v === "string" ? JSON.stringify(v) : String(v));
-
-function yaml(v: Record<string, unknown>, depth: number): string {
-  const pad = "  ".repeat(depth);
-  return Object.entries(v)
-    .map(([k, x]) => (x && typeof x === "object" && !Array.isArray(x) ? `${pad}${k}:\n${yaml(x as Record<string, unknown>, depth + 1)}` : `${pad}${k}: ${JSON.stringify(x)}\n`))
-    .join("");
 }

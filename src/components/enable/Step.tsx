@@ -3,7 +3,7 @@
 /**
  * One numbered step of Enable, folded to its title and one line until opened: the numbered
  * circle, the title with a few words beside it, the line that says what the step is for, and the
- * chevron. "By control" and the three-step variants are built of the same steps.
+ * chevron.
  */
 import type { ReactNode } from "react";
 
