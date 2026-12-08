@@ -314,7 +314,7 @@ test("a component given its own product outranks the stack, rides in the address
   assert.equal(pickFor(onprem, picked, "gateway", null).picks, undefined, "handing the box back drops the pick");
 });
 
-test("every control pinned on self-hosted inference has steps that work on any product", () => {
-  const arch = dataset.archetypes.find((a) => a.id === "archSelfHostedInference")!;
-  for (const pin of arch.pins.mitigations) assert.ok((pin.how?.length ?? 0) >= 3, `${pin.mitigation} @ ${pin.at} has how-to steps`);
+test("every control pinned on every pattern has steps that work on any product", () => {
+  for (const arch of dataset.archetypes)
+    for (const pin of arch.pins.mitigations) assert.ok((pin.how?.length ?? 0) >= 3, `${arch.id}: ${pin.mitigation} @ ${pin.at} has how-to steps`);
 });
