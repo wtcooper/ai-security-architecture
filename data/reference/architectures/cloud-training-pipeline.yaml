@@ -532,6 +532,12 @@ pins:
       at: curation
       do: "Filter training data for quality, safety and sensitive content before training starts."
       why: "It is the last point where a bad example can be removed instead of learned."
+      how:
+        - "Add filtering steps to the data preparation pipeline: deduplication, quality scoring, and toxic and unsafe content filters."
+        - "Detect and remove personal data and secrets, with tools such as Presidio and secret scanners."
+        - "Drop examples from sources that fail your licence or trust rules."
+        - "Record what each filter removed, per dataset version."
+        - "Check: add known bad examples to a test batch and confirm each is removed."
       note: >-
         Quality, safety and sensitive-content filtering at the drawn stage: the last point at which a bad
         example is removable rather than learned.
@@ -539,17 +545,33 @@ pins:
       at: curation
       do: "Record where every training example came from as it is brought in."
       why: "It cannot be worked out after training."
+      how:
+        - "Record each example's source, collection date, licence and the version of the pipeline that brought it in, as it is ingested."
+        - "Store that record with the dataset version, for example as a datasheet or manifest."
+        - "Make every dataset version immutable once created."
+        - "Check: pick a random example from a training set and trace it to its source."
       note: >-
         Where every example came from, recorded at ingest, because it cannot be reconstructed after training.
     - mitigation: AML.M0005
       at: corpus
       do: "Control who may read the training data at the place it is stored."
       why: "Do not rely on the training job to limit itself."
+      how:
+        - "Keep training data in its own bucket or dataset store."
+        - "Grant read access only to the identities of approved training runs and named data owners."
+        - "Log every read."
+        - "Check: try to read the data with an unrelated identity and confirm it is refused."
       note: Who may read the set, enforced at the store rather than trusted to the job.
     - mitigation: D3-FA
       at: pkgRegistry
       do: "Scan the format and contents of every file before it is admitted to your mirror."
       why: "The scan must happen before anything in the training job opens the file."
+      how:
+        - "Route all package and model downloads through a private mirror."
+        - "Scan every file's format and contents before admission: malware scanning for packages, and a model scanner such as ModelScan for model files."
+        - "Reject pickle-based model formats unless reviewed, and prefer safetensors."
+        - "Run this scanning on a system the training job cannot change."
+        - "Check: feed the mirror a test pickle file that runs code on load, and confirm it is refused."
       note: >-
         Format and content inspection gating admission to the mirror, before any loader in the job opens the
         file, and independent of the job it protects.
@@ -557,6 +579,12 @@ pins:
       at: evaluation->registry
       do: "Sign a model only when it is approved for release, with an identity the training job never holds, by a decision the job cannot make or influence."
       why: "A signature then proves the model passed the gate, not just that a job finished."
+      how:
+        - "Create a signing identity that only the release process holds, never the training job."
+        - "Require a named person to approve each release, someone other than the run's author."
+        - "On approval, sign the model with OpenSSF Model Signing and store the Sigstore bundle with it."
+        - "Have serving verify the signature before loading."
+        - "Check: confirm the training job's identity has no permission to use the signing key."
       note: >-
         Sign at promotion (for example with the OpenSSF Model Signing spec and a Sigstore bundle),
         using an identity the training job never possesses and only on a decision the job cannot
@@ -569,6 +597,12 @@ pins:
       at: evaluation
       do: "Test each model for capability, safety, hidden backdoors and memorised data, and block release if it fails."
       why: "A model cannot be read like code, so testing is the review."
+      how:
+        - "Write an evaluation suite covering capability, safety, backdoor triggers and memorised training data."
+        - "Run it on every candidate model automatically."
+        - "Set pass thresholds, and block promotion when a candidate falls below them."
+        - "Record the results with the candidate in the registry."
+        - "Check: plant a simple trigger in a test model and confirm the suite catches it."
       note: >-
         The behavioural half of what substitutes for code review: capability, safety, backdoor and
         memorisation checks, blocking promotion rather than advising it.
@@ -576,6 +610,11 @@ pins:
       at: storage
       do: "Limit who may read newly trained model files in the same way."
       why: "A model file is small enough to be copied out unnoticed."
+      how:
+        - "Keep newly trained model files and checkpoints in their own bucket."
+        - "Grant read access only to the evaluation and release identities, and write access only to the run that produced them."
+        - "Log every read and alert on large downloads."
+        - "Check: try to read a candidate model with an unrelated identity and confirm it is refused."
       note: >-
         Reads from the candidate store are scoped like corpus reads: the answering control for exfiltration
         of an artifact small enough to walk out unnoticed.
@@ -583,6 +622,12 @@ pins:
       at: govSecrets
       do: "Encrypt stored models and checkpoints with keys you manage."
       why: "A copied file is then useless without the key."
+      how:
+        - "Create a key in your key management service for model and checkpoint storage."
+        - "Turn on encryption with that key for the candidate store and checkpoint locations."
+        - "Limit use of the key to the training, evaluation and release identities."
+        - "Rotate it on a schedule."
+        - "Check: confirm the stores show your key as their encryption key."
       note: >-
         Our keys over the candidate store and the checkpoints the run wrote on the way: managed here,
         enforced as storage encryption from this service.
@@ -590,11 +635,21 @@ pins:
       at: govSupplyChain
       do: "Keep a record linking each model to the data, the base model and the run that produced it."
       why: "It is how you find every model affected by bad data."
+      how:
+        - "For each model, record the dataset versions, the base model and its digest, the training code commit and the run id."
+        - "Store that record in the model registry with the model, or as an AI bill of materials (for example CycloneDX ML-BOM)."
+        - "Make the record read-only once the model is promoted."
+        - "Check: pick a released model and trace it to its data, base and run."
       note: The record tying this artifact to this data, this base and this run.
     - mitigation: cap-model-documentation
       at: registry
       do: "Require an approval status and a description of the model and its training data in the registry before release."
       why: "What a model is should travel with it."
+      how:
+        - "Require a model card in the registry for every model: intended use, limits, training data summary and evaluation results."
+        - "Require an approval status, set by the release approver."
+        - "Block promotion of models without both."
+        - "Check: try to promote a model with no model card and confirm it is refused."
       note: >-
         Approval state and the model card gate promotion: what the artifact is and what it was trained
         on travel with it in the registry, kept distinct from the bill of materials.
@@ -602,6 +657,11 @@ pins:
       at: trainJob
       do: "Block the training job's outbound network access except to your mirror, the training data store and the model store."
       why: "The job runs code and data from outside, so it should have nowhere else to send anything."
+      how:
+        - "Apply a default-deny outbound network policy to training jobs."
+        - "Allow only your mirror, the training data store and the model store."
+        - "Block cloud metadata addresses and the internet."
+        - "Check: from a training job, try to reach a public website and confirm it fails."
       note: >-
         Deny-by-default egress from the job: the mirror, the corpus store and the artifact store are the whole
         allowlist. Absorbed by the compute platform's network policy per the recorded deviation.
@@ -609,6 +669,11 @@ pins:
       at: trainJob->storage
       do: "Give each training run its own identity, limited to the dataset version it was approved for and its own outputs, and never the release identity."
       why: "The job that builds a model must not be able to approve it."
+      how:
+        - "Give each training run its own workload identity."
+        - "Grant it read access to the dataset version its approved specification names, and write access only to its own outputs."
+        - "Never grant it the release or signing identity."
+        - "Check: from a run, try to write to another run's outputs and confirm it is refused."
       note: >-
         Each run has its own workload identity, verified wherever it reads or writes (the dataset
         version its approved specification names, its own experiment and candidate) and denied the
@@ -617,6 +682,10 @@ pins:
       at: corpus->trainJob
       do: "Have the dataset store check the run's own identity on every read, and release only the dataset version that run was approved for."
       why: "A run that can read any version can train on data nobody approved."
+      how:
+        - "Configure the dataset store to check the run's identity on every read."
+        - "Grant each run access only to the dataset version its approved specification names."
+        - "Check: from a run, try to read a different dataset version and confirm it is refused."
       note: >-
         The same per-run workload identity, verified at the corpus store on read: the store releases the one
         dataset version the approved specification names and refuses the rest.
@@ -624,6 +693,11 @@ pins:
       at: trainJob
       do: "Where training runs code that the model writes, run that code in a separate sandbox."
       why: "Generated code must not run inside the training job."
+      how:
+        - "Find training recipes that run model-generated code, such as RL with code execution or agentic rollouts."
+        - "Run that code in a separate sandbox, such as gVisor or Firecracker, never in the training job's own process."
+        - "Give the sandbox no credentials and no network beyond what the task needs."
+        - "Check: run code in a rollout that reads the training job's environment and confirm nothing is visible."
       note: >-
         Rollouts in an RL or agentic recipe execute what the model generates; that execution is contained
         in the agent sandbox for RL & evaluation, drawn separately, absorbed here per the recorded deviation.
@@ -631,6 +705,11 @@ pins:
       at: govObservability
       do: "Have the platform log every data-preparation, training, testing and release run: who started it, on which identity, and what it read and wrote."
       why: "The log must sit where the job cannot edit it."
+      how:
+        - "Turn on the platform's audit logs for every data preparation, training, evaluation and release run."
+        - "Record who started each run, its identity, and what it read and wrote."
+        - "Send the logs to a store the jobs cannot write to or change."
+        - "Check: pick a released model and find every run that touched it in the logs."
       note: >-
         Every curation, training, evaluation and promotion run is logged by the platform, outside the job's
         own outputs: who started it, on which identity, and what it read and wrote. The lineage record says
@@ -640,6 +719,11 @@ pins:
       at: evaluation
       do: "Keep the benchmarks and backdoor probes where the candidate's authors and the training job can neither read nor change them."
       why: "A gate whose answer key the builders can see or edit passes whatever they want."
+      how:
+        - "Keep benchmarks, red-team prompts and backdoor probes in a store only the evaluation identity can read."
+        - "Let only their owners change them, with versioning on."
+        - "Keep them out of every training job's reach."
+        - "Check: from a training job, try to read the evaluation store and confirm it is refused."
       note: >-
         Benchmark custody: the evaluation sets, red-team prompts and trigger probes sit in a store only the
         evaluation identity reads and only their owners write, outside every training job's reach and

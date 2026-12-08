@@ -789,6 +789,12 @@ pins:
       at: nativeTools->sourceControl
       do: "Give the agent a token that can push a branch to its own app's repository and nothing more: no merge, no release, no production access."
       why: "Only the pipeline deploys, so whatever the agent is talked into stays on a branch."
+      how:
+        - "Create a token for the agent, such as a GitHub App installation token or a fine-grained token, limited to the one app repository."
+        - "Grant only contents write on branches, pull requests and reading check results."
+        - "Protect the main branch so the agent cannot merge, change protection rules or edit pipeline files (CODEOWNERS plus required reviews)."
+        - "Give the agent no cloud credentials that reach app hosting."
+        - "Check: with the agent's token, try to merge a pull request and push to main, and confirm both are refused."
       note: >-
         The agent's git credential reaches one repository and its working branches: clone, push,
         open a pull request, read check results. It cannot merge, change branch protection, edit
@@ -798,6 +804,12 @@ pins:
       at: appOwner->deployGate
       do: "Require the app's named owner to approve each release to production at the deploy gate, after every automated check has passed."
       why: "The person who asked cannot read the code, so someone accountable decides when it may meet real data."
+      how:
+        - "Add an approval step to the deploy gate, such as a protected deployment environment with required reviewers."
+        - "Make the app's named owner the reviewer, and block the requester from approving their own app."
+        - "Show the owner the preview and a release summary: digest, settings, connectors and data class."
+        - "Bind the approval to that release's digest, so any change needs a new approval."
+        - "Check: change a release after approval and confirm the gate asks again."
       note: >-
         Approval bound to one release: its digest, its settings, the connectors and data class it
         asks for. The owner sees the preview and a release summary the pipeline writes, and is not
@@ -807,6 +819,12 @@ pins:
       at: deployGate
       do: "Release each version in stages, for example to a few users first, and keep a one-step way back to the last version that worked."
       why: "A release that misbehaves with real data can then be undone in minutes, for few people."
+      how:
+        - "Release each version to a few users first, through a blue/green switch, canary or feature flag."
+        - "Watch error rates and health checks, and roll back automatically when they fail."
+        - "Keep the last known good version ready to switch back to in one step."
+        - "Hold releases whose checks or approval have expired."
+        - "Check: release a test version that fails its health check and confirm it rolls back."
       note: >-
         Progressive release (a few users first, a blue/green switch with an immediate switch back,
         or a feature flag the owner turns on) with automated rollback on error rates and failed
@@ -816,6 +834,11 @@ pins:
       at: nativeTools
       do: "Run the agent's commands, builds and tests in a sandbox made for one task and destroyed after it, never on a shared machine."
       why: "Generated code and its packages run here first, before any check has looked at them."
+      how:
+        - "Run each agent task in a fresh sandbox, such as a gVisor or Firecracker container, created for that task."
+        - "Give it no host mounts and no cloud credentials."
+        - "Destroy it when the task ends, keeping only the branch it pushed."
+        - "Check: run a command in the sandbox that lists the host filesystem or cloud metadata, and confirm neither is reachable."
       note: >-
         A fresh sandbox per task, enforced from outside the agent, with no host mounts, no cloud
         credentials and nothing kept after the run except the branch it pushed.
@@ -823,6 +846,11 @@ pins:
       at: nativeTools
       do: "Let the build sandbox reach only your AI gateway, your package mirror and the app's own repository."
       why: "Commands the agent runs never pass the gateway, so this list is the only limit on where they go."
+      how:
+        - "Apply a default-deny network policy to the build sandbox."
+        - "Allow only your AI gateway, your package mirror and the app's own repository."
+        - "Run DNS so it resolves only those names."
+        - "Check: from the sandbox, try to reach a public website and a preview environment, and confirm both fail."
       note: >-
         Network policy on the sandbox: the gateway, the mirror and one repository, with name lookups
         limited to that list. No route to previews, App hosting, enterprise data or the internet.
@@ -830,6 +858,12 @@ pins:
       at: sources->registry
       do: "Scan every package at your mirror for malware, look-alike names and names published only days ago, before anyone inside can install it."
       why: "Agents invent package names, and attackers register those names with harmful code."
+      how:
+        - "Route all package installs through a private mirror, such as Artifactory, Nexus or a pull-through cache."
+        - "Turn on malware and typosquat scanning in the mirror."
+        - "Hold package versions published in the last few days until they have a history."
+        - "Block direct access to public registries from the sandbox and pipeline."
+        - "Check: try to install a package name that does not exist publicly and confirm the mirror refuses it."
       note: >-
         Admission scanning at the mirror, with an age rule that holds back versions too new to have
         a history. A name an agent invented and an attacker registered last week fails both.
@@ -837,6 +871,11 @@ pins:
       at: pipeline
       do: "Scan every generated app's code, packages and settings in the pipeline, and stop the release on any serious finding."
       why: "Nobody reads this code, so the scans and tests are the only review it gets."
+      how:
+        - "Add static analysis (SAST), dependency scanning and infrastructure-as-code scanning to the pipeline for every generated app."
+        - "Run the agent's tests and your own baseline tests."
+        - "Fail the pipeline on high or critical findings."
+        - "Check: push a test change with a known vulnerable dependency and confirm the release is blocked."
       note: >-
         Static analysis of the generated code, dependency scanning against known vulnerabilities and
         the tests the agent wrote plus the platform's own. The findings block the release rather
@@ -845,6 +884,11 @@ pins:
       at: pipeline
       do: "Block any commit that contains a password or key, and keep real secrets in your vault where the agent cannot read them."
       why: "Agents paste secrets into code, and a repository is read by many people and tools."
+      how:
+        - "Turn on secret scanning with push protection for every app repository."
+        - "Give the build sandbox no production secrets."
+        - "Use separate test credentials for previews that work nowhere else."
+        - "Check: push a commit containing a test key and confirm the push is blocked."
       note: >-
         Secret scanning on every push, and a build sandbox that holds no production secret to
         paste. Test credentials for previews are separate and worthless outside them.
@@ -852,6 +896,11 @@ pins:
       at: deployGate->appHosting
       do: "Give each app its secrets from your vault when it is released, tied to that app's identity, so no repository ever holds one."
       why: "A secret in code lives as long as the code and travels with every copy of it."
+      how:
+        - "Store each app's secrets in your vault, scoped to that app."
+        - "Inject them at release through the app's identity, or replace them with workload identity where the platform supports it."
+        - "Rotate secrets without code changes."
+        - "Check: search app repositories for secrets and confirm none are found."
       note: >-
         Secrets injected at release from the vault, or replaced by the app's workload identity
         where the platform allows it. Rotating one never needs a change to the code.
@@ -859,6 +908,11 @@ pins:
       at: gateway->provider
       do: "Keep the model provider's key in your AI gateway, so the agent and its sandbox hold no key of their own."
       why: "A key inside the sandbox is a key the agent can be told to print."
+      how:
+        - "Store the model provider's key in your vault, readable only by the AI gateway."
+        - "Have the agent authenticate to the gateway with its own identity."
+        - "Remove any provider key from the agent, sandbox and pipeline."
+        - "Check: search the sandbox environment for provider keys and confirm there are none."
       note: >-
         The gateway calls the provider on a key from the vault; the agent authenticates to the
         gateway as itself and never sees the provider's key.
@@ -866,6 +920,11 @@ pins:
       at: appHosting->orgData
       do: "Give each app its own identity, accepted only by the connectors approved for it; where a connector must act for the signed-in user, exchange the user's sign-in for a token limited to that connector rather than passing it on."
       why: "One app's credential then opens that app's connectors, not every system the platform can reach."
+      how:
+        - "Give each app its own workload identity."
+        - "Configure each approved connector to accept only the identities of apps approved for it."
+        - "Where a connector must act for the user, exchange the user's sign-in for a token scoped to that connector (on-behalf-of or RFC 8693), never forward it."
+        - "Check: call a connector with an app identity that is not approved for it and confirm it is refused."
       note: >-
         Each app's workload identity is accepted only by its approved connectors. Where the
         connector must know the user (the data-access pin needs it to), the app's identity carries
@@ -876,6 +935,11 @@ pins:
       at: appUsers->appHosting
       do: "Put your identity provider in front of every generated app by default, and let in only the people its owner names."
       why: "An app built in an afternoon should never be open to the internet, or to everyone, by accident."
+      how:
+        - "Put your identity provider's sign-in in front of every generated app at the platform level, such as an identity-aware proxy."
+        - "Grant access to groups the owner names, and deny everyone else by default."
+        - "Make opening an app wider a platform team decision."
+        - "Check: open a generated app as a user outside its groups and confirm access is denied."
       note: >-
         Sign-in enforced in front of the app by the platform, not by the app's own code, with access
         granted to groups the owner chooses. Opening an app wider is a platform decision.
@@ -883,11 +947,20 @@ pins:
       at: requester->intake
       do: "Let only staff in groups you approve use the factory, signed in through your identity provider."
       why: "Who may ask for an app is the first decision about what gets built."
+      how:
+        - "Put the factory behind sign-in with your identity provider."
+        - "Grant access to approved groups only."
+        - "Record the requester's identity on each spec and app."
+        - "Check: open the factory as a user outside those groups and confirm access is denied."
       note: Factory access granted to groups, with the requester's identity bound to the spec and the app.
     - mitigation: D3-MFA
       at: appUsers->appHosting
       do: "Require a second sign-in factor for everyone who uses a generated app."
       why: "A stolen password should not open an app that holds company data."
+      how:
+        - "Require multi-factor sign-in in your identity provider for the generated apps' access policy."
+        - "Apply it at the sign-in in front of the apps, not in the apps' own code."
+        - "Check: sign in to a generated app and confirm the second factor is asked for."
       note: >-
         Multi-factor sign-in at the identity provider in front of every app. The owner's approval at
         the deploy gate carries its own pin.
@@ -895,6 +968,11 @@ pins:
       at: appTenant
       do: "Isolate each generated app from other apps and from the factory, for example in its own cloud account: no network route between them and no identity that reaches across."
       why: "One faulty or hostile app then cannot reach another app's data or the tools that built it."
+      how:
+        - "Give each generated app its own isolation boundary, such as a cloud account or project, or a cluster namespace with strict network policy."
+        - "Give it its own network, data store and identity."
+        - "Allow in only sign-in and releases, and out only its approved connectors."
+        - "Check: from one app, try to reach another app and the factory, and confirm both fail."
       note: >-
         One tenant per app: its own isolation boundary (an account, a cluster namespace or an
         equivalent), separate network, separate store and identity. The only paths in are sign-in and the release; the only paths out are its
@@ -903,11 +981,21 @@ pins:
       at: previews
       do: "Run previews on test data in a network with no route to your enterprise systems."
       why: "Code nobody has approved should never meet real records."
+      how:
+        - "Run previews in their own network with no route to enterprise systems."
+        - "Give them their own test data store."
+        - "Replace connectors with stubs in previews."
+        - "Check: from a preview, try to reach an enterprise system and confirm it fails."
       note: Previews reach their own test store and nothing else; a preview that needs a connector gets a stub.
     - mitigation: cap-data-access-governance
       at: appHosting->orgData
       do: "Let an app reach enterprise data only through connectors approved for it, returning only what the signed-in user may see."
       why: "Otherwise each user sees whatever the app itself can read."
+      how:
+        - "Approve connectors per app and per data class, and record them in the app register."
+        - "Make each request carry the signed-in user's identity to the system of record."
+        - "Let the system of record decide what to return from the user's entitlements."
+        - "Check: as a user without access, request a record through the app and confirm it is not returned."
       note: >-
         Connector approval per app and per data class, recorded in the register, and each request
         carrying the user's entitlements to the system of record, which decides what returns.
@@ -915,6 +1003,11 @@ pins:
       at: intake
       do: "Screen the request and every uploaded file for hidden instructions at intake, before they become the spec the agent works from."
       why: "A file anyone wrote can tell the agent to add a back door or send out a secret."
+      how:
+        - "Screen the request text and every uploaded file at intake with a prompt-injection classifier."
+        - "Remove flagged content, or hold the request for the platform team."
+        - "Strip hidden text, comments and metadata from uploaded documents."
+        - "Check: upload a document with hidden instructions and confirm it is flagged."
       note: >-
         Classification of the request and the uploads at the application's input boundary, with
         flagged content removed or the request held for the platform team. A classifier can miss a
@@ -923,6 +1016,11 @@ pins:
       at: pipeline
       do: "Record for every release each package the app contains, and which agent and model version wrote it."
       why: "When a package turns out to be harmful, you can find every app that uses it in minutes."
+      how:
+        - "Generate an SBOM for every release in the pipeline."
+        - "Record the agent, model and template versions that produced the app with it."
+        - "Store both with the signed release, searchable across every app."
+        - "Check: pick a package and find every generated app that contains it."
       note: >-
         A bill of materials kept with each signed release and searchable across every generated
         app, including the agent, model and template versions that produced it.
@@ -930,6 +1028,11 @@ pins:
       at: pipeline->deployGate
       do: "Check each app's settings against your baseline before release: sign-in in front, no public storage, only approved connectors."
       why: "A setting the agent chose can open an app to the world even when its code is clean."
+      how:
+        - "Write a baseline policy for app environments: sign-in in front, no public storage, approved connectors only, logging on."
+        - "Check each app's environment definition against it in the pipeline, with a policy tool such as Open Policy Agent or Checkov."
+        - "Block the release on any failure."
+        - "Check: submit a test app with public storage and confirm the release is blocked."
       note: >-
         A policy check of the environment definition: access, storage, network, connectors, data
         class and logging against an approved baseline. A failure blocks the release.
@@ -937,6 +1040,11 @@ pins:
       at: govObservability
       do: "Keep one record of who asked for each app, what the agent did, what the checks found, who approved and what was released."
       why: "When an app misbehaves you need to know who asked for it and who let it run."
+      how:
+        - "Give each app an id that is carried through the request, spec, agent run, scans, approval and release."
+        - "Record each of those events with that id."
+        - "Store the records where neither the agent nor the requester can change them."
+        - "Check: pick a released app and trace it back to its request and approver."
       note: >-
         The request, the spec, the agent's run, the scan results, the approval and the release,
         correlated per app and kept where neither the agent nor the requester can change them.
@@ -944,6 +1052,11 @@ pins:
       at: govObservability
       do: "Keep a way to take any generated app offline at once and cancel its credentials, without waiting for the factory or a release."
       why: "An app leaking data has to stop in minutes, even when its owner cannot be reached."
+      how:
+        - "Build a platform action that takes any generated app offline at the sign-in in front of it."
+        - "Make it also disable the app's identity and its connector access."
+        - "Use the same action to retire apps at their end date, then archive their data."
+        - "Check: take a test app offline and confirm users and connectors are refused."
       note: >-
         Enforced by the platform at the sign-in in front of the app, its identity and its
         connectors. Retiring an app at its end date uses the same stop, then archives its data.
@@ -951,6 +1064,11 @@ pins:
       at: govObservability
       do: "Look across your cloud accounts and network for apps built with AI outside the factory, and bring each one in or shut it down."
       why: "An app made in a vendor's tool or a personal account has no owner, no checks and no end date."
+      how:
+        - "List cloud accounts, app hosting and prompt-to-app services across your organisation, using cloud inventory and network logs."
+        - "Compare what you find with the register of generated apps."
+        - "For each app not in the register, contact its owner to bring it into the factory or shut it down."
+        - "Repeat monthly."
       note: >-
         Cloud account discovery and network telemetry for app hosting and prompt-to-app services
         the factory did not create (the hosted AI app builder pattern), reconciled against the
@@ -959,6 +1077,12 @@ pins:
       at: govSupplyChain
       do: "Record every generated app with its owner, the data it may touch and an end date, and retire it when the date passes unless the owner renews it."
       why: "Apps outlive the reason, and the people, they were built for."
+      how:
+        - "Keep a register of generated apps: owner, requester, data class, connectors, current release and end date."
+        - "Have the deploy gate refuse releases to apps that are not in it or have expired."
+        - "Pass ownership to the owner's manager when the owner leaves."
+        - "Remind owners before the end date, and retire apps that are not renewed."
+        - "Check: try to release an expired app and confirm the gate refuses it."
       note: >-
         The register of generated apps: owner, requester, data class, connectors, release and end
         date. The deploy gate refuses releases to an app that is not in it or has expired, and
@@ -969,6 +1093,11 @@ pins:
       at: pipeline->previews
       do: "Record each preview with its branch, an owner and an end date when the pipeline creates it, and have a job outside the factory delete it and its credentials when the pull request closes or the date passes."
       why: "A preview nobody deletes keeps its address and its credentials working long after the work is done."
+      how:
+        - "Have the pipeline record each preview with its app, branch, owner and end date when it creates it."
+        - "Run a cleanup job outside the factory that deletes the preview and its credentials when the pull request closes or the date passes."
+        - "Check after each cleanup that the resources and credentials are gone."
+        - "Check: close a test pull request and confirm its preview is deleted."
       note: >-
         What the factory builds for the agent's work outlives the build that made it. Each preview
         is recorded when it is deployed, with its app, branch, owner and end date, and deleted by the
@@ -980,6 +1109,10 @@ pins:
       at: appOwner->deployGate
       do: "Require the owner to sign in to the deploy gate with a phishing-resistant second factor, such as a passkey or security key, before approving a release."
       why: "A stolen password or a code read out over the phone should not be enough to approve a release that reaches company data."
+      how:
+        - "Require a phishing-resistant method, such as a passkey or security key, in your identity provider for the deploy gate."
+        - "Ask for it again at the approval itself, where the gate supports it."
+        - "Check: approve a test release and confirm the passkey or key is asked for."
       note: >-
         The approval crossing's own factor: a phishing-resistant method enforced by the identity
         provider for the deploy gate's sign-in, and, where the gate supports it, asked for again at
