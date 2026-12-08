@@ -9,11 +9,8 @@ import { SURFACE_SITUATION } from "../src/components/patterns/labels";
 import { CloudsBrowser } from "../src/components/cloud/CloudsBrowser";
 import { OnCloud } from "../src/components/cloud/CloudViews";
 import { IncidentWalkthrough } from "../src/components/incidents/IncidentWalkthrough";
-import { cloudProductsFor, cloudSlug, differencesFor, hostedAs, hostingOptionsFor, hostingWords, isManagedTarget, notOfferedFor } from "../src/components/cloud/model";
+import { cloudProductsFor, cloudSlug, differencesFor, hostedAs, hostingOptionsFor, isManagedTarget, notOfferedFor } from "../src/components/cloud/model";
 import { SettingCheck } from "../src/components/enable/SettingCheck";
-import { ControlTable } from "../src/components/enable/ControlTable";
-import { controlGroups } from "../src/components/enable/model";
-import { ChooseBuild } from "../src/components/enable/ChooseBuild";
 import { ProductSettings } from "../src/components/enable/ProductSettings";
 import { componentChoiceIn, dataset, fillsOn, productsForArchetype } from "../src/lib/data";
 import { checkCommandProblem, HOSTING_COMPARE, type ProductStatusEntry } from "../src/lib/types";
@@ -191,11 +188,6 @@ test("on a hosted pattern, where it runs and what it is built with are two choic
         assert.match(html, new RegExp(`data-platform-service="${service.id}"`), `${a.id} on ${p.cloud.short}: the service's record is shown`);
         assert.equal([...html.matchAll(/data-setting-name/g)].length, p.settings.length, `${a.id} on ${p.cloud.short}: one list of settings`);
       }
-      const chooseOnly = renderToStaticMarkup(
-        <ChooseBuild archetype={a} products={products} platform={null} framework={null} host={null} onPickPlatform={() => {}} onPickHost={() => {}} onPickFramework={() => {}} />,
-      );
-      assert.ok(chooseOnly.includes('data-choice="Where it runs"') && !chooseOnly.includes('data-choice="What you build it with"'), `${a.id}: one choice, where it runs`);
-      assert.match(chooseOnly, /data-not-offered="cloudOnPrem"/, `${a.id}: says why it is not offered on-premises`);
       continue;
     }
     // A pattern with no product catalogued yet says so in its deviations, and asks only where it runs and how.
@@ -224,19 +216,6 @@ test("on a hosted pattern, where it runs and what it is built with are two choic
     const [framework] = frameworks;
     const render = (selected: string | null, where: typeof platform | null) =>
       renderToStaticMarkup(<ProductSettings archetype={a} products={products} selected={selected} platform={where} onPick={() => {}} lit={null} onLight={() => {}} />);
-    // The choices are their own step: where it runs, how it is hosted there, what it is built with.
-    const choose = renderToStaticMarkup(
-      <ChooseBuild archetype={a} products={products} platform={null} framework={null} host={null} onPickPlatform={() => {}} onPickHost={() => {}} onPickFramework={() => {}} />,
-    );
-    for (const label of ["Where it runs", "How it is hosted there", "What you build it with"]) assert.ok(choose.includes(`data-choice="${label}"`), `${a.id}: asks "${label}"`);
-    // Each framework is a card that says what it is, so a reader can choose without looking it up.
-    for (const p of frameworks) {
-      if (p.kind !== "tool") continue;
-      assert.match(choose, new RegExp(`data-framework="${p.tool.id}"`), `${a.id}: a card for ${p.tool.id}`);
-      assert.ok(p.tool.builder && choose.includes(esc(p.tool.builder.what)), `${a.id}: ${p.tool.id} says what it is`);
-    }
-    assert.match(choose, /data-hosting-wait/, `${a.id}: hosting waits for a platform`);
-    assert.doesNotMatch(choose, /data-settings=/, `${a.id}: no settings in the step of choices`);
     // Nothing chosen: the settings step says so and shows no table.
     const none = render(null, null);
     assert.match(none, /data-choose-first/);
@@ -254,11 +233,6 @@ test("on a hosted pattern, where it runs and what it is built with are two choic
     assert.match(alone, new RegExp(`data-settings="${platform.id}"`));
     const tagged = platform.settings.filter((st) => st.builtWith).length;
     assert.equal([...alone.matchAll(/data-setting-source="framework"/g)].length, tagged, `${a.id}: ${tagged} framework rows are marked`);
-
-    // The control rows name both products' settings.
-    const table = renderToStaticMarkup(<ControlTable groups={controlGroups(a)} archetype={a} open={null} onOpen={() => {}} products={[platform, framework]} />);
-    const expected = a.mitigations.reduce((n, id) => n + [platform, framework].filter((p) => p.settings.some((st) => st.mitigations.includes(id))).length, 0);
-    assert.equal([...table.matchAll(/data-option-names/g)].length, expected, `${a.id}: each control names the platform's and the framework's settings`);
 
     // The drawing names the chosen framework in the box it fills, and nowhere else.
     const html = page(a.id, `tool=${framework.id}`);
@@ -300,11 +274,6 @@ test("a platform's hosting options are compared on the same rows; a variant keep
       // the managed way of hosting the others has no further choice, and says so.
       if (isManagedTarget(a.id)) {
         assert.equal(options.length, 0, `${where}: the managed pattern has no hosting options of its own`);
-        const note = renderToStaticMarkup(
-          <ChooseBuild archetype={a} products={productsForArchetype(a.id)} platform={product} framework={null} host={null} onPickPlatform={() => {}} onPickHost={() => {}} onPickFramework={() => {}} />,
-        );
-        assert.match(note, /data-hosting-managed/, `${where}: says it is the managed way of hosting`);
-        assert.match(note, /data-self-run="/, `${where}: links to the patterns where you run the agent yourself`);
         continue;
       }
       assert.ok(options.length, `${where}: lists its hosting options`);
@@ -329,23 +298,9 @@ test("a platform's hosting options are compared on the same rows; a variant keep
         if (o.mapped) continue;
         // The variant shows on the page: its own component names and its own settings.
         for (const b of o.bindings ?? []) assert.equal(as.implementation.bindings.find((x) => x.block === b.block)?.service, b.service, `${where} ${o.id}: ${b.block} is renamed`);
-        const html = page(a.id, `cloud=${cloudSlug(product.id)}&host=${o.id}&tool=${product.id}&layout=controls`);
-        assert.equal([...html.matchAll(/data-setting-name/g)].length, as.settings.length, `${where} ${o.id}: the settings step lists the variant's settings`);
+        const html = page(a.id, `cloud=${cloudSlug(product.id)}&host=${o.id}&tool=${product.id}`);
         assert.ok(html.includes(`hosted on ${esc(o.name)}`), `${where} ${o.id}: the page says how it is hosted`);
       }
-      // The choosing step: a card per option and every comparison row, none ranked.
-      const choose = renderToStaticMarkup(
-        <ChooseBuild archetype={a} products={productsForArchetype(a.id)} platform={product} framework={null} host={null} onPickPlatform={() => {}} onPickHost={() => {}} onPickFramework={() => {}} />,
-      );
-      assert.equal([...choose.matchAll(/data-hosting-option="/g)].length, options.length, `${where}: a card per option`);
-      assert.equal([...choose.matchAll(/data-compare-row="/g)].length, HOSTING_COMPARE.length, `${where}: every comparison row`);
-      for (const o of options.filter((x) => x.kind === "managed" && x.pattern)) assert.match(choose, new RegExp(`data-hosting-pattern="${o.pattern}"`), `${where}: ${o.id} links to its pattern`);
-      // The rows are worded for what the pattern hosts, so an agent is named only on an agent pattern.
-      assert.match(choose, new RegExp(`who runs ${esc(hostingWords(a.id).thing)}`), `${where}: says what is hosted`);
-      if (!AGENT_PATTERNS.includes(a.id)) assert.doesNotMatch(choose, /Who runs the agent loop|managed agent service/, `${where}: no agent wording`);
-      // The page compares and does not rank: it says so, and marks no option as the one to pick. (A cell may quote the vendor's own guidance.)
-      assert.match(choose, /Not ranked/, `${where}: says it does not rank`);
-      assert.doesNotMatch(choose, /data-recommended|data-rank/, `${where}: no option is marked as the one to pick`);
     }
   }
 });
@@ -403,9 +358,6 @@ test("pages show names, never identifiers: no control id reaches the text of a p
     for (const q of ["", "tab=overview", "tab=risks", "tab=threats", "tab=threats&threat=T1", "tab=flows", "tab=incidents", "risks=1"]) {
       assert.deepEqual(leak(page(a.id, q)), [], `${a.id} ${q || "enable"}: shows a control id`);
     }
-    const open = renderToStaticMarkup(<ControlTable groups={controlGroups(a)} archetype={a} open={a.mitigations[0]} onOpen={() => {}} />);
-    assert.deepEqual(leak(open), [], `${a.id}: an open control row shows an id`);
-    assert.doesNotMatch(visible(open), /\b(GV|ID|PR|DE|RS|RC)\.[A-Z]{2}\b/, `${a.id}: a category shows its framework code`);
   }
   const wrap = (node: React.ReactNode, path: string, query = "") =>
     renderToStaticMarkup(

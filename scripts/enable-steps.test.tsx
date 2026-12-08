@@ -1,5 +1,5 @@
 /**
- * Enable by component, on every pattern, beside "By control": (1) choose what you are enabling, one
+ * Enable, on every pattern, in three steps: (1) choose what you are enabling, one
  * line per choice with "Compare options" folded under them; (2) the components in data-flow order;
  * (3) one expander per shared service, then Processes. Every step, component and control starts
  * folded. A control folds to what to set or do, with its docs, and opens to how to put it in place:
@@ -20,11 +20,10 @@ import { PatternPage } from "../src/components/patterns/PatternPage";
 import { EnableSteps } from "../src/components/enable/EnableSteps";
 import { ChoiceLines, CompareOptions, firstSentence } from "../src/components/enable/ChooseLines";
 import { ControlLine, controlMarkdown, SettingLine, shortPath, type Lighter } from "../src/components/enable/ControlLine";
-import { asFile, copyable, locationOf, placeName, viaWords } from "../src/components/enable/setting-location";
+import { locationOf, placeName, viaWords } from "../src/components/enable/setting-location";
 import { placementsFor } from "../src/components/enable/model";
 import {
   CONTROL_POINTS,
-  LAYOUTS,
   PROCESSES,
   PROCESS_CONTROLS,
   SHARED_SERVICE,
@@ -35,7 +34,6 @@ import {
   enterpriseSections,
   fillFor,
   flowOrder,
-  layoutFrom,
   recommendedRows,
   risksHere,
   stackChoices,
@@ -120,22 +118,14 @@ function modelFor(arch: Archetype, opts: { cloud?: CloudProduct | null; tool?: s
 
 // --- On every pattern, folded ----------------------------------------------------------------------
 
-test("every pattern's Enable is By component by default, with By control beside it", () => {
-  assert.deepEqual(LAYOUTS.map((l) => l.label), ["By component", "By control"]);
-  assert.equal(layoutFrom(null), "components");
-  assert.equal(layoutFrom("controls"), "controls");
-  assert.equal(layoutFrom(null, "controls"), "controls", "an older ?view=controls");
-  for (const old of ["1", "2", "3", "a", "b", "c", "components"]) assert.equal(layoutFrom(old), "components", `?layout=${old} lands on By component`);
+test("every pattern's Enable is the three steps, with no other layout to switch to", () => {
   assert.equal(dataset.archetypes.length, 21);
   for (const arch of dataset.archetypes) {
-    const html = page(arch.id, "tab=enable");
-    assert.match(html, /data-layout-selector/, `${arch.id}: the selector`);
-    assert.match(html, /data-layout="components"[^>]*>By component</);
-    assert.match(html, /data-enable-steps/, `${arch.id}: By component by default`);
-    assert.doesNotMatch(html, /<section id="controls"/, `${arch.id}: not By control`);
-    const controls = page(arch.id, "tab=enable&layout=controls");
-    assert.match(controls, /<section id="controls"/, `${arch.id}: By control is the controls step`);
-    assert.doesNotMatch(controls, /data-enable-steps/);
+    for (const q of ["", "&layout=controls", "&view=controls"]) {
+      const html = page(arch.id, `tab=enable${q}`);
+      assert.match(html, /data-enable-steps/, `${arch.id}${q}: the three steps`);
+      assert.doesNotMatch(html, /data-layout-selector|By control|<section id="controls"/, `${arch.id}${q}: no By control, an older link included`);
+    }
   }
 });
 
@@ -267,6 +257,7 @@ test("folded, a control lists what to set under the place it is set, each row op
     else assert.ok(text(line).startsWith(loc.literalKey ? loc.key : row.setting.name), `${row.setting.id}: the key or setting leads`);
     if (!row.same) assert.match(line, /aria-expanded="false"[^>]*data-setting-toggle/, `${row.setting.id}: opens to how`);
   }
+  assert.doesNotMatch(html, /data-copy-place/, "no copy per place: each row's snippet is in the row");
   // A control nothing chosen delivers says what to do, from the pin.
   const bare = renderToStaticMarkup(
     <ul>
@@ -315,11 +306,11 @@ test("the copy for an AI agent carries the control, what to do, every setting, i
 test("a setting's place is read from its path: a file and its key, a console and the way to it, or how it is set", () => {
   const base = { id: "x", name: "x", setVia: ["mdm", "adminConsole"], area: "tools", recommended: "true", why: "", mitigations: [], url: "https://example.com", verified: "2026-12-08" } as unknown as ProductSetting;
   const file = locationOf({ ...base, name: "allowManagedMcpServersOnly", where: "managed-settings.json → allowManagedMcpServersOnly" });
-  assert.deepEqual([file.kind, file.label, file.key, file.format], ["file", "managed-settings.json", "allowManagedMcpServersOnly", "json"]);
+  assert.deepEqual([file.kind, file.label, file.key], ["file", "managed-settings.json", "allowManagedMcpServersOnly"]);
   const home = locationOf({ ...base, setVia: ["configFile"], where: "~/.hermes/config.yaml → approvals.mode" });
-  assert.deepEqual([home.kind, home.label, home.format], ["file", "~/.hermes/config.yaml", "yaml"]);
+  assert.deepEqual([home.kind, home.label], ["file", "~/.hermes/config.yaml"]);
   const editor = locationOf({ ...base, setVia: ["adminConsole"], where: "Organization settings › Claude Code › Managed settings → permissions.deny" });
-  assert.deepEqual([editor.kind, editor.label, editor.key, editor.format], ["console", "Organization settings › Claude Code › Managed settings", "permissions.deny", "json"]);
+  assert.deepEqual([editor.kind, editor.label, editor.key, editor.literalKey], ["console", "Organization settings › Claude Code › Managed settings", "permissions.deny", true]);
   const console_ = locationOf({ ...base, name: "MCP servers in Copilot", setVia: ["adminConsole"], where: "Enterprise › AI controls › MCP" });
   assert.deepEqual([console_.kind, console_.label, console_.key], ["console", "Enterprise", "AI controls › MCP"]);
   assert.equal(placeName(console_, "GitHub Copilot"), "GitHub Copilot › Enterprise", "a generic console name carries the product's");
@@ -327,22 +318,6 @@ test("a setting's place is read from its path: a file and its key, a console and
   assert.deepEqual([code.kind, code.fallback, placeName(code, "SDK")], ["code", true, null]);
   assert.equal(viaWords("file", [file as never].map(() => base)), "via MDM or Admin console");
   assert.equal(viaWords("console", [{ ...base, setVia: ["adminConsole"] }]), "");
-});
-
-test("the copy of a file's fixed values is written in the file's own format, and leaves out a value you choose", () => {
-  const base = { id: "x", name: "x", setVia: ["mdm"], area: "tools", why: "", mitigations: [], url: "https://example.com", verified: "2026-12-08" } as unknown as ProductSetting;
-  const rows = [
-    { ...base, where: "managed-settings.json → allowManagedMcpServersOnly", recommended: "true" },
-    { ...base, where: "managed-settings.json → strictPluginOnlyCustomization", recommended: '["hooks", "mcp"]' },
-    { ...base, where: "managed-settings.json → sandbox.network.allowManagedDomainsOnly", recommended: "true" },
-    { ...base, where: "managed-settings.json → allowedMcpServers", recommended: "The approved servers from your MCP registry" },
-    { ...base, where: "managed-settings.json → extraKnownMarketplaces.<name>.autoUpdate", recommended: "false" },
-  ];
-  const entries = rows.flatMap((s) => copyable(s, locationOf(s)) ?? []);
-  assert.deepEqual(entries.map((e) => e.key), ["allowManagedMcpServersOnly", "strictPluginOnlyCustomization", "sandbox.network.allowManagedDomainsOnly"]);
-  assert.deepEqual(JSON.parse(asFile(entries, "json")), { allowManagedMcpServersOnly: true, strictPluginOnlyCustomization: ["hooks", "mcp"], sandbox: { network: { allowManagedDomainsOnly: true } } });
-  assert.equal(asFile(entries.slice(0, 2), "toml"), 'allowManagedMcpServersOnly = true\nstrictPluginOnlyCustomization = ["hooks", "mcp"]\n');
-  assert.equal(asFile(entries.slice(2), "yaml"), "sandbox:\n  network:\n    allowManagedDomainsOnly: true\n");
 });
 
 test("the path in a few words keeps its first part and drops asides", () => {
@@ -465,10 +440,8 @@ test("data/implement: every entry is a row of its product, and the README's rule
 
 test("no tick boxes, done counts or exports on Enable, and nothing wider than a phone", () => {
   for (const arch of dataset.archetypes) {
-    for (const q of ["", "&layout=controls"]) {
-      const html = page(arch.id, `tab=enable${q}`);
-      assert.doesNotMatch(html, /type="checkbox"|data-tick|data-done|data-export|Export Markdown|\d+ \/ \d+ done/, `${arch.id}${q}: no checklist`);
-    }
+    const html = page(arch.id, "tab=enable");
+    assert.doesNotMatch(html, /type="checkbox"|data-tick|data-done|data-export|Export Markdown|\d+ \/ \d+ done/, `${arch.id}: no checklist`);
   }
   for (const arch of [chat, coding, saas]) {
     const sections = modelFor(arch, arch === chat ? { cloud: asShown(aws) } : {});

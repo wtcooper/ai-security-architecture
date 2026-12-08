@@ -3,8 +3,6 @@ import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
-import { EnablePanel } from "../src/components/enable/EnablePanel";
-import { ControlTable } from "../src/components/enable/ControlTable";
 import { PatternPage } from "../src/components/patterns/PatternPage";
 import { PatternRisks } from "../src/components/patterns/PatternPanels";
 import { PatternFinder } from "../src/components/patterns/PatternFinder";
@@ -20,7 +18,7 @@ import { ProductSettings, SettingsTable } from "../src/components/enable/Product
 import { recommendedOf } from "../src/components/enable/SettingParts";
 import { coverageWord } from "../src/components/enable/labels";
 import { baselineNotPinned, controlGroups, controlsDelivered, settingGroups } from "../src/components/enable/model";
-import { controlName, dataset, enablement, isBaseline, productsForArchetype, toolsForArchetype } from "../src/lib/data";
+import { dataset, enablement, isBaseline, productsForArchetype, toolsForArchetype } from "../src/lib/data";
 
 const router = { bfcacheId: "test", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
 const page = (archetypeId: string, query = "") =>
@@ -132,59 +130,6 @@ test("every control in the catalogue has one CSF category, and the Frameworks cr
   }
 });
 
-test("the Enable tab opens as folded steps; a lit control opens the controls, banded by category and numbered as on the drawing", () => {
-  const panel = (arch: (typeof dataset.archetypes)[number], open: string | null) =>
-    renderToStaticMarkup(
-      <EnablePanel archetype={arch} open={open} onOpen={() => {}} onShowDrawing={() => {}} tool={null} focus={null} onPickTool={() => {}} />,
-    );
-  for (const arch of dataset.archetypes) {
-    // At rest: the controls and the settings, each one folded line, and nothing else.
-    const folded = panel(arch, null);
-    // Two steps for what is bought; three for what is hosted, with the choices between the controls and their settings.
-    const hostedPattern = arch.surface === "surfaceCloud";
-    assert.equal([...folded.matchAll(/aria-controls="/g)].length, hostedPattern ? 3 : 2, `${arch.id}: ${hostedPattern ? "three" : "two"} steps`);
-    assert.doesNotMatch(folded, /aria-expanded="true"/, `${arch.id}: every step starts folded`);
-    assert.ok(folded.indexOf('id="controls"') < folded.indexOf('id="tools"'), `${arch.id}: controls, then settings`);
-    if (hostedPattern) assert.ok(folded.indexOf('id="controls"') < folded.indexOf('id="choose"') && folded.indexOf('id="choose"') < folded.indexOf('id="tools"'), `${arch.id}: the choices sit between them`);
-    else assert.doesNotMatch(folded, /id="choose"/, `${arch.id}: nothing to choose beyond the product`);
-    assert.doesNotMatch(folded, /id="control-|role="tab"|data-action|data-built-on/, `${arch.id}: no rows until a step is opened`);
-    // A control lit on the drawing opens the controls step on its row.
-    const html = panel(arch, arch.mitigations[0]);
-    assert.match(html, /id="controls"[^>]*><button[^>]*aria-expanded="true"/, `${arch.id}: controls open`);
-    assert.match(html, /id="tools"[^>]*><button[^>]*aria-expanded="false"/, `${arch.id}: settings stay folded`);
-    for (const g of controlGroups(arch)) assert.match(html, new RegExp(`id="group-${g.id}"`), `${arch.id}: ${g.id} has a band`);
-    assert.equal([...html.matchAll(/id="control-/g)].length, arch.mitigations.length, `${arch.id}: a row per pinned control`);
-    for (const [i, id] of arch.mitigations.entries()) {
-      const row = html.slice(html.indexOf(`id="control-${id}"`));
-      assert.ok(row.slice(0, row.indexOf("</li>")).includes(`>${i + 1}</span>`), `${arch.id}: ${id} is chip ${i + 1}`);
-    }
-    // Nothing is recorded in data/org/controls.yaml, so the rows carry no status column of "Not set".
-    assert.doesNotMatch(html, />Not set</, `${arch.id}: no empty status column`);
-    assert.equal([...html.matchAll(/data-baseline/g)].length, arch.mitigations.filter(isBaseline).length, `${arch.id}: a row says when every AI deployment needs it`);
-  }
-});
-
-test("a control row is one line of reference; what to do and why are in the open row, at every place it is pinned", () => {
-  for (const arch of dataset.archetypes) {
-    const open = arch.mitigations[0];
-    const table = renderToStaticMarkup(<ControlTable groups={controlGroups(arch)} archetype={arch} open={open} onOpen={() => {}} />);
-    assert.equal([...table.matchAll(/data-instruction/g)].length, arch.mitigations.length, `${arch.id}: a row per control`);
-    for (const id of arch.mitigations) assert.ok(table.includes(esc(controlName(id))), `${arch.id}: ${id} is named`);
-    // The instruction is not in the folded rows: only the open one carries what to do and why.
-    const here = arch.pins.mitigations.filter((p) => p.mitigation === open);
-    assert.equal([...table.matchAll(/data-do/g)].length, here.length, `${arch.id}: instructions only in the open row`);
-    for (const pin of here) {
-      assert.ok(table.includes(esc(pin.do)), `${arch.id}: ${pin.mitigation} @ ${pin.at} says what to do`);
-      assert.ok(table.includes(esc(pin.why)), `${arch.id}: ${pin.mitigation} @ ${pin.at} says why`);
-    }
-    // Each category has a plain heading and one sentence on what it is for; the CSF name is the reference beside it.
-    for (const g of controlGroups(arch)) assert.ok(table.includes(esc(g.plain)) && table.includes(esc(g.title)) && table.includes(esc(g.blurb)), `${arch.id}: ${g.id} heading`);
-    assert.equal([...table.matchAll(/data-definition/g)].length, 1, `${arch.id}: one definition, in the open row`);
-    // The open row holds what it takes to put the control in place, and nothing tucked behind a further fold.
-    assert.doesNotMatch(table, /In detail|Reduces here|Delivered by:/, `${arch.id}: no extra detail in the open row`);
-  }
-});
-
 test("every instruction is written for someone who is not a security architect", () => {
   // Words a reader outside security would stop at. The precise term belongs in the note, not in the instruction.
   const JARGON = /\b(IdP|SSO|DLP|egress|harness|brokered|zone-2|TLS|JWT|OAuth|HITL|blast radius|loopback|least[- ]privilege|microVM|exfiltrat\w*|provenance|principal|attestation|CODEOWNERS|introspection|SSRF|ingress|deputy)\b/i;
@@ -200,18 +145,6 @@ test("every instruction is written for someone who is not a security architect",
   }
 });
 
-test("with a tool chosen, each control it covers names that tool's settings", () => {
-  const arch = dataset.archetypes.find((a) => productsForArchetype(a.id).some((p) => p.id === "toolClaudeCode"))!;
-  const product = productsForArchetype(arch.id).find((p) => p.id === "toolClaudeCode")!;
-  const covered = arch.mitigations.filter((id) => optionsFor(product, id).length);
-  assert.ok(covered.length > 3, "the tool delivers several controls");
-  const table = renderToStaticMarkup(<ControlTable groups={controlGroups(arch)} archetype={arch} open={covered[0]} onOpen={() => {}} product={product} />);
-  assert.equal([...table.matchAll(/data-option-names/g)].length, covered.length, "a settings line on every control the tool covers, and only those");
-  const first = optionsFor(product, covered[0])[0];
-  assert.match(table, /data-native-options="toolClaudeCode"/);
-  for (const text of [first.name, first.recommended]) assert.ok(table.includes(esc(text)), `the open row shows "${text.slice(0, 40)}"`);
-});
-
 test("a pattern opens on How it works, with a link to Enable; a tab link opens that tab and a product link opens its settings", () => {
   const arch = dataset.archetypes.find((a) => toolsForArchetype(a.id).length)!;
   const home = page(arch.id);
@@ -225,8 +158,8 @@ test("a pattern opens on How it works, with a link to Enable; a tab link opens t
   assert.deepEqual(labels.slice(0, 5), ["How it works", "Threat model", "Enable", "Data flows", "Incidents"]);
   assert.match(page(arch.id, "tab=threats"), /role="tab"[^>]*aria-selected="true"[^>]*>Threat model/, "the threat model has its own address");
   assert.match(home, new RegExp(`>Risks<span[^>]*>\\s*${arch.risks.length}<`), "the risks are a section of How it works");
-  assert.match(page(arch.id, "tab=enable"), /id="enable-steps"/, "Enable is by component");
-  assert.match(page(arch.id, "tab=enable&layout=controls"), /id="controls"/, "or by control");
+  assert.match(page(arch.id, "tab=enable"), /id="enable-steps"/, "Enable is the three steps");
+  assert.match(page(arch.id, "tab=enable&layout=controls"), /id="enable-steps"/, "an older By control link lands on them too");
   // An old link to the Risks tab lands on How it works.
   assert.match(page(arch.id, "tab=risks"), /role="tab"[^>]*aria-selected="true"[^>]*>How it works/);
   assert.match(page(arch.id, "tab=flows"), /Boundary crossings/);
@@ -241,9 +174,6 @@ test("a pattern opens on How it works, with a link to Enable; a tab link opens t
   const linked = page(arch.id, `tool=${tool.id}`);
   assert.match(linked, /id="enable-steps"/);
   assert.match(linked, new RegExp(`Choose what you’re enabling<span[^>]*>(built with )?${tool.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/'/g, "&#x27;")}<`), "step 1 names the product chosen");
-  const byControl = page(arch.id, `tool=${tool.id}&layout=controls`);
-  assert.match(byControl, /id="tools"/);
-  assert.match(byControl, new RegExp(`id="setting-${tool.id}-|not catalogued row by row`), "by control, the product's settings are open");
 });
 
 test("a pattern page shows its summary and examples in the header; How it works is the overview, the description and three folds", () => {
@@ -391,34 +321,14 @@ test("a pattern read as built on a cloud names every component's service and tha
       assert.match(html, new RegExp(`aria-pressed="true"[^>]*data-cloud="${product.id}"`), `${where}: the switch shows the cloud`);
       assert.doesNotMatch(html, /id="(controls|tools)"[^>]*><button[^>]*aria-expanded="true"/, `${where}: choosing a cloud leaves the steps folded`);
       assert.match(html, /data-legend-cloud/, `${where}: the legend explains the service names`);
-      // The settings step, opened on the cloud, shows that cloud's settings.
-      // On a pattern that offers the layouts by component, the settings step is in the "By control" layout.
-      const settings = page(arch.id, `tool=${product.id}&layout=controls`);
-      assert.match(settings, new RegExp(`data-settings="${product.id}"`), `${where}: the settings step shows the cloud's settings`);
-      // Every pinned control names at least one of the cloud's own settings.
-      const table = renderToStaticMarkup(<ControlTable groups={controlGroups(arch)} archetype={arch} open={null} onOpen={() => {}} product={product} />);
-      assert.equal([...table.matchAll(/data-option-names/g)].length, arch.mitigations.length, `${where}: every control names a setting`);
-      for (const id of arch.mitigations) {
-        const options = optionsFor(product, id);
-        assert.ok(options.length, `${where}: ${id} has a setting`);
-        assert.ok(table.includes(esc(options[0].name)), `${where}: ${id} names ${options[0].name}`);
-      }
+      // A link that names the cloud as the product opens Enable on it.
+      const settings = page(arch.id, `tool=${product.id}`);
+      assert.match(settings, /id="enable-steps"/, `${where}: the product link opens Enable`);
+      // Every pinned control has at least one of the cloud's own settings.
+      for (const id of arch.mitigations) assert.ok(optionsFor(product, id).length, `${where}: ${id} has a setting`);
       // An older link that opened the cloud as a product also sets the page's cloud.
       assert.match(settings, new RegExp(`aria-pressed="true"[^>]*data-cloud="${product.id}"`), `${where}: the older link still chooses the cloud`);
     }
-  }
-});
-
-test("an open control gives each cloud option's place, value and reason", () => {
-  const arch = dataset.archetypes.find((a) => a.id === "archChatAgent")!;
-  const [product] = cloudProductsFor(arch.id);
-  const control = arch.mitigations[0];
-  const html = renderToStaticMarkup(
-    <EnablePanel archetype={arch} open={control} onOpen={() => {}} onShowDrawing={() => {}} tool={null} onPickTool={() => {}} cloud={product} />,
-  );
-  for (const s of optionsFor(product, control)) {
-    assert.match(html, new RegExp(`data-native-options="${product.id}"`));
-    for (const text of [s.name, s.where, s.recommended, s.why]) assert.ok(html.includes(esc(text)), `the open control shows "${text.slice(0, 40)}"`);
   }
 });
 
@@ -457,15 +367,3 @@ test("Reference › Clouds lists every pattern on a cloud and an option for ever
   for (const c of cloudOptionsForControl("D3-OTF")) assert.ok(detail.includes(esc(c.cloud.name)), `the control names ${c.cloud.name}`);
 });
 
-test("Enable is laid out the same way on every pattern, the software factory included: controls, choices, then settings", () => {
-  for (const id of ["archChatAgent", "archSoftwareFactory"]) {
-    const arch = dataset.archetypes.find((a) => a.id === id)!;
-    const [product] = cloudProductsFor(arch.id);
-    const html = renderToStaticMarkup(<EnablePanel archetype={arch} open={arch.mitigations[0]} onOpen={() => {}} onShowDrawing={() => {}} tool={product.id} onPickTool={() => {}} cloud={product} />);
-    assert.match(html, /data-control-table="names"/, id);
-    assert.ok(html.indexOf('id="controls"') < html.indexOf('id="choose"') && html.indexOf('id="choose"') < html.indexOf('id="tools"'), `${id}: controls, choices, then settings`);
-    assert.doesNotMatch(html, /data-layout-switch|Compare layouts/, `${id}: no layout switch`);
-    // The default never reads as the value to set.
-    assert.doesNotMatch(html, /Default: /, id);
-  }
-});

@@ -677,6 +677,12 @@ pins:
       at: state
       do: "Keep shared memory separate for each run, and treat what one step wrote as untrusted when a later step reads it."
       why: "Shared memory is how one agent can steer another."
+      how:
+        - "Key shared memory by run id, in separate namespaces, so no run reads another's."
+        - "Record which agent and step wrote each entry."
+        - "Wrap what earlier steps wrote as quoted data when a later step reads it, never as instructions, and screen it like any outside input."
+        - "Delete a run's memory when the run ends, under your retention rule."
+        - "Check: from one run, query for another run's entries and confirm nothing is returned."
       note: >-
         Shared memory is what lets one branch of the graph steer another. Scoping it per run, and treating
         what a step wrote as untrusted when a later step reads it, is the control.
@@ -684,6 +690,12 @@ pins:
       at: govSupplyChain
       do: "Test behaviour before every change to a model, an instruction or an agent."
       why: "It is the last chance to catch a mistake before it runs unattended for days."
+      how:
+        - "Keep every agent's instructions, model version and tool list in version control, with an owner."
+        - "Write a test suite of whole workflows with expected outcomes, including steps that must be refused."
+        - "Run it in your deployment pipeline on every change to a model, instruction or agent, and block the release when it fails."
+        - "Release to a small share of runs first, and keep the previous version ready to restore."
+        - "Check: change one agent's instructions to break an expected refusal and confirm the pipeline blocks it."
       note: >-
         Behavioural checks in front of every model, prompt or agent change: the last point at which a change
         can be caught before it runs unattended for days.
@@ -691,6 +703,12 @@ pins:
       at: govObservability
       do: "Keep one unchangeable record of which agent decided what, on whose behalf, and what it handed on, and read it while the workflow is still running."
       why: "Agents working together or carrying on by themselves are visible only if someone is looking."
+      how:
+        - "Turn on tracing in the workflow engine and the gateway, with the run id, agent identity and on-whose-behalf on every entry."
+        - "Record each hand-off between agents: who handed what to whom."
+        - "Send traces to an append-only store the agents cannot change."
+        - "Build a live view of running workflows and alert on unusual fan-out or long-running branches."
+        - "Check: follow one finished run from trigger to final write using only the trace."
       note: >-
         The delegation graph has to be legible after the fact and while it runs: which agent decided what, on
         whose behalf, and what it passed to the next one. An append-only trail assembled here from the traces
@@ -700,6 +718,12 @@ pins:
       at: events->harness
       do: "Decide whose access a run uses before it starts: a service account with its own named limits, or access scoped to this one request."
       why: "It must not be a standing power, and it needs an owner for as long as the work lives."
+      how:
+        - "For each trigger source (schedule, webhook, queue), decide whose access its runs use: a service account of its own, or the access of the person the request is for."
+        - "Create a service account per agent and trigger source, and grant it only the named permissions that agent needs."
+        - "Where runs act for a person, exchange that person's token for one scoped to the task and its tools, with a short expiry (OAuth token exchange, RFC 8693)."
+        - "Bind that identity to the run when it starts, and refuse to start a run whose trigger carries no identity."
+        - "Check: start a run from each trigger and confirm in the logs which identity every downstream call used."
       note: >-
         The grant a run carries, bound at ingress: a service principal with its own named scope, or an
         on-behalf-of grant scoped to this request, not a standing power, and governed in the directory for as
@@ -708,6 +732,12 @@ pins:
       at: harness->gateway
       do: "Give the supervisor and each specialist agent its own identity, with short-lived tokens."
       why: "Every step can then be traced to one agent and revoked separately, whether the agents share a process or run as separate services."
+      how:
+        - "Register the supervisor and each specialist agent as its own identity in your identity provider, never one shared identity."
+        - "Issue short-lived tokens to each, from the gateway, a token exchange at your authorization server, or the platform's workload identity."
+        - "Configure the gateway to verify the agent identity on every call."
+        - "Tag every log entry with the agent identity."
+        - "Check: disable one specialist's identity and confirm its next call is refused while the others still work."
       note: >-
         A logical principal per agent (the supervisor and each specialist, never one shared identity) with
         short-lived tokens (minted at the gateway, exchanged at the authorization server per run, or
@@ -719,6 +749,12 @@ pins:
       at: harness->gateway
       do: "Make sure agents hold no keys of their own for network calls: each step gets a short-lived, narrow credential, for example one your gateway issues."
       why: "A key an agent holds can be copied out of its context or its journal and used long after the step."
+      how:
+        - "Remove every long-lived model or tool key from the agent's code, images and environment."
+        - "Have the gateway or authorization server issue a short-lived token per run or call, scoped to the tools it needs."
+        - "Use the platform's workload identity or a token exchange to get that token, and keep any remaining secret in a vault."
+        - "Set token lifetimes to minutes and rotate the vault's secrets automatically."
+        - "Check: copy a token from a run, wait past its expiry, and confirm it is refused."
       note: >-
         Credentials issued at step time, short-lived and scoped; agents hold none for network calls.
         Minted or injected per call by the AI gateway (as drawn), a token exchange (RFC 8693) at the
@@ -728,6 +764,12 @@ pins:
       at: gateway
       do: "Check every tool call outside the agents (which agent, which tool, which arguments), and make every consequential write idempotent, so a replayed step cannot run it twice."
       why: "The check sits outside the agents, so they cannot argue their way round it."
+      how:
+        - "Write policy rules per tool: which agents may call it, and with which arguments."
+        - "Enforce them outside the agents on every call, at the gateway, in the tool service, or in a policy engine such as Open Policy Agent or Cedar."
+        - "Give every consequential write an idempotency key, such as the workflow step id, and have the tool or gateway refuse a repeat."
+        - "Refuse by default when no rule matches, and log every decision."
+        - "Check: replay a completed step and confirm the write does not happen twice."
       note: >-
         A policy decision on every tool call (agent, tool, arguments) outside the loop: at the gateway, in the
         tool service, or in a policy engine either calls (Open Policy Agent, Cedar). Replay safety comes from
@@ -738,6 +780,11 @@ pins:
       at: gateway->internalTools
       do: "Run each tool on the calling agent's own task-sized access."
       why: "No single step should be able to use everything the whole workflow can reach."
+      how:
+        - "List the actions and records each specialist's step needs."
+        - "Give each specialist a task-scoped grant with only those, and run tools on that grant, not the workflow's whole reach."
+        - "Remove admin, delete and bulk-export permissions unless a step needs them."
+        - "Check: from one specialist, call a tool action that belongs to another and confirm it is refused."
       note: >-
         Each tool runs on the calling specialist's own task-scoped grant: only the actions and records
         its step needs, never the workflow's whole reach.
@@ -745,6 +792,11 @@ pins:
       at: orchestration->subagents
       do: "When the supervisor hands work to a specialist, give the specialist a token for that task only, never the supervisor's own credentials."
       why: "Handing down full access spreads privilege instead of delegating it."
+      how:
+        - "At every hand-off, exchange the supervisor's token for a new one at your authorization server (OAuth token exchange, RFC 8693)."
+        - "Scope the new token to the specialist and its task, with a short expiry."
+        - "Never pass the supervisor's own credentials to a specialist."
+        - "Check: inspect a specialist's token and confirm its audience and scope are narrower than the supervisor's."
       note: >-
         Authority narrows where it is handed down: a specialist receives tokens scoped to its task, never the
         supervisor's credentials; delegation that does not narrow is privilege distribution.
@@ -752,6 +804,12 @@ pins:
       at: gateway
       do: "Set rate and budget ceilings at your AI gateway that count every model and tool call in a run."
       why: "A workflow that keeps re-planning then hits a ceiling instead of running on."
+      how:
+        - "Set a token, call and cost ceiling per run at the AI gateway, counting every agent's model and tool calls."
+        - "Set daily budgets per workflow and per requester."
+        - "Stop the run when a ceiling is reached, rather than only alerting."
+        - "Add a separate step or time limit in the workflow engine for work that never passes the gateway."
+        - "Check: give a test run a tiny ceiling and confirm it is stopped there."
       note: >-
         Rate and budget ceilings on the crossing: every model and remote tool call any agent makes counts
         against the run's budget, so a loop that keeps re-planning hits the ceiling. Work that never crosses,
@@ -760,6 +818,12 @@ pins:
       at: gateway
       do: "Screen returned records, web content and the original request at your AI gateway before any agent reads them."
       why: "Messages between agents and shared memory do not pass through the gateway, so they are not covered here."
+      how:
+        - "Turn on input screening at the AI gateway for the initiating request and everything tools return."
+        - "Use a prompt-injection classifier and your content filters before any agent reads that content."
+        - "Block or strip flagged content, and mark the rest as data, not instructions."
+        - "Screen messages between agents and shared memory reads separately, since they never pass the gateway."
+        - "Check: put a known injection string in a test record and confirm it is flagged."
       note: >-
         Returned record and web content is classified at the crossing before it reaches any agent's
         context, and the initiator's request text on its first crossing, before the model reads it.
@@ -768,6 +832,11 @@ pins:
       at: state
       do: "Remove sensitive data from what steps write to the workflow's journal."
       why: "The journal outlives the workflow, and every agent writes to it."
+      how:
+        - "List the data that must not be stored in the journal: secrets, card numbers, personal data you do not need."
+        - "Add a redaction step before results are written to the journal, covering every agent."
+        - "Store references to sensitive records instead of their contents where you can."
+        - "Check: run a test step that returns a fake card number and confirm the journal holds it masked."
       note: >-
         Redaction on what steps may journal, because the journal outlives the process, and every writer is in
         scope, the specialists included.
@@ -775,6 +844,11 @@ pins:
       at: state
       do: "Check content before it enters the search index, and keep the index separate for each run."
       why: "A poisoned document in the index steers every agent that reads it."
+      how:
+        - "Accept content into the search index only from approved sources, with the source recorded on each entry."
+        - "Scan new content for injected instructions and hidden text before it is indexed."
+        - "Scope the index per run, or filter every query to the run's own documents."
+        - "Check: index a test document with hidden instructions and confirm it is flagged or refused."
       note: >-
         Per-run index scoping and ingest trust on what enters the corpus: the answer to a poisoned index,
         distinct from scoping what a step may read.
@@ -782,6 +856,12 @@ pins:
       at: internalTools->orgData
       do: "Require approval before writes that matter: pause the step and resume only on an approval for that exact action."
       why: "The bigger the possible damage, the more the pause is worth."
+      how:
+        - "List the writes that matter: payments, deletions, external messages, changes to records of record."
+        - "Make the workflow engine pause the step before each one and ask a named approver."
+        - "Bind the approval to the exact action and arguments, so a changed action needs a new approval."
+        - "Time out unanswered approvals as refused, and log every decision."
+        - "Check: trigger a consequential write and confirm the step waits for approval."
       note: >-
         An approval gate on consequential writes, sized to the blast radius. The engine suspends the step and
         resumes only on an approval bound to the exact action and workflow state: see the escalation
@@ -790,6 +870,11 @@ pins:
       at: internalTools->orgData
       do: "Limit reads to what the workflow's own access allows, not everything the service could reach."
       why: "The service can usually reach far more than any one piece of work needs."
+      how:
+        - "Make every data tool check the run's grant before it fetches."
+        - "Filter queries in the data layer to what that grant allows, for example with row-level security."
+        - "Do not let a tool fall back to its own broader service access."
+        - "Check: run the workflow for a user without access to a record and confirm the record is not returned."
       note: >-
         Reads scoped to the workflow's grant rather than the service's reach: the same entitlement filter the
         siblings enforce on this edge.
@@ -797,6 +882,11 @@ pins:
       at: localTools
       do: "Run code the agents write only in a sandbox that is thrown away after each task, never in a process an agent runs in."
       why: "Generated code can do anything the process it runs in can do."
+      how:
+        - "Run code the agent writes in a sandbox such as a gVisor or Firecracker container, never in the agent's own process."
+        - "Create a fresh sandbox for each task, with its own filesystem, and destroy it when the task ends."
+        - "Give the sandbox no credentials, and limit its CPU, memory, time and network."
+        - "Check: run code in the sandbox that reads the agent's environment variables and confirm none are visible."
       note: >-
         Generated code runs only in the sandbox (an isolated runtime with its own filesystem and network, torn
         down per task), never in a process an agent runs in.
@@ -804,6 +894,12 @@ pins:
       at: govSupplyChain
       do: "Register every agent and tool before it can run or be offered, and use that register as your inventory."
       why: "An agent nobody registered is an agent nobody can switch off."
+      how:
+        - "Keep a register of every agent and tool in the workflow, in version control, with an owner for each."
+        - "Require a reviewed change to add an agent or tool, or widen what it may do."
+        - "Generate the gateway's and engine's allow-lists from the register, so anything unlisted is refused."
+        - "Use the register as your inventory, and remove entries nothing has used for a quarter."
+        - "Check: start an agent that is not registered and confirm it cannot call anything."
       note: >-
         Admission for agents and tools. Nothing runs or is offered by default, and in a multi-agent graph the
         registry is also the inventory: an agent nobody registered is an agent nobody can revoke. The gateway
@@ -812,11 +908,22 @@ pins:
       at: govObservability
       do: "Have a stop that works while a workflow is running."
       why: "These workflows run for days."
+      how:
+        - "Build a stop that cancels a running workflow, and all its branches, through the workflow engine."
+        - "Make it also disable the agents' identities and revoke their tokens."
+        - "Give a named on-call group access to it, and write it into your incident runbook."
+        - "Check: stop a long-running test workflow and confirm every branch halts."
       note: A stop that works mid-flight, because these processes run for days.
     - mitigation: cap-mcp-tool-integrity
       at: harness->gateway
       do: "Check each tool's description against the fingerprint you approved before any agent is offered it, and again after every update."
       why: "A tool whose description changes after approval can quietly redirect the agents."
+      how:
+        - "When you approve an MCP server, record a hash of each tool's name, description and input schema."
+        - "Have the gateway compare each tool definition with that hash before the model is offered it."
+        - "Refuse and alert on any tool whose definition changed, until it is reviewed and its hash updated."
+        - "Repeat the check after every server update."
+        - "Check: change a tool's description on a test server and confirm the gateway refuses it."
       note: >-
         Tool definitions reach the harness's MCP client through the gateway's brokerage, and each is checked
         against the content hash pinned at admission before any agent's model is offered it: a definition
@@ -825,6 +932,12 @@ pins:
       at: localTools
       do: "Set network rules for the whole agent workload: the sandbox reaches only your AI gateway and package mirror, and the agents' own code reaches a named list."
       why: "Commands and downloads do not pass through the gateway, so these rules are the only limit on where they go."
+      how:
+        - "Apply a default-deny outgoing network policy to the whole agent workload, sandbox included."
+        - "Allow the sandbox to reach only the AI gateway and your package mirror."
+        - "Allow the agent's own code to reach a named list of hosts, through an egress proxy that logs each request."
+        - "Block cloud metadata addresses and internal admin networks."
+        - "Check: from the sandbox, try to reach a public website and confirm it is refused and logged."
       note: >-
         Network policy on the whole harness workload, not just the sandbox: the sandbox reaches only the AI
         gateway and the package mirror, and the in-process handlers' own calls reach a named allowlist. Shell
@@ -834,6 +947,12 @@ pins:
       at: sources->registry
       do: "Scan every package for malware and look-alike names at your package mirror before it is made available inside."
       why: "Agents install packages by themselves, and a bad one runs inside your environment."
+      how:
+        - "Route all package installs through a private mirror, such as Artifactory, Nexus or a pull-through cache."
+        - "Turn on malware and typosquat scanning in the mirror for every package proxied in."
+        - "Block flagged packages, and hold newly published versions for a short cooling-off period."
+        - "Block direct access to public registries from build and agent workloads."
+        - "Check: try to install a known test-malware package and confirm the mirror blocks it."
       note: >-
         Admission scanning at the mirror: malware and typosquat checks on everything proxied in from a
         public source, before anything inside can pull it. The registered embodiment of artifact
@@ -842,6 +961,12 @@ pins:
       at: orchestration->subagents
       do: "Fix before the run starts the most each agent may do, in your identity provider and gateway, and refuse any new tool, target or account a step finds along the way until someone adds it to the run."
       why: "An agent that can widen its own reach mid-run has no limit except its own judgement."
+      how:
+        - "Before the run, set in your identity provider and gateway the tools and resources each agent may use."
+        - "Make hand-offs only narrow a credential, never widen it."
+        - "Refuse any server, tool or account a step discovers during the run until a person adds it."
+        - "Alert the run's owner when a step asks for something outside its scope."
+        - "Check: have a test step try a tool outside its scope and confirm it is refused."
       note: >-
         The ceiling is set outside the agents, before the run: each agent's identity holds only its own
         tools and resources, a handover can only narrow a credential, never widen it, and a server, tool
@@ -851,6 +976,12 @@ pins:
       at: state
       do: "Encrypt the journal and the stores behind it with a key you manage, and encrypt what each step writes before it leaves the agent where the engine allows it."
       why: "The journal keeps every result a step returned, credentials included, for as long as the workflow's history is kept."
+      how:
+        - "Turn on encryption with a customer-managed key for the workflow engine's history, the memory store and the index."
+        - "Allow use of the key only to the workflow's own roles."
+        - "Where the engine supports a payload codec or custom serializer, encrypt step results in the agent before the engine stores them."
+        - "Rotate the key on a schedule."
+        - "Check: read a stored step result directly from the engine's database and confirm it is encrypted."
       note: >-
         Customer-managed keys on the durable engine's history, the memory store and the index, with use of
         the key limited to the workflow's roles, so revoking the key cuts off the journal. Where the engine

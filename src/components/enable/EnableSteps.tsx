@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Enable by component, on every pattern, beside "By control" (EnablePanel): three numbered steps,
+ * Enable, on every pattern: three numbered steps,
  * every one folded at first so the reader sees the steps they will follow, and every component
  * and control in them folded too.
  *
@@ -14,7 +14,7 @@
  *
  * Every expander is the same, and every control in it the same ControlLine, in steps 2 and 3:
  * folded to what to set or do, opened to how to put it in place. The steps are the numbered folds
- * of "By control" (Step.tsx). Every choice sets the state the address carries.
+ * of Step.tsx. Every choice sets the state the address carries.
  *
  * Hovering a component, a chip or a risk lights it on the drawing. Pressing a chip keeps the
  * control lit and rides in the address; a chip picked on the drawing opens its step, the component
@@ -35,40 +35,13 @@ import {
   enterpriseSections,
   fillFor,
   firstSectionOf,
-  LAYOUTS,
   recommendedRows,
-  type EnableLayout,
   type Fill,
   type Section,
 } from "./component-model";
 import { ProductPills } from "./ProductSettings";
 import { placementsFor } from "./model";
 import { Step, StepCount } from "./Step";
-
-// --- The selector ----------------------------------------------------------------------------
-
-export function LayoutSelector({ layout, onLayout }: { layout: EnableLayout; onLayout: (layout: EnableLayout) => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5" data-layout-selector>
-      <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">Layout</span>
-      <div role="group" aria-label="How Enable is laid out" className="inline-flex flex-wrap rounded-lg border border-line bg-paper p-0.5">
-        {LAYOUTS.map((l) => (
-          <button
-            key={l.id}
-            type="button"
-            aria-pressed={layout === l.id}
-            onClick={() => onLayout(l.id)}
-            title={l.hint}
-            className={`rounded-md px-2 py-1 text-[12px] font-semibold transition-colors sm:px-2.5 sm:text-[12.5px] ${layout === l.id ? "bg-ink text-white" : "text-ink-2 hover:text-ink"}`}
-            data-layout={l.id}
-          >
-            {l.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 // --- Lighting the drawing ----------------------------------------------------------------------
 
@@ -131,6 +104,7 @@ function Expander({
   expanded,
   onExpand,
   archetype,
+  onChoose,
 }: {
   section: Section;
   isOpen: boolean;
@@ -144,6 +118,7 @@ function Expander({
   expanded: Set<string>;
   onExpand: (key: string) => void;
   archetype: Archetype;
+  onChoose?: () => void;
 }) {
   return (
     <li className="group" data-enable-section={s.id} data-section-kind={s.kind} data-open={isOpen || undefined}>
@@ -183,6 +158,7 @@ function Expander({
               section={s.title}
               pattern={archetype.title}
               places={placementsFor(archetype.id, c.id).steps}
+              onChoose={onChoose}
             />
           ))}
         </ul>
@@ -235,7 +211,7 @@ export function EnableSteps({
   const picked = tool ? products.find((p) => p.id === tool) : undefined;
   const platform = built ? (cloud ?? (picked?.kind === "cloud" ? picked : null)) : null;
   const framework = built && picked?.kind === "tool" ? picked : null;
-  // One it buys: the product open, or the first one switched on, else the first, as "By control" picks it.
+  // One it buys: the product open, or the first one switched on, else the first.
   const product = built ? undefined : (picked ?? products.find((p) => adoptionFor(p.id).status === "enabled") ?? products[0]);
 
   const sections = useMemo(() => {
@@ -335,6 +311,15 @@ export function EnableSteps({
     },
   };
 
+  // Nothing chosen on a pattern the organisation hosts: an open control offers to go to step 1.
+  const chooseFirst =
+    built && !platform && !framework
+      ? () => {
+          if (!isOpen("choose")) toggleStep("choose");
+          requestAnimationFrame(() => document.getElementById("enable-choose")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+        }
+      : undefined;
+
   const fillOf = (s: Section): ReactNode => (s.fill ? <FillText fill={s.fill} /> : null);
   const list = (step: StepKey, items: Section[]) => (
     <ul className="divide-y divide-line rounded-xl border border-line bg-paper" data-section-list={step}>
@@ -352,6 +337,7 @@ export function EnableSteps({
           expanded={expanded}
           onExpand={toggleControl}
           archetype={archetype}
+          onChoose={chooseFirst}
         />
       ))}
     </ul>

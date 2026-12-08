@@ -605,6 +605,12 @@ pins:
       at: events->planner
       do: "Decide whose access each run uses before it starts: a service account with its own named limits, or the access of the person the request is for, scoped to the task and set to expire."
       why: "Every action the agent takes is taken on that access, so it sets the limit on what a run can reach."
+      how:
+        - "For each trigger source (schedule, webhook, queue), decide whose access its runs use: a service account of its own, or the access of the person the request is for."
+        - "Create a service account per agent and trigger source, and grant it only the named permissions that agent needs."
+        - "Where runs act for a person, exchange that person's token for one scoped to the task and its tools, with a short expiry (OAuth token exchange, RFC 8693)."
+        - "Bind that identity to the run when it starts, and refuse to start a run whose trigger carries no identity."
+        - "Check: start a run from each trigger and confirm in the logs which identity every downstream call used."
       note: >-
         Whose authority a run carries, established at ingress before the loop runs: a service principal with
         its own named scope, or the on-behalf-of grant attached to the message. It is the identity every
@@ -615,6 +621,12 @@ pins:
       at: govSupplyChain
       do: "Keep a catalogue of the actions the agent may take, and add an action only through a reviewed change."
       why: "The agent can then do only what you admitted, not whatever the model thinks of."
+      how:
+        - "Keep a catalogue of the actions the agent may call, in version control, with an owner, purpose and risk level for each."
+        - "Require a reviewed pull request, approved by someone other than the author, to add or widen an action."
+        - "Generate the gateway's allow-list from the catalogue, so anything not listed is refused."
+        - "Review the catalogue each quarter and remove actions no run has used."
+        - "Check: call an action that is not in the catalogue and confirm the gateway refuses it."
       note: >-
         Actions exist because the catalogue admitted them, not because a model named them. Admission is a
         change-time decision made here; the gateway enforces the resulting catalogue per call.
@@ -622,6 +634,12 @@ pins:
       at: govSupplyChain
       do: "Test the agent's behaviour before every change to its model, instructions or actions, and keep the instructions under version control with an owner."
       why: "Nobody watches a run, so there is no later moment to notice that a change was wrong."
+      how:
+        - "Keep the agent's instructions, model version and action list in version control, with a named owner."
+        - "Write a test suite of real tasks with expected outcomes, including tasks the agent must refuse."
+        - "Run the suite in your deployment pipeline on every change to the model, instructions or actions, and block the release when it fails."
+        - "Release changes to a small share of runs first, and keep the previous version ready to restore."
+        - "Check: change the instructions to break one expected refusal and confirm the pipeline blocks the release."
       note: >-
         Behavioural checks in front of every model, prompt or catalogue change (the system instruction
         versioned, reviewed and owned like the catalogue it governs), because with nobody watching a run there
@@ -630,6 +648,12 @@ pins:
       at: gateway->internalTools
       do: "Run each tool with only the actions and records that request needs, on the access the run was given before it started."
       why: "The agent's own standing access is far wider than any one request."
+      how:
+        - "List the actions and record types each tool needs for the agent's tasks."
+        - "Give each tool a role with only those permissions, on the identity the run was given, never a broad service account of its own."
+        - "Pass the requester's scoped token through to the tool where it acts for a person, so the tool's own access checks apply."
+        - "Remove admin, delete and bulk-export permissions unless a task needs them."
+        - "Check: from a test run, try an action outside the role and confirm the tool refuses it."
       note: >-
         Each tool runs least-privilege on the access the D3-APA pin fixed for the run: only the
         actions and records this request needs, never the agent's standing access. That access is
@@ -640,6 +664,12 @@ pins:
       at: internalTools->orgData
       do: "Require an operator's approval for actions that are costly or cannot be undone, and keep those approvals rare."
       why: "The approver must not be the person who benefits. Below the threshold, be able to reverse an action instead."
+      how:
+        - "List actions that cost money or cannot be undone, such as refunds over a threshold, deletions or external messages."
+        - "Route those through an approval step that pauses the run and asks a named operator, never the requester."
+        - "Set thresholds so approvals stay rare enough to be read, and make cheaper actions reversible instead."
+        - "Time out unanswered approvals as refused, and log every decision with the approver."
+        - "Check: trigger an action over the threshold and confirm the run waits for approval."
       note: >-
         An approval gate keyed to irreversibility and value, rare enough to be read; below it, reversal rather
         than review. The approver is the operator on the drawing, reached through the approval channel, never the
@@ -649,6 +679,12 @@ pins:
       at: gateway
       do: "Check every action before it runs, at a point outside the agent such as your AI gateway: this action, this record, this amount."
       why: "Allow it only if both the requester and the agent are permitted, never if just one of them is."
+      how:
+        - "Write policy rules per action: which records, which amounts and which identities may call it."
+        - "Enforce them at a point outside the agent, such as the AI gateway or a policy engine like Open Policy Agent it calls on every request."
+        - "Decide each call on both the requester's grant and the agent's own identity, allowing only what both permit."
+        - "Refuse by default when no rule matches, and log every decision."
+        - "Check: call an allowed action with a record or amount outside the rule and confirm it is refused."
       note: >-
         A per-invocation policy decision (this action, this record, this value, now) rather than a
         session-time grant, made on the intersection of the requester's grant and the agent's own
@@ -660,6 +696,12 @@ pins:
       at: planner->gateway
       do: "Give each agent its own identity that can be revoked, and check it at the gateway on every call."
       why: "You can then tell which agent did what and cut one off without stopping the others."
+      how:
+        - "Register each agent as its own workload or client in your identity provider."
+        - "Issue it credentials from that identity, such as workload identity tokens or a client certificate, never a shared key."
+        - "Configure the gateway to verify the agent's identity on every call and refuse unknown or revoked ones."
+        - "Tag every log entry with the agent identity."
+        - "Check: disable the agent's identity and confirm its next call is refused."
       note: >-
         A distinct, revocable workload identity per agent, verified at the gateway on every call, so
         actions are attributable and separately revocable.
@@ -667,16 +709,33 @@ pins:
       at: internalTools->orgData
       do: "Limit every lookup to the account being worked on, and check entitlement before fetching."
       why: "The agent should never be able to read another customer's records."
+      how:
+        - "Make every data tool take the account or case id as a required parameter."
+        - "Check in the tool, before fetching, that the run's identity is entitled to that account."
+        - "Filter queries to that account in the data layer, for example with row-level security, not by asking the model."
+        - "Refuse requests that name no account or several."
+        - "Check: ask the agent about another customer's account and confirm nothing is returned."
       note: Entitlement-filtered retrieval scoped to the account under discussion, enforced before fetching.
     - mitigation: AML.M0031
       at: stateRetrieval
       do: "Keep the agent's memory separate for each case, with no reads across cases."
       why: "One case's content could otherwise steer another's."
+      how:
+        - "Key the agent's memory store by case id, in separate namespaces, collections or tables."
+        - "Give each run access only to its own case's namespace, enforced by the store, not the prompt."
+        - "Delete or archive a case's memory when the case closes, under your retention rule."
+        - "Check: from one case, query for content written in another and confirm nothing is returned."
       note: "Case-scoped memory with hard boundaries: no cross-case reads, ever."
     - mitigation: D3-CH
       at: planner->gateway
       do: "Make sure the agent's own code holds no long-lived key: every call it makes carries a short-lived credential scoped to that call or run, for example one your gateway issues."
       why: "The agent's own code then holds no lasting key to leak."
+      how:
+        - "Remove every long-lived model or tool key from the agent's code, images and environment."
+        - "Have the gateway or authorization server issue a short-lived token per run or call, scoped to the tools it needs."
+        - "Use the platform's workload identity or a token exchange to get that token, and keep any remaining secret in a vault."
+        - "Set token lifetimes to minutes and rotate the vault's secrets automatically."
+        - "Check: copy a token from a run, wait past its expiry, and confirm it is refused."
       note: >-
         Expiring credentials per call or run, however they are issued: minted or injected per call by the AI
         gateway, a token exchange (RFC 8693) at the authorization server per run or tool audience, the
@@ -686,11 +745,23 @@ pins:
       at: gateway
       do: "Set quotas and cost ceilings at your AI gateway."
       why: "They stop a runaway run before the spending and the actions happen."
+      how:
+        - "Set a token and cost ceiling per run at the AI gateway, so one run cannot loop without end."
+        - "Set daily and monthly budgets per agent and per requester."
+        - "Stop the run when a ceiling is reached, rather than only alerting."
+        - "Alert the owner at 80% of a budget."
+        - "Check: give a test run a tiny ceiling and confirm it is stopped there."
       note: Quotas and cost ceilings on the crossing, before token spend and action volume are committed.
     - mitigation: cap-agent-egress-control
       at: localTools
       do: "Set network rules for the whole agent workload: the sandbox reaches only your AI gateway and package mirror, and the agent's own code reaches a named list."
       why: "Commands and downloads do not pass through the gateway, so these rules are the only limit on where they go."
+      how:
+        - "Apply a default-deny outgoing network policy to the whole agent workload, sandbox included."
+        - "Allow the sandbox to reach only the AI gateway and your package mirror."
+        - "Allow the agent's own code to reach a named list of hosts, through an egress proxy that logs each request."
+        - "Block cloud metadata addresses and internal admin networks."
+        - "Check: from the sandbox, try to reach a public website and confirm it is refused and logged."
       note: >-
         Network policy on the whole harness workload, not just the sandbox: the sandbox reaches only the AI
         gateway and the package mirror, and the in-process handlers' own calls reach a named allowlist. Shell
@@ -700,6 +771,12 @@ pins:
       at: gateway
       do: "Screen returned records, web content and the triggering request at your AI gateway before the model reads them."
       why: "Any of them can carry instructions, and whoever wrote the request cannot be trusted about it."
+      how:
+        - "Turn on input screening at the AI gateway for the triggering request and for everything tools return."
+        - "Use a prompt-injection classifier, and content filters for your policy, on web pages, records and emails before the model reads them."
+        - "Block or strip flagged content, and mark the rest as data, not instructions."
+        - "Log every detection with its source."
+        - "Check: put a known injection string in a test record and confirm it is flagged before the model sees it."
       note: >-
         Returned records and web content are classified at the crossing before they re-enter the loop's
         context, and the trigger payload on its first crossing, before the model reads it: whoever
@@ -708,17 +785,34 @@ pins:
       at: govObservability
       do: "Record every action with its reasoning, inputs and identity where the agent can add entries but cannot change them."
       why: "It is the only account of what an unattended agent did."
+      how:
+        - "Turn on tracing for every run: each model call, tool call, input, output and the identity used."
+        - "Send traces to a store the agent can write to but not change or delete, such as an append-only log or your SIEM."
+        - "Keep the run id on every entry so one run can be followed end to end."
+        - "Set retention and access rules for the traces, which hold business data."
+        - "Check: pick a finished run and replay its actions from the trace alone."
       note: >-
         Every action with reasoning, inputs and identity, written where the agent can append and cannot amend.
     - mitigation: cap-agent-kill-switch
       at: govObservability
       do: "Have a stop that also revokes the agent's identity and does not need a software release."
       why: "You need to stop it in seconds, not at the next deploy."
+      how:
+        - "Build a stop control that halts all running and queued runs of an agent, without a software release."
+        - "Make it also disable the agent's identity and revoke its tokens, so a run already in flight cannot carry on."
+        - "Give a named on-call group access to it, and write it into your incident runbook."
+        - "Test it on a schedule."
+        - "Check: press the stop during a test run and confirm the run halts and its next call is refused."
       note: A halt that also revokes the agent's identity, and does not require a deploy.
     - mitigation: cap-retrieval-grounding-checks
       at: stateRetrieval
       do: "Check content before it enters the case index, and keep each customer's content separate inside it."
       why: "A poisoned document in the index steers every later run that reads it."
+      how:
+        - "Accept content into the case index only from approved sources, with the source recorded on each entry."
+        - "Scan new content for injected instructions and hidden text before it is indexed."
+        - "Keep each customer's content in its own partition, and filter every query to the current customer."
+        - "Check: index a test document with hidden instructions and confirm it is flagged or refused."
       note: >-
         Ingest trust on what enters the case index and per-tenant isolation inside it: the answer to a
         poisoned index, distinct from scoping what a read may return.
@@ -726,6 +820,12 @@ pins:
       at: planner->gateway
       do: "Check each tool's description against the fingerprint you approved before the model is offered it, and again after every update."
       why: "A tool whose description changes after approval can quietly redirect the agent."
+      how:
+        - "When you approve an MCP server, record a hash of each tool's name, description and input schema."
+        - "Have the gateway compare each tool definition with that hash before the model is offered it."
+        - "Refuse and alert on any tool whose definition changed, until it is reviewed and its hash updated."
+        - "Repeat the check after every server update."
+        - "Check: change a tool's description on a test server and confirm the gateway refuses it."
       note: >-
         Tool definitions reach the harness's MCP client through the gateway's brokerage, and each is checked
         against the content hash pinned at admission before the model is offered it: a definition changed
@@ -734,6 +834,12 @@ pins:
       at: sources->registry
       do: "Scan every package for malware and look-alike names at your package mirror before it is made available inside."
       why: "The agent installs packages by itself, and a bad one runs inside your environment."
+      how:
+        - "Route all package installs through a private mirror, such as Artifactory, Nexus or a pull-through cache."
+        - "Turn on malware and typosquat scanning in the mirror for every package proxied in."
+        - "Block flagged packages, and hold newly published versions for a short cooling-off period."
+        - "Block direct access to public registries from build and agent workloads."
+        - "Check: try to install a known test-malware package and confirm the mirror blocks it."
       note: >-
         Admission scanning at the mirror: malware and typosquat checks on everything proxied in from a
         public source, before anything inside can pull it. The registered embodiment of artifact
@@ -742,6 +848,11 @@ pins:
       at: localTools
       do: "Run code the agent writes only in a sandbox that is thrown away after each task, never inside the agent's own process."
       why: "Generated code can do anything the process it runs in can do."
+      how:
+        - "Run code the agent writes in a sandbox such as a gVisor or Firecracker container, never in the agent's own process."
+        - "Create a fresh sandbox for each task, with its own filesystem, and destroy it when the task ends."
+        - "Give the sandbox no credentials, and limit its CPU, memory, time and network."
+        - "Check: run code in the sandbox that reads the agent's environment variables and confirm none are visible."
       note: >-
         Generated code runs only in the sandbox (an isolated runtime with its own filesystem and
         network, torn down per task), never in the harness's own process.
@@ -749,6 +860,12 @@ pins:
       at: gateway
       do: "Limit at your AI gateway how many calls each requester's runs and each trigger source can make per minute, counted on the identity the run carries."
       why: "Anyone who can file a request or send a webhook can otherwise start runs faster than any single run's ceiling notices."
+      how:
+        - "Make every run carry an identity: the requester's grant, or the trigger source's own service account."
+        - "Set a rate, burst and concurrency limit at the AI gateway per requester and per trigger source."
+        - "Refuse runs and calls over the limit with HTTP 429."
+        - "Refuse to start runs from a source that has no identity of its own."
+        - "Check: fire a webhook repeatedly from a test source and confirm runs are refused past the limit."
       note: >-
         Rate, burst and concurrency limits keyed on the identity bound at the trigger: the requester's
         grant or the source's own service account. The per-run ceiling bounds one run; this bounds how

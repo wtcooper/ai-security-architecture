@@ -512,6 +512,12 @@ export interface MitigationPin {
   do: string;
   /** Why, in one or two plain sentences: what goes wrong without it. */
   why: string;
+  /**
+   * How to put it in place on any product, as numbered steps: what Enable shows before a platform
+   * is chosen, and wherever no product setting delivers the control. Plain sentences, one action
+   * each, no product names unless as an example; the last is a check where one can be made.
+   */
+  how?: string[];
   /** The precise version, for an architect: what the control does at this spot and what it does not. */
   note?: string;
   /**

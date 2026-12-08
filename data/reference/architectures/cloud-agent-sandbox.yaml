@@ -608,6 +608,12 @@ pins:
       at: sandbox
       do: "Run every task in a fresh sandbox that is controlled from outside, blocks everything it does not explicitly allow, and is destroyed afterwards."
       why: "The model inside is the one being contained. Use the strongest sandbox the task can run in, and test whether it can be escaped."
+      how:
+        - "Choose the strongest isolation the task can run under: a microVM such as Firecracker or Kata, a user-space kernel such as gVisor, or a hardened container."
+        - "Create a fresh sandbox for every task from a clean image, and destroy it when the task ends."
+        - "Deny by default from outside the sandbox: no extra Linux capabilities, a seccomp profile, a read-only root filesystem and no host mounts."
+        - "Run the sandbox as a non-root user with CPU, memory, disk and time limits."
+        - "Check: run known escape tests inside a sandbox, such as reading host paths or the container socket, and confirm each fails."
       note: >-
         The inner wall: a fresh sandbox per rollout, enforced from outside it, denying whatever it does not
         grant, and destroyed after. The technique is the platform's (container, user-space kernel, virtual
@@ -617,6 +623,12 @@ pins:
       at: sandbox
       do: "Limit the sandbox hosts' network to the services a run needs, with a second, independent network layer behind that and no route from one host to another."
       why: "This is the second wall, built to hold if the sandbox itself fails."
+      how:
+        - "Put the sandbox hosts in their own network segment."
+        - "Allow outgoing traffic only to the services a run needs, with a default-deny policy, such as Kubernetes network policy."
+        - "Add a second, independent layer behind it: cloud security groups or firewall rules, or VLANs and firewalls on premises."
+        - "Block traffic between sandbox hosts, and to cloud metadata addresses."
+        - "Check: from a sandbox, try to reach another host and a public address, and confirm both fail at each layer."
       note: >-
         The second wall, built to hold if the first has fallen: the host network reaches only the
         services the run needs, a second, independent layer behind that (cloud security groups or
@@ -627,6 +639,11 @@ pins:
       at: sandbox
       do: "Do not let tasks that must stay apart share a machine, processor cores or cache, and schedule them by trust group."
       why: "Tasks sharing hardware can signal to each other through it."
+      how:
+        - "Group tasks by trust level, and label nodes for each group."
+        - "Use node labels, taints and affinity rules so tasks from different groups never share a host."
+        - "Turn off simultaneous multithreading, or pin tasks to whole cores, where groups must not leak timing to each other."
+        - "Check: list the tasks on each host and confirm they all belong to one group."
       note: >-
         Hardware memory isolation between rollouts is the baseline; it does not stop timing channels, so rollouts
         that must not communicate do not share a host, cores or cache; shared storage is not a
@@ -635,6 +652,12 @@ pins:
       at: localTools
       do: "Give each task one short list of places it can reach: the offline copy of the web, your package mirror and the platform services it needs, with name lookups limited to that list."
       why: "One model got out through an unrestricted name lookup. An offline copy of the web keeps the list short; where a task needs the live web, its domains go on the list and nothing else does."
+      how:
+        - "Write one allow-list per run: the offline web copy, your package mirror and the platform services it needs."
+        - "Run a DNS resolver inside the run that answers only names on that list and only the record types they need."
+        - "Enforce the same list in two independent places, such as network policy and an egress firewall."
+        - "Log and alert on every refused connection or lookup."
+        - "Check: from a sandbox, look up and connect to a name not on the list, and confirm both fail."
       note: >-
         The rollout's whole egress list: the offline web, the mirror and the platform services it needs.
         DNS resolves inside the run to that list and the record types it needs, enforced at two independent
@@ -643,6 +666,11 @@ pins:
       at: localTools->registry
       do: "Make the package mirror read-only to tasks, and make sure no task can use it to reach anything outside, for example by filling it in advance with remote fetching off."
       why: "A mirror tasks can write to becomes a message board between them, and its outside fetching a way to the internet."
+      how:
+        - "Make the package mirror read-only to sandboxes."
+        - "Fill it in advance with the packages runs need, and turn remote fetching off, or allow pull-through only for a list of packages and versions."
+        - "Refuse any request for a package outside that list without fetching from outside."
+        - "Check: from a sandbox, request a package that is not in the mirror and confirm the mirror refuses it and makes no outside request."
       note: >-
         Installs only: the mirror is read-only to a rollout, and its remote-repository fetching is
         not a route a rollout can steer. Common ways: a mirror populated in advance with remote
@@ -653,12 +681,22 @@ pins:
       at: registry
       do: "Scan and pin everything on its way into the mirror, on a system the tasks cannot reach."
       why: "Whatever enters the mirror is what every task installs."
+      how:
+        - "Load packages into the mirror only through an ingest job on a network that sandboxes cannot reach."
+        - "Scan each package for malware and known vulnerabilities in that job, and block findings."
+        - "Pin each package by version and hash."
+        - "Check: feed the ingest job a test malicious package and confirm it is blocked."
       note: >-
         What enters the mirror is scanned and pinned on the way in, by a tier the rollout cannot reach.
     - mitigation: D3-AA
       at: localTools->platform
       do: "Give each task a short-lived token limited to the calls it needs, and have every platform service check it."
       why: "A task should not be able to call services it has no use for."
+      how:
+        - "Issue each task a short-lived workload token, such as a projected service account token, scoped to the calls it needs."
+        - "Configure every platform service to verify that token and its scope on each call."
+        - "Make tokens expire when the task ends."
+        - "Check: replay a finished task's token and confirm it is refused."
       note: >-
         A short-lived workload token per rollout, verified by every platform service it reaches and
         scoped to the calls that rollout needs, absorbed by those services per the recorded deviation.
@@ -666,6 +704,11 @@ pins:
       at: inference
       do: "Let only the inference service and the trainer read the model's files; give tasks a sampling interface and nothing on disk."
       why: "The model's files are the most valuable thing here, and the tasks run right beside them."
+      how:
+        - "Store model files where only the inference service's and trainer's identities can read them."
+        - "Expose the model to tasks only through a sampling API."
+        - "Mount no model files into sandboxes."
+        - "Check: from a sandbox, try to read the model storage path and confirm it fails."
       note: >-
         Weights are read by the inference tier and the trainer only; a rollout reaches a sampling API and
         nothing on disk.
@@ -673,6 +716,11 @@ pins:
       at: graders
       do: "Keep the task checks and scoring models unreadable and unwritable from inside a sandbox, and let graders read a task's result without being able to change it."
       why: "A model rewarded for scores will study and tamper with its grader if it can."
+      how:
+        - "Run graders and reward models outside the sandboxes, on storage sandboxes cannot reach."
+        - "Give graders read-only access to a task's end state."
+        - "Keep the task checks out of every sandbox image."
+        - "Check: from a sandbox, try to read or change the task checks and confirm it fails."
       note: >-
         Task checks and reward models are unreadable and unwritable from a sandbox, and the graders read
         a rollout's end state without being able to change it.
@@ -680,6 +728,12 @@ pins:
       at: govObservability
       do: "Send every task's record, and the host's monitoring under it, off the host to a store no task can reach."
       why: "Agents have silenced alerts and switched off monitors they could get to."
+      how:
+        - "Record every task's full trajectory: actions, tool calls and outputs."
+        - "Collect host telemetry, such as process and network events, with an agent outside the sandbox."
+        - "Ship both off the host as they happen, to a store no sandbox can reach or change."
+        - "Alert when a host stops sending telemetry."
+        - "Check: stop the log agent on a test host and confirm the alert fires."
       note: >-
         Every trajectory and the host telemetry under it, shipped off the host to a store no rollout can
         reach: agents have suppressed alerts and disabled monitors they could touch.
@@ -687,6 +741,11 @@ pins:
       at: govObservability
       do: "Stop a run automatically on serious-risk activity, enforced by the orchestrator from outside every sandbox."
       why: "Widening anything afterwards is a person's decision."
+      how:
+        - "Define serious-risk events: escape attempts, refused egress spikes, attempts to touch monitoring."
+        - "Have the orchestrator stop the whole run automatically when one fires, from outside every sandbox."
+        - "Require a named person to approve any widening of limits before the run resumes."
+        - "Check: trigger a test event and confirm the run stops."
       note: >-
         Serious-risk activity stops the run automatically, enforced by the orchestrator from outside every
         sandbox; widening anything afterwards is a person's decision.
@@ -694,6 +753,12 @@ pins:
       at: govSupplyChain
       do: "Before a run, red-team the sandbox, the host network and the platform services, and let the findings decide whether the run goes ahead."
       why: "The walls are software, so test them the way the model will."
+      how:
+        - "Before each run, red-team the sandbox, the host network and the platform services, with people, automated attack runs or both."
+        - "Give the testers the infrastructure source, and host access where you need to test the second wall."
+        - "Repeat the automated attack runs on every change to the sandbox or network rules."
+        - "Block the run until serious findings are fixed or accepted by a named owner."
+        - "Check: confirm the latest test report is newer than the last change to the walls."
       note: >-
         Containment red teaming before a run, by people, by automated or agent-driven attack runs,
         or both, with the automated runs repeated on every change to the walls. In the tests this
@@ -704,6 +769,11 @@ pins:
       at: researcher->orchestrator
       do: "Limit who can start, change and stop runs to named research groups, signed in through your identity provider."
       why: "A run spends compute and puts a model in contact with tools and data, so starting one is a privileged act."
+      how:
+        - "Sign in to the orchestrator only through your identity provider, with local cluster accounts turned off."
+        - "Grant access to start, change and stop runs to named research groups, never individuals or shared accounts."
+        - "Review group membership on your usual access-review cycle."
+        - "Check: try to start a run as a user outside those groups and confirm it is refused."
       note: >-
         Access to the orchestrator and the run namespace granted to groups from the identity provider, never
         to individuals or shared accounts, with local cluster accounts off. The run specification and its egress

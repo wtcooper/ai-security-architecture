@@ -687,6 +687,12 @@ pins:
       at: endUser->entry
       do: "Sign every user in through your identity provider at your own front end, and bind each session to that person before it reaches the agent service."
       why: "A shared service account would make every action look like it came from nobody in particular."
+      how:
+        - "Sign users in to your own front end through your identity provider."
+        - "Bind each agent session to the signed-in person before it is created, and never take the user from a field the caller sends."
+        - "Pass the user to the agent service as a delegated identity where the service supports it, such as an on-behalf-of token."
+        - "Do not rely on a header the service does not validate as proof of the user."
+        - "Check: try to start a session for another user by changing the request, and confirm it is refused."
       note: >-
         Our identity provider admits the end user to our front end, and the identity binding decides who
         the session runs for. The user is carried to the service as a delegated identity where the
@@ -695,6 +701,12 @@ pins:
       at: aiGateway->internalTools
       do: "Decide at your own gateway which tool servers and tools each agent may reach, and on whose access."
       why: "The agent's definition says what it wants to use. Your gateway is where you decide what it may."
+      how:
+        - "At your gateway, list per agent identity which tool servers and which tools it may reach."
+        - "Make tool calls carry the user's delegated access where the tool supports it."
+        - "Refuse any server or tool not on the agent's list."
+        - "Keep the service's own tool settings as a second layer, not the only one."
+        - "Check: from an agent, call a tool not on its list and confirm your gateway refuses it."
       note: >-
         Which servers, which tools and whose access, decided per agent identity at our gateway. The
         service's own tool settings are a second layer that the next definition can change.
@@ -702,6 +714,12 @@ pins:
       at: aiGateway->internalTools
       do: "Have your gateway refuse any write that matters unless it carries a person's approval for that exact action, shown to them in your own application."
       why: "The service's own approval prompts are a useful second layer, but your gateway is the one place you control."
+      how:
+        - "List the writes that matter: payments, deletions, external messages, changes to records of record."
+        - "Show the person the exact action and values in your own application, and record their approval bound to that action."
+        - "Have your gateway refuse those writes unless they carry a matching approval."
+        - "Turn on the service's per-tool approval setting as a second layer, knowing some runtimes ignore it."
+        - "Check: have an agent attempt a consequential write without approval and confirm your gateway refuses it."
       note: >-
         Our gateway owns the gate: a consequential write is refused unless it carries an approval bound
         to the exact action and arguments, shown to the approver through our front end. The service's
@@ -711,6 +729,12 @@ pins:
       at: agentDef->managedRuntime
       do: "Register and review every agent definition before your pipeline deploys it, and let nobody create agents in the account by hand."
       why: "Anyone with the right role can otherwise create an agent that nobody knows about."
+      how:
+        - "Keep every agent definition in version control, reviewed before merge."
+        - "Deploy definitions only from your pipeline, and give only the pipeline's identity rights to create or update agent resources."
+        - "Remove those rights from people, including administrators, outside break-glass."
+        - "Compare the cloud's agent inventory with your register each week."
+        - "Check: try to create an agent by hand in the console and confirm it is refused."
       note: >-
         Every definition registered and reviewed before deploy, with create and update rights on agent
         resources held by the pipeline's identity alone. The cloud's own agent inventory is the
@@ -719,6 +743,12 @@ pins:
       at: agentDef->managedRuntime
       do: "Release definitions as fixed versions: test each one against attacks, send a small share of traffic first where the service allows it, and keep rollback to one switch."
       why: "A change to the definition changes what the agent does for everyone at once."
+      how:
+        - "Publish each definition as a fixed version, never edit one in place."
+        - "Run an adversarial test suite against each new version before it serves users, and block on failure."
+        - "Send a small share of traffic to the new version first where the service can split traffic."
+        - "Keep rollback a single pointer change to the previous version."
+        - "Check: confirm whether the endpoint follows the latest version by default, and pin it if it does."
       note: >-
         Immutable versions, adversarial evaluation before the serving pointer moves, a canary where the
         service splits traffic, and rollback as a pointer change. Check per service whether the endpoint
@@ -727,6 +757,12 @@ pins:
       at: managedRuntime
       do: "Keep each connector's credential in a managed store, tied to one named tool or server, and pass the signed-in user's access through wherever the tool supports it."
       why: "A credential that every agent and every user shares gives each of them the same reach."
+      how:
+        - "Store each connector's credential in the service's credential store, or your cloud secrets manager referenced by the service."
+        - "Tie each credential to one named tool or server, so it cannot be sent anywhere else."
+        - "Where the tool supports it, use per-user delegated access (OAuth for each user) instead of one shared connection."
+        - "Make sure no credential value appears in the agent's instructions or the model's context."
+        - "Check: inspect a session's trace and confirm no credential value appears in it."
       note: >-
         Connector credentials are held in a managed store (the service's own connection or
         credential store, or the cloud's secrets manager referenced by the service) and attached at
@@ -736,6 +772,11 @@ pins:
       at: managedRuntime
       do: "Write rules for each tool in the definition: refuse by default, always ask on tools that matter, and lock any minimum settings the platform lets an administrator fix."
       why: "Rules the service checks before a tool runs are the only ones that also cover its built-in tools and hosted connectors."
+      how:
+        - "In the agent definition, set each tool's rule: refuse by default, allow the safe ones, always ask for the ones that matter."
+        - "Where the platform has administrator floors a builder cannot lower, set them."
+        - "Send custom tools through your own gateway, since the service's rules may cover only its own tool gateway."
+        - "Check: call a tool set to refuse and confirm the service blocks it."
       note: >-
         Per-tool rules evaluated by the service before a built-in or connector call executes, with
         administrator floors a builder cannot lower where the platform has them. On some services the
@@ -745,6 +786,11 @@ pins:
       at: memory
       do: "Keep each user's and each session's memory apart in your stores, and decide on purpose what the agent may remember and for how long."
       why: "Shared memory lets one person's content shape another person's answers, and a planted instruction returns in every later session."
+      how:
+        - "Scope memory by user and by session on the store, or the service's memory resource in your account."
+        - "Decide what the agent may keep in long-term memory, and set a retention period and a deletion process."
+        - "Let users see and delete what is remembered about them, where the service allows."
+        - "Check: from one user's session, ask about another user's earlier session and confirm nothing is returned."
       note: >-
         Memory scope by user and session, set on the store or the service's memory resource in our
         account, with retention and deletion decided separately from the life of a session. What the
@@ -753,6 +799,11 @@ pins:
       at: managedRuntime
       do: "Set limits on each session's length, steps and cost in the service, and keep running totals in your own application."
       why: "A new session resets a limit set per session, so it is not a ceiling for the whole organisation."
+      how:
+        - "Set the service's per-session limits: duration, steps, tokens or cost, where it has them."
+        - "Keep running totals per user and per day in your own application, since a new session resets per-session limits."
+        - "Set a cloud budget with alerts on the account that hosts the agent."
+        - "Check: give a test session a tiny limit and confirm the service stops it."
       note: >-
         Run limits the service enforces on each session (duration, iterations, tokens or cost where it
         has them) plus cumulative limits in our application and cloud budgets on the account, because a
@@ -761,6 +812,12 @@ pins:
       at: managedRuntime
       do: "Review what the provider runs that you cannot inspect before rollout: how sessions are kept apart, which features are still in preview and where prompts and data are processed. Check again on a schedule."
       why: "Being in your account does not make the service yours to inspect. Preview features and global processing can sit outside the terms you rely on."
+      how:
+        - "Read the service's shared responsibility statement and list what the provider runs that you cannot inspect."
+        - "Find which features you use are in preview and so outside the service terms."
+        - "Confirm where prompts and data are processed, including model deployments outside your region."
+        - "Confirm what your customer-managed key covers and what it does not."
+        - "Record the findings with an owner and repeat the review each year or when the service changes."
       note: >-
         The provider's loop, isolation and data handling are assured by assessment, not drawn. For a
         cloud service the questions are specific: the shared responsibility statement for the service,
@@ -771,6 +828,11 @@ pins:
       at: nativeTools
       do: "Confirm that each session's built-in tools run in their own sandbox, and switch off the shell, code and computer-use tools an agent does not need."
       why: "Code that runs beside the agent can read what the agent holds, including its credentials."
+      how:
+        - "Confirm from the provider's documentation that each session's built-in tools run in their own sandbox."
+        - "Check that the code interpreter is not shared across a project, and the shell does not run as the same user as the agent."
+        - "Turn off shell, code and computer-use tools in the definition for agents that do not need them."
+        - "Check: list each agent's enabled tools and confirm each one is needed."
       note: >-
         One sandbox per session around the built-in tools is the provider's to supply and ours to
         confirm, per tool: a code interpreter shared across a project, or a shell that runs as the same
@@ -779,6 +841,12 @@ pins:
       at: nativeTools
       do: "Set the network rules for the built-in tools: no public internet by default, and a short list of sites where web search or fetch is needed."
       why: "Built-in tools and hosted connectors do not pass your gateway, so these rules are the only limit on where they send data."
+      how:
+        - "Turn on the service's private network mode, or put it on a delegated subnet."
+        - "Set outbound rules so built-in tools have no public internet by default."
+        - "Where web search or fetch is needed, allow only a short list of sites."
+        - "Find out which traffic the rules do not cover, such as model calls or web tools on the provider's own network."
+        - "Check: from a session, ask the agent to fetch a site not on the list and confirm it fails."
       note: >-
         Network rules on the service, authored by us and enforced by the provider: the private network
         mode, security groups or firewall rules on the delegated subnet, and the service's own outbound
@@ -788,6 +856,12 @@ pins:
       at: managedRuntime->vendorTools
       do: "Switch on only the tools and connectors each agent needs in its definition, name the tool servers it may use, and review the definition like code."
       why: "Connectors the provider hosts never pass your gateway, so the definition is the only limit on them."
+      how:
+        - "In each agent definition, turn on only the tools and connectors it needs."
+        - "For each remote tool server, list the allowed tools explicitly; an empty list admits everything the server exposes."
+        - "Use cloud policy to restrict tool types and endpoints for the whole account where the platform allows."
+        - "Review definitions like code."
+        - "Check: confirm no remote server in any definition has an empty allowed-tool list."
       note: >-
         Per-tool enablement and an explicit list of allowed tools for each remote server. An empty list
         admits whatever the server exposes, now and later. Cloud policy can restrict tool types and
@@ -796,6 +870,11 @@ pins:
       at: managedRuntime->aiGateway
       do: "Have the service sign in to your gateway and stores with its managed cloud identity, using short-lived tokens, and store no key or password for those paths."
       why: "A stored key can be copied and used for as long as it lives. A short-lived token expires quickly and its identity can be switched off."
+      how:
+        - "Give the agent a managed cloud identity."
+        - "Configure your gateway and stores to accept short-lived tokens for that identity, with your gateway as the audience."
+        - "Delete any key or password the agent used for those paths."
+        - "Check: search the agent definition and its settings for stored keys and confirm there are none."
       note: >-
         The credential on the path into our systems is a token the cloud issues to the agent's managed
         identity, with our gateway as its audience. No secret is created, stored or rotated by us. The
@@ -804,6 +883,11 @@ pins:
       at: aiGateway
       do: "Screen tool results at your gateway before they go back to the agent, including records from your own systems, and switch on the service's own screening for what your gateway never sees."
       why: "Many people wrote those records, and content from hosted connectors and web tools never passes your gateway."
+      how:
+        - "Turn on input screening at your gateway for tool results, including records from your own systems, before they go back to the agent."
+        - "Use a prompt-injection classifier and your content filters."
+        - "Turn on the service's own guardrail settings for content your gateway never sees, such as hosted connectors and web tools."
+        - "Check: return a record containing a known injection string and confirm it is flagged."
       note: >-
         Tool content returned through our gateway is classified there before it goes back to a loop we
         cannot see. Content from hosted connectors, web tools and our own stores does not cross it; the
@@ -813,6 +897,12 @@ pins:
       at: govObservability
       do: "Send the agent's traces and the cloud audit log to stores in your own account, join them with your gateway's record, and limit who may read them."
       why: "Tracing is often off until you switch it on, and traces hold prompts and tool results that need the same care as the data itself."
+      how:
+        - "Turn on the cloud audit log for the agent service, and the agent's own tracing."
+        - "Send both to stores in your own account under your retention rules."
+        - "Join them with your gateway's log by session or request id."
+        - "Limit who can read traces, since they hold conversation content."
+        - "Check: follow one session from the audit log to its trace and gateway entries."
       note: >-
         Two records, both in our account: the cloud audit log for who created, changed or invoked the
         service, and the agent's traces for what it did. Joined with the gateway's record and kept under
@@ -821,6 +911,12 @@ pins:
       at: govObservability
       do: "Make sure you can stop an agent in minutes: disable its cloud identity, stop its running sessions, take its version out of service and stop your own code handling its requests."
       why: "Rolling back to an older version only affects new sessions."
+      how:
+        - "Write a runbook to stop an agent: disable its cloud identity and role assignments, stop running sessions, and take its version out of service."
+        - "Include stopping your own code from sending it requests."
+        - "Find out whether a running session keeps its token until expiry, and how long that is."
+        - "Rehearse the runbook and time it."
+        - "Check: run it on a test agent and confirm it stops within minutes."
       note: >-
         The stop for a cloud service is mostly identity: disable or remove the agent's identity and its
         role assignments, then stop sessions and remove the version. Rehearse it, because on some
@@ -829,6 +925,11 @@ pins:
       at: entry->managedRuntime
       do: "Allow only your application's own cloud identity to call the agent, through the cloud's access policy, and switch off key access on the service."
       why: "An access key can be copied and used from anywhere. A cloud identity can be limited, logged and switched off."
+      how:
+        - "In the cloud's access policy on the agent resource, allow only your application's workload identity to invoke it, scoped to one agent where possible."
+        - "Turn off key-based access on the service."
+        - "Strip any fields callers could use to override the model, tools or skills per request."
+        - "Check: call the agent with another identity, and with a key, and confirm both are refused."
       note: >-
         The cloud's access policy on the agent resource names who may invoke it: the application's
         workload identity, at the scope of one agent where the platform allows. Key-based access is
@@ -838,6 +939,11 @@ pins:
       at: managedRuntime
       do: "Give each agent its own cloud identity with only the roles it needs, and do not let agents share one project or service identity."
       why: "With one shared identity you cannot tell agents apart in the logs or switch one off without stopping them all."
+      how:
+        - "Give each agent its own cloud identity, not a shared project or default service account."
+        - "Assign only the roles that agent needs."
+        - "Have your gateway and stores verify that identity on each call."
+        - "Check: list each agent's identity and roles, and confirm none shares an identity with another."
       note: >-
         A distinct cloud identity per agent, issued and held by the cloud's identity service with no
         secret for us to keep. It starts with no access; every role is one we assign. Our gateway and
@@ -847,6 +953,11 @@ pins:
       at: entry->managedRuntime
       do: "Make sure the service cannot be called from outside your network with a stolen credential: close its public access and reach it privately, or put it inside a service perimeter where it has no private endpoint."
       why: "Most of these services are open to the internet until you change it, so a stolen credential works from anywhere."
+      how:
+        - "Turn off public network access on the agent service."
+        - "Create a private endpoint in your network as the only way in, with a policy limiting which identities may use it."
+        - "Where the service has no private endpoint, put it inside a service perimeter instead."
+        - "Check: call the service from outside your network with a valid credential and confirm it is refused."
       note: >-
         No way in from the internet: public network access disabled on the service and a private
         endpoint in our network as the only way in (a private endpoint or interface endpoint, where
@@ -860,6 +971,10 @@ pins:
       at: managedRuntime->aiGateway
       do: "Connect the service to your network through private endpoints or a subnet you delegate to it, and let it reach your gateway and stores only."
       why: "Without a private path the service reaches only what is open to the internet, which pushes teams to expose internal tools."
+      how:
+        - "Connect the service to your network through a delegated subnet or a private interface, set when you create it if the service requires."
+        - "Apply network rules that allow only your gateway and stores."
+        - "Check: from a session, try to reach a host on your network outside the rules and confirm it fails."
       note: >-
         The service's outbound side placed on our network (network injection into a delegated subnet, or
         a private interface the provider attaches), with network rules that allow the gateway and the
@@ -869,6 +984,12 @@ pins:
       at: memory
       do: "Encrypt the agent's conversations, memory, files and search index with keys you manage in your own key service."
       why: "You can then withdraw the key to cut off access. Check for each service what your key does not cover."
+      how:
+        - "Create a key in your key management service for the agent's stores."
+        - "Turn on customer-managed keys for conversations, memory, files and the search index, at creation if the service requires."
+        - "Find what the key does not cover, such as session working files or metadata, and record it."
+        - "Limit use of the key to the agent's roles, and rotate it on a schedule."
+        - "Check: confirm each store shows your key as its encryption key."
       note: >-
         Customer-managed keys on the stores or on the service's memory resource. Coverage has gaps that
         differ by service: session working files, metadata and environment values are commonly outside
@@ -877,6 +998,11 @@ pins:
       at: internalTools->orgData
       do: "Limit what a lookup can return to what the signed-in user is entitled to see, enforced where the data is stored."
       why: "Otherwise the agent can reveal anything its own identity can reach."
+      how:
+        - "Pass the signed-in user's identity to every lookup."
+        - "Filter results where the data is stored, with its own permissions or row-level security."
+        - "Do not let tools fall back to the agent's broader access."
+        - "Check: search as a user without access to a record and confirm it is not returned."
       note: >-
         Reads scoped to the user's own entitlements at the store, not to the agent's identity. The
         agent's identity bounds which stores it can reach at all; the user's access bounds what a query
@@ -885,6 +1011,11 @@ pins:
       at: memory
       do: "Give the agent's identity access to its own stores and no others, and filter knowledge searches by what the asking user may see."
       why: "An index built from many people's files will otherwise answer anyone who asks."
+      how:
+        - "Give the agent's identity access to its own stores and no others."
+        - "Store each document's access list in the search index, and filter every search by the asking user."
+        - "Limit store access for people to those who operate them."
+        - "Check: search as a user without access to a document and confirm it never appears."
       note: >-
         Role assignments on the stores name the agent's identity and the few people who operate them.
         The search index carries each document's access list, and retrieval filters on the asking user.
@@ -892,6 +1023,11 @@ pins:
       at: agentDef->managedRuntime
       do: "Use cloud policy to refuse agent resources that break your baseline: no public endpoint, no key access, approved models and regions only, your own keys and stores."
       why: "A setting chosen once in a console is undone by the next deployment. Policy refuses it every time."
+      how:
+        - "Write organisation-level cloud policies for agent resources: no public network access, no key access, approved models, regions and tool types only, customer-managed keys required."
+        - "Set them to deny, not audit."
+        - "Apply them at the organisation or folder that holds agent accounts."
+        - "Check: try to create an agent with public access and confirm policy refuses it."
       note: >-
         Organisation-level cloud policy (policy definitions, service control policies, organisation
         policy constraints) evaluated when an agent resource is created or changed: deny, not audit,

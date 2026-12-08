@@ -524,6 +524,11 @@ pins:
       at: authServer
       do: "Issue tokens that name this server as their only audience, and refuse any token issued for something else."
       why: "A token meant for another service must not work here."
+      how:
+        - "Configure your authorization server to put this server's resource URL in the audience of every token it issues for it (the resource parameter, RFC 8707)."
+        - "Have the MCP server check the audience on every request and refuse tokens issued for anything else."
+        - "Refuse tokens with no audience."
+        - "Check: send a token issued for another API to the server and confirm it is refused with 401."
       note: >-
         Tokens audience-bound to this server by name, and refused if minted for anything else; the
         `resource` audience is asserted at issuance and checked on every request.
@@ -531,6 +536,12 @@ pins:
       at: callers->gateway
       do: "Build your own request limits for each client and each customer, sized for callers that retry and run in parallel."
       why: "The protocol has no limits of its own."
+      how:
+        - "Set request rate and concurrency limits per client id and per customer tenant at your gateway."
+        - "Size them for clients that retry and call tools in parallel, with a burst allowance."
+        - "Refuse requests over the limit with HTTP 429 and a Retry-After header."
+        - "Add a daily limit per tenant for expensive tools."
+        - "Check: send parallel requests from one test client and confirm the 429 past the limit."
       note: >-
         Per-client and per-tenant, sized for callers that retry and parallelise. This is ours to build
         entirely: the protocol provides no quota mechanism at all.
@@ -538,6 +549,11 @@ pins:
       at: gateway->service
       do: "Grant each caller only the permissions it needs, ask for more only when an operation requires it, and show a caller only the tools its token allows."
       why: "A model is never offered a tool the caller is not allowed to use."
+      how:
+        - "Define a scope per tool or group of tools, and grant the smallest set at sign-in."
+        - "When a tool needs more, return one step-up challenge naming all the scopes that operation needs."
+        - "Filter the tools/list result by the token's scopes on every request, so callers only see tools they can call."
+        - "Check: list tools with a narrow token and confirm tools outside its scopes are not shown."
       note: >-
         Minimal scopes with step-up rather than an omnibus grant, and the whole set needed for an operation
         emitted in one challenge instead of drip-fed. The tool list is filtered by the presenting token's
@@ -548,6 +564,12 @@ pins:
       at: toolDefs->service
       do: "Load only the reviewed release of your tool descriptions, check each against the fingerprint recorded at review, and refuse any that differ."
       why: "A wording change that skipped review could redirect every caller's model."
+      how:
+        - "Keep tool descriptions and schemas in version control, changed only by reviewed pull request."
+        - "Record a hash of each definition in the release pipeline."
+        - "Have the server check each definition against its hash at start-up and refuse to serve on a mismatch."
+        - "Publish the hashes so clients can pin what they receive."
+        - "Check: edit a description on a test deployment outside the pipeline and confirm the server refuses to start."
       note: >-
         The service loads only the reviewed release of its definitions: each is checked against the hash
         recorded at review and refused on mismatch, so an edit that skipped the pipeline never serves. The spec
@@ -557,12 +579,23 @@ pins:
       at: service
       do: "Test the server for security flaws the way you would any published application."
       why: "Behind the protocol it is ordinary software exposed to the internet."
+      how:
+        - "Run static analysis and dependency scanning on the server's code in every build."
+        - "Test the tool handlers like any API: injection, path traversal, server-side request forgery and authorization checks."
+        - "Have the server penetration tested before launch and after major changes."
+        - "Track findings to a fix date by severity."
+        - "Check: confirm the latest test report covers the current tool list."
       note: >-
         Behind the protocol this is a published application, and its handlers are ordinary attack surface.
     - mitigation: cap-data-access-governance
       at: service->orgData
       do: "Separate each customer's data on every query, in a layer the caller's arguments cannot get round, for example row-level security keyed to the token's tenant."
       why: "The protocol has no notion of customers, so nothing else does it."
+      how:
+        - "Read the tenant from the verified token, never from tool arguments."
+        - "Enforce it below the handler, such as row-level security keyed to the token's tenant, or a separate database or schema per tenant."
+        - "Refuse requests whose arguments name a different tenant."
+        - "Check: as one tenant, call a tool with another tenant's record id and confirm nothing is returned."
       note: >-
         Per-tenant scoping enforced on our side on every query, because the protocol has no tenants: a tenant
         check in the handler against the tenant on the token, row-level security in the database keyed to the
@@ -571,6 +604,11 @@ pins:
       at: service->orgData
       do: "Use a separate credential for each system the server calls, short-lived and limited to that system, for example a token exchanged for that system that still names the user."
       why: "One leaked credential then opens one system, not all of them."
+      how:
+        - "Use a separate credential for each system the server calls."
+        - "Prefer a token exchanged for that system that still names the user (OAuth token exchange, RFC 8693), or the server's own workload identity."
+        - "Where a stored secret is unavoidable, keep it in a secrets manager, one per system, rotated automatically."
+        - "Check: confirm no credential works against more than one upstream system."
       note: >-
         A separate credential for each upstream we call, short-lived or rotated, scoped to that
         upstream alone: an on-behalf-of token from a token exchange (RFC 8693) that still names the
@@ -583,6 +621,11 @@ pins:
       at: govObservability
       do: "Log every tool call with its inputs, its customer and who it acted for, and keep the log where you can search it in an incident."
       why: "Without it you cannot say what the server did or for whom."
+      how:
+        - "Log every tool call with the tool, its parameters, the tenant, the client and the user it acted for."
+        - "Mask secrets and personal data in parameters before logging."
+        - "Send the logs to a searchable store, such as your SIEM, under a retention rule."
+        - "Check: make a test call and find it in the store by tenant and user."
       note: >-
         Every invocation with its parameters, its tenant and its delegation, retained where an incident can
         query it.
@@ -590,6 +633,12 @@ pins:
       at: authServer
       do: "Make revoking access stop tokens that are already issued, including tokens exchanged from them, and measure how long that takes."
       why: "A revocation that only blocks new tokens leaves the old ones working."
+      how:
+        - "Use short token lifetimes, minutes rather than hours."
+        - "For revocation to work sooner, have the server check token status by introspection, or check a revocation list it refreshes often."
+        - "Make revoking a grant also revoke tokens exchanged from it."
+        - "Measure how long a revoked token keeps working, and record it."
+        - "Check: revoke a test user and time how long until their calls are refused."
       note: >-
         Revocation that reaches tokens already issued, not merely future ones, and the tokens
         exchanged from them too: an exchanged token is a new token, so revoking the one it came from
@@ -602,6 +651,12 @@ pins:
       at: govSupplyChain
       do: "List the server's software components, its gateway and their dependencies, and check them against known-flaw feeds, most exposed first."
       why: "A published server ages like any other application; fixes ship through your normal release checks."
+      how:
+        - "Generate an SBOM for the server, its SDK, its gateway and their dependencies in every build."
+        - "Scan it against vulnerability feeds on every build and daily for the running version."
+        - "Prioritise fixes by exposure, starting with code that handles requests."
+        - "Ship fixes through your normal release pipeline."
+        - "Check: take a recent advisory for your MCP SDK and confirm you know whether you run an affected version."
       note: >-
         The SDK, the gateway and the handlers' dependencies enumerated against vulnerability feeds and
         prioritised by exposure: a published server ages like any other application; the fix itself ships
@@ -610,6 +665,11 @@ pins:
       at: callers->idp
       do: "Decide who may reach the server where each caller's organisation manages access: in its identity provider (approved servers, groups, conditional access) for enterprise-managed sign-in, and by consent at your authorization server otherwise."
       why: "People joining get access by group, and people leaving lose every new token at once."
+      how:
+        - "For enterprise clients, register your server in the calling organisation's identity provider so it decides which groups may reach it."
+        - "Support the enterprise-managed authorization flow (ID-JAG exchange) so their conditional access applies on each exchange."
+        - "For public clients, show a per-user consent screen at your authorization server naming the scopes requested."
+        - "Check: try to reach the server as a user outside the allowed group and confirm it is refused."
       note: >-
         Identity governance where it already lives. Where clients use enterprise-managed
         authorization, the calling organisation's IdP holds the registry of approved MCP servers,
@@ -621,6 +681,11 @@ pins:
       at: authServer
       do: "Block the authorization server from fetching private or internal addresses when it looks up a client's details."
       why: "Those lookups could otherwise be pointed at your internal network."
+      how:
+        - "Route the authorization server's fetches of client metadata documents through an egress proxy."
+        - "Block private, loopback, link-local and cloud metadata addresses there, checked after DNS resolution."
+        - "Allow only HTTPS, set a short timeout and a size limit."
+        - "Check: register a test client whose metadata URL points at an internal address and confirm the fetch is refused."
       note: >-
         Client metadata documents make this component an outbound HTTP client: its discovery fetches are
         blocked from private and metadata addresses, the SSRF surface the move away from dynamic
@@ -629,6 +694,11 @@ pins:
       at: authServer
       do: "Make automated callers sign in with their own registered key, and give them narrower permissions than a signed-in person would get."
       why: "A program has nobody to consent or re-confirm, so it should not borrow a person's authority."
+      how:
+        - "Register each automated caller as its own client with a public key."
+        - "Require it to sign in with a signed assertion (private_key_jwt) under the client_credentials grant."
+        - "Give automated clients narrower scopes than signed-in users get, and no consent or step-up path."
+        - "Check: try client_credentials with a shared secret and confirm it is refused."
       note: >-
         An autonomous workload is a client with no user: it authenticates with `private_key_jwt` under
         `client_credentials`, its key registered against its own identity, and receives narrower scopes than a
@@ -637,6 +707,11 @@ pins:
       at: service->authServer
       do: "Never pass a caller's token on to another system: swap it for a new token limited to that system and that tool, and log the swap."
       why: "The caller's token then stops at your server, and you can still follow who acted on whose behalf."
+      how:
+        - "Never forward the caller's token to another system."
+        - "When a handler needs an upstream system, exchange the token for one with that system as audience and scoped to the tool (RFC 8693), or call with the server's own credential."
+        - "Log every exchange as a delegation step with the caller and the target."
+        - "Check: inspect what an upstream system receives and confirm it is not the caller's original token."
       note: >-
         The inbound token stops at the service. A handler that needs an upstream system exchanges it for a
         downstream-audience token scoped to the tool, or calls as the service on its own credential, and the
