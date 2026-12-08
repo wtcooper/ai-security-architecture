@@ -25,6 +25,7 @@ import { SETTING_VIA_META } from "./labels";
 import type { LineControl, ShownSetting } from "./component-model";
 import { ownerOf, useImplementations } from "./implement";
 import { recommendedOf, ValueChip } from "./SettingParts";
+import { asFile, copyable, groupByLocation, KIND_WORDS, literalValue, locationOf, placeName, viaWords, type LocationGroup, type SettingLocation } from "./setting-location";
 
 /** What hovering a part of Enable lights on the drawing: a component's boxes and chips, one chip, or one risk. */
 export interface EnableLight {
@@ -64,69 +65,140 @@ function DocsLink({ href, label = "Docs" }: { href: string; label?: string }) {
 }
 
 /**
- * One row: folded, "Set <name> to <value>" (or "Do:" for a practice), where, and its docs; pressed,
- * the row opens to everything it takes to put it in place (SettingDetail), its implementation
- * fetched then. A row set out under an earlier control says so and does not open again.
+ * One row, under the place it is set (LocationBlock): folded, the key or setting and the value to
+ * set (or "Do:" for a practice); pressed, it opens to everything it takes to put it in place
+ * (SettingDetail), its implementation fetched then. A row set out under an earlier control says so
+ * and does not open again.
  */
-export function SettingLine({ row, sameAs, defaultOpen = false }: { row: ShownSetting; sameAs?: string; defaultOpen?: boolean }) {
+export function SettingLine({ row, sameAs, defaultOpen = false, location = locationOf(row.setting) }: { row: ShownSetting; sameAs?: string; defaultOpen?: boolean; location?: SettingLocation }) {
   const { setting: s } = row;
   const [open, setOpen] = useState(defaultOpen);
   const { loading, byOwner } = useImplementations([ownerOf(row.product, s)], open);
   const impl = byOwner.get(ownerOf(row.product, s))?.[s.id];
-  const { value } = recommendedOf(s);
+  const { value, how } = recommendedOf(s);
   const opens = !sameAs;
-  const what = s.practice ? (
-    <>
-      <span className="font-semibold text-ink">Do: </span>
-      <span className="text-ink-2" data-how>
-        {s.recommended}
+  const exact = location.literalKey && !s.practice;
+  // A console row names the setting and, under it, the way to it; a key in a file is its own name.
+  const sub = !exact && location.key !== s.name && location.kind !== "practice" ? location.key : undefined;
+  const name = (
+    <span className="min-w-0">
+      <span className={`block text-ink [overflow-wrap:anywhere] ${exact ? "ident text-[12.5px] font-semibold" : "text-[13px] font-semibold"}`} data-setting-name>
+        {exact ? location.key : s.name}
       </span>
-    </>
-  ) : (
-    <>
-      <span className="text-ink-3">Set </span>
-      <span className="font-semibold text-ink" data-setting-name>
-        {s.name}
-      </span>
-      <span className="text-ink-3"> to </span>
-      <span className="font-semibold text-[#06644a]" data-setting-value title={value ? s.recommended : undefined}>
-        {value ?? s.recommended}
-      </span>
-    </>
+      {sub && (
+        <span className="block text-[11.5px] leading-snug text-ink-3 [overflow-wrap:anywhere]" data-setting-where>
+          {sub}
+        </span>
+      )}
+    </span>
   );
+  const set = s.practice ? (
+    <span className="text-[12.5px] leading-snug text-ink-2" data-how>
+      <span className="font-semibold text-ink">Do: </span>
+      {s.recommended}
+    </span>
+  ) : (
+    <span data-setting-value title={value ? s.recommended : undefined}>
+      <SetValue value={value} how={how} />
+    </span>
+  );
+  const grid = "grid w-full grid-cols-[12px_minmax(0,1fr)] items-baseline gap-x-2 gap-y-0.5 px-3 py-2 text-left sm:grid-cols-[12px_minmax(0,17rem)_minmax(0,1fr)] sm:gap-x-4";
   return (
     <li className="text-[12.5px] leading-snug" data-setting-line={`${row.product.id}:${s.id}`} data-practice={s.practice || undefined} data-open={open || undefined}>
-      <div className="relative flex flex-wrap items-baseline gap-x-2 gap-y-0">
-        <span className="min-w-0 flex-[1_1_16rem] [overflow-wrap:anywhere]">
-          {opens ? (
-            <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="group/set text-left after:absolute after:inset-0" title={open ? "Fold" : "How to set it: where, the steps, the code"} data-setting-toggle>
-              <svg width="9" height="9" viewBox="0 0 12 12" className={`mr-1.5 inline-block align-[0px] text-ink-3 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden>
-                <path d="M 4 2 L 8 6 L 4 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-              </svg>
-              <span className="group-hover/set:underline group-hover/set:decoration-ink-3 group-hover/set:underline-offset-2">{what}</span>
-            </button>
-          ) : (
-            <span className="pl-[15px]">
-              {what}
-              <span className="text-ink-3"> · {sameAs}</span>
-            </span>
-          )}
-        </span>
-        <span className="relative z-10 flex min-w-0 max-w-full items-baseline gap-2 pl-[15px] sm:ml-auto sm:max-w-[48%] sm:pl-0">
-          {!s.practice && (
-            <span className="min-w-0 truncate text-[11.5px] text-ink-3" title={s.where} data-setting-where>
-              {shortPath(s.where)}
-            </span>
-          )}
-          <DocsLink href={s.url} />
-        </span>
-      </div>
+      {opens ? (
+        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={`${grid} group/set hover:bg-mist/50 ${open ? "bg-mist/50" : ""}`} title={open ? "Fold" : "How to set it: where, the steps, the code"} data-setting-toggle>
+          <svg width="9" height="9" viewBox="0 0 12 12" className={`self-start translate-y-[4px] text-ink-3 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden>
+            <path d="M 4 2 L 8 6 L 4 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+          {name}
+          <span className="col-start-2 min-w-0 sm:col-start-3">{set}</span>
+        </button>
+      ) : (
+        <div className={grid}>
+          <span aria-hidden />
+          {name}
+          <span className="col-start-2 min-w-0 sm:col-start-3">
+            {set}
+            <span className="mt-0.5 block text-[11.5px] text-ink-3">Same setting as above: {sameAs}</span>
+          </span>
+        </div>
+      )}
       {open && (
-        <div className="mt-1.5 sm:pl-[15px]">
+        <div className="border-t border-dashed border-line bg-mist/25 px-3 py-2.5 sm:pl-[32px]">
           <SettingDetail row={row} impl={impl} loading={loading} />
         </div>
       )}
     </li>
+  );
+}
+
+/** The value to set: code when it is a literal (true, 30, ["hooks", "mcp"]), a sentence when you choose it. */
+function SetValue({ value, how }: { value: string | null; how: string | null }) {
+  if (value && literalValue(value) !== undefined)
+    return <code className="ident inline-block rounded border border-[#a7dcc4] bg-[#e8f6ef] px-1.5 py-px text-[12px] font-semibold text-[#06644a] [overflow-wrap:anywhere]">{value}</code>;
+  return <span className="font-semibold text-[#06644a] [overflow-wrap:anywhere]">{value ?? how}</span>;
+}
+
+/**
+ * The settings of a control, one block per place they are set: the file (with its keys and a copy
+ * of the fixed values in the file's own format), the admin console, the policy, the API, your
+ * code. A control whose rows come from more than one product names the product on each block.
+ */
+export function SettingBlocks({ rows, sameAs }: { rows: ShownSetting[]; sameAs: (row: ShownSetting) => string | undefined }) {
+  const groups = groupByLocation(rows);
+  const products = new Set(rows.map((r) => r.product.id));
+  return (
+    <div className="space-y-2" data-line-settings>
+      {groups.map((g) => (
+        <LocationBlock key={g.id} group={g} product={products.size > 1 ? (g.rows[0].setting.product ?? productShort(g.rows[0].product)) : undefined} sameAs={sameAs} />
+      ))}
+    </div>
+  );
+}
+
+function LocationBlock({ group: g, product, sameAs }: { group: LocationGroup<ShownSetting>; product?: string; sameAs: (row: ShownSetting) => string | undefined }) {
+  const loc = g.location;
+  const entries = g.rows.filter((r) => !r.same).flatMap((r) => copyable(r.setting, locationOf(r.setting)) ?? []);
+  const format = loc.format;
+  const [copied, setCopied] = useState(false);
+  const isFile = loc.kind === "file";
+  const label = placeName(loc, g.rows[0].setting.product ?? productShort(g.rows[0].product));
+  const via = loc.kind === "practice" ? "" : viaWords(loc.kind, g.rows.map((r) => r.setting));
+  return (
+    <section className="overflow-hidden rounded-lg border border-line bg-paper" data-setting-place={loc.kind}>
+      <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line bg-mist/50 px-3 py-1.5">
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-ink-3">{KIND_WORDS[loc.kind]}</span>
+        {label && (
+          <span className={`min-w-0 text-ink [overflow-wrap:anywhere] ${isFile ? "ident text-[12.5px] font-semibold" : "text-[13px] font-semibold"}`} data-place-label>
+            {label}
+          </span>
+        )}
+        {product && <span className="rounded border border-line bg-paper px-1.5 py-px text-[10.5px] font-semibold text-ink-2">{product}</span>}
+        {via && <span className="text-[11.5px] text-ink-3">{via}</span>}
+        {format && entries.length > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(asFile(entries, format)).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              });
+            }}
+            className="ml-auto rounded border border-line-strong bg-paper px-2 py-0.5 text-[11.5px] font-semibold text-ink-2 hover:border-ink hover:text-ink"
+            title={`Copies ${entries.map((e) => e.key).join(", ")} with their values as ${format.toUpperCase()}. A value you choose yourself is not included: open its row for the snippet.`}
+            data-copy-place
+          >
+            {copied ? "Copied" : `Copy ${entries.length === 1 ? "" : `${entries.length} `}as ${format.toUpperCase()}`}
+          </button>
+        )}
+      </header>
+      {loc.full && <p className="border-b border-line px-3 py-1 text-[11.5px] leading-snug text-ink-3 [overflow-wrap:anywhere]">{loc.full}</p>}
+      <ul className="divide-y divide-line">
+        {g.rows.map((row) => (
+          <SettingLine key={`${row.product.id}:${row.setting.id}`} row={row} sameAs={sameAs(row)} location={locationOf(row.setting)} />
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -412,16 +484,18 @@ export function ControlLine({
           <ControlDetail control={c} section={section} pattern={pattern} places={places} rows={rows} />
         </div>
       )}
-      <ul className="mt-1.5 min-w-0 space-y-1.5 pl-1 sm:pl-[35px]" data-line-settings>
+      <div className="mt-1.5 min-w-0 sm:pl-[35px]">
         {rows.length ? (
-          rows.map((row) => <SettingLine key={`${row.product.id}:${row.setting.id}`} row={row} sameAs={sameWords(row)} />)
+          <SettingBlocks rows={rows} sameAs={sameWords} />
         ) : (
-          <li className="pl-[15px] text-[12.5px] leading-snug text-ink-2" data-practice="pin">
-            <span className="font-semibold text-ink">Do: </span>
-            <span data-how>{c.do}</span>
-          </li>
+          <ul data-line-settings>
+            <li className="pl-[15px] text-[12.5px] leading-snug text-ink-2" data-practice="pin">
+              <span className="font-semibold text-ink">Do: </span>
+              <span data-how>{c.do}</span>
+            </li>
+          </ul>
         )}
-      </ul>
+      </div>
     </li>
   );
 }

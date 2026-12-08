@@ -20,6 +20,7 @@ import { PatternPage } from "../src/components/patterns/PatternPage";
 import { EnableSteps } from "../src/components/enable/EnableSteps";
 import { ChoiceLines, CompareOptions, firstSentence } from "../src/components/enable/ChooseLines";
 import { ControlLine, controlMarkdown, SettingLine, shortPath, type Lighter } from "../src/components/enable/ControlLine";
+import { asFile, copyable, locationOf, placeName, viaWords } from "../src/components/enable/setting-location";
 import { placementsFor } from "../src/components/enable/model";
 import {
   CONTROL_POINTS,
@@ -42,7 +43,7 @@ import {
 } from "../src/components/enable/component-model";
 import { cloudProductsFor, hostedAs, stackedAs, NO_STACK, type CloudProduct, type Stack } from "../src/components/cloud/model";
 import { dataset, productsForArchetype, riskTitle, type Product } from "../src/lib/data";
-import type { Archetype, Implementation } from "../src/lib/types";
+import type { Archetype, Implementation, ProductSetting } from "../src/lib/types";
 import { loadImplementations } from "./lib/implement";
 
 const router = { bfcacheId: "test", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
@@ -253,15 +254,18 @@ function awsControl(expanded: boolean) {
   return { s, c, html };
 }
 
-test("folded, a control says what to set or do, with each vendor's docs named as such", () => {
+test("folded, a control lists what to set under the place it is set, each row opening to how", () => {
   const { c, html } = awsControl(false);
   assert.doesNotMatch(html, /data-control-detail/);
   assert.match(html, /aria-expanded="false"/);
+  const places = [...html.matchAll(/data-setting-place="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(places.length > 0, "the rows sit in blocks, one per place");
   for (const row of c.settings) {
     const line = element(html, `data-setting-line="${row.product.id}:${row.setting.id}"`, "li");
-    assert.match(text(line), row.setting.practice ? /^Do: / : new RegExp(`^Set ${re(row.setting.name)} to `), `${row.setting.id}: a verb leads`);
-    assert.match(line, /aria-expanded="false"[^>]*data-setting-toggle/, `${row.setting.id}: opens to how`);
-    assert.match(line, new RegExp(`href="${re(row.setting.url)}"[^>]*data-docs-link[^>]*>Docs ↗<`), `${row.setting.id}: Docs, not a bare arrow`);
+    const loc = locationOf(row.setting);
+    if (row.setting.practice) assert.match(text(line), /Do: /, `${row.setting.id}: a practice says what to do`);
+    else assert.ok(text(line).startsWith(loc.literalKey ? loc.key : row.setting.name), `${row.setting.id}: the key or setting leads`);
+    if (!row.same) assert.match(line, /aria-expanded="false"[^>]*data-setting-toggle/, `${row.setting.id}: opens to how`);
   }
   // A control nothing chosen delivers says what to do, from the pin.
   const bare = renderToStaticMarkup(
@@ -306,6 +310,39 @@ test("the copy for an AI agent carries the control, what to do, every setting, i
   for (const r of c.settings) assert.ok(md.includes(r.setting.name) && md.includes(r.setting.url), r.setting.id);
   assert.ok(md.includes("1. Open the console.") && md.includes("```terraform\nresource \"x\" \"y\" {}\n```") && md.includes("Note: A note."));
   if (row.setting.check) assert.ok(md.includes(row.setting.check.command));
+});
+
+test("a setting's place is read from its path: a file and its key, a console and the way to it, or how it is set", () => {
+  const base = { id: "x", name: "x", setVia: ["mdm", "adminConsole"], area: "tools", recommended: "true", why: "", mitigations: [], url: "https://example.com", verified: "2026-12-08" } as unknown as ProductSetting;
+  const file = locationOf({ ...base, name: "allowManagedMcpServersOnly", where: "managed-settings.json → allowManagedMcpServersOnly" });
+  assert.deepEqual([file.kind, file.label, file.key, file.format], ["file", "managed-settings.json", "allowManagedMcpServersOnly", "json"]);
+  const home = locationOf({ ...base, setVia: ["configFile"], where: "~/.hermes/config.yaml → approvals.mode" });
+  assert.deepEqual([home.kind, home.label, home.format], ["file", "~/.hermes/config.yaml", "yaml"]);
+  const editor = locationOf({ ...base, setVia: ["adminConsole"], where: "Organization settings › Claude Code › Managed settings → permissions.deny" });
+  assert.deepEqual([editor.kind, editor.label, editor.key, editor.format], ["console", "Organization settings › Claude Code › Managed settings", "permissions.deny", "json"]);
+  const console_ = locationOf({ ...base, name: "MCP servers in Copilot", setVia: ["adminConsole"], where: "Enterprise › AI controls › MCP" });
+  assert.deepEqual([console_.kind, console_.label, console_.key], ["console", "Enterprise", "AI controls › MCP"]);
+  assert.equal(placeName(console_, "GitHub Copilot"), "GitHub Copilot › Enterprise", "a generic console name carries the product's");
+  const code = locationOf({ ...base, name: "max_turns", setVia: ["code"], where: "Runner.run(..., max_turns=...)" });
+  assert.deepEqual([code.kind, code.fallback, placeName(code, "SDK")], ["code", true, null]);
+  assert.equal(viaWords("file", [file as never].map(() => base)), "via MDM or Admin console");
+  assert.equal(viaWords("console", [{ ...base, setVia: ["adminConsole"] }]), "");
+});
+
+test("the copy of a file's fixed values is written in the file's own format, and leaves out a value you choose", () => {
+  const base = { id: "x", name: "x", setVia: ["mdm"], area: "tools", why: "", mitigations: [], url: "https://example.com", verified: "2026-12-08" } as unknown as ProductSetting;
+  const rows = [
+    { ...base, where: "managed-settings.json → allowManagedMcpServersOnly", recommended: "true" },
+    { ...base, where: "managed-settings.json → strictPluginOnlyCustomization", recommended: '["hooks", "mcp"]' },
+    { ...base, where: "managed-settings.json → sandbox.network.allowManagedDomainsOnly", recommended: "true" },
+    { ...base, where: "managed-settings.json → allowedMcpServers", recommended: "The approved servers from your MCP registry" },
+    { ...base, where: "managed-settings.json → extraKnownMarketplaces.<name>.autoUpdate", recommended: "false" },
+  ];
+  const entries = rows.flatMap((s) => copyable(s, locationOf(s)) ?? []);
+  assert.deepEqual(entries.map((e) => e.key), ["allowManagedMcpServersOnly", "strictPluginOnlyCustomization", "sandbox.network.allowManagedDomainsOnly"]);
+  assert.deepEqual(JSON.parse(asFile(entries, "json")), { allowManagedMcpServersOnly: true, strictPluginOnlyCustomization: ["hooks", "mcp"], sandbox: { network: { allowManagedDomainsOnly: true } } });
+  assert.equal(asFile(entries.slice(0, 2), "toml"), 'allowManagedMcpServersOnly = true\nstrictPluginOnlyCustomization = ["hooks", "mcp"]\n');
+  assert.equal(asFile(entries.slice(2), "yaml"), "sandbox:\n  network:\n    allowManagedDomainsOnly: true\n");
 });
 
 test("the path in a few words keeps its first part and drops asides", () => {
