@@ -957,6 +957,20 @@ function checkArchetypes(
           if (/[—–]/.test(text)) fail(`${at}: "${field}" uses a dash; write two plain sentences or use a comma`);
         }
       }
+      // How, on any product: numbered steps a person can follow before choosing a platform.
+      if (pin.how !== undefined) {
+        if (!Array.isArray(pin.how) || pin.how.length < 3 || pin.how.length > 8) fail(`${at}: "how" is a list of 3 to 8 steps`);
+        else
+          pin.how.forEach((step, i) => {
+            const text = typeof step === "string" ? step.trim() : "";
+            if (!text) fail(`${at}: how step ${i + 1} is empty`);
+            else {
+              if (text.length > 240) fail(`${at}: how step ${i + 1} is ${text.length} characters; keep it to 240`);
+              if (!/^[A-Z]/.test(text) || !/[.?]$/.test(text)) fail(`${at}: how step ${i + 1} must be a sentence: capital first, full stop last`);
+              if (/[—–]/.test(text)) fail(`${at}: how step ${i + 1} uses a dash; write two plain sentences or use a comma`);
+            }
+          });
+      }
       const mitigation = mitigationById.get(pin.mitigation);
       if (!mitigation) fail(`${at}: unknown mitigation`);
       else if (mitigation.surfaces?.[arch.surface]?.applies === false) {

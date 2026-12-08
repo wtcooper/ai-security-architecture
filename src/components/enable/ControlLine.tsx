@@ -24,6 +24,7 @@ import { productShort } from "@/components/cloud/model";
 import { SETTING_VIA_META } from "./labels";
 import type { LineControl, ShownSetting } from "./component-model";
 import { ownerOf, useImplementations } from "./implement";
+import type { Placement } from "./model";
 import { recommendedOf, ValueChip } from "./SettingParts";
 import { groupByLocation, KIND_WORDS, literalValue, locationOf, placeName, viaWords, type LocationGroup, type SettingLocation } from "./setting-location";
 
@@ -328,10 +329,13 @@ function SettingDetail({ row, impl, loading }: { row: ShownSetting; impl?: Imple
 }
 
 /** The control as Markdown, for a person to paste into an AI agent: everything the open control shows. */
-export function controlMarkdown({ control: c, section, pattern, places, rows, impls }: { control: LineControl; section: string; pattern: string; places: { where: string[]; do: string; why: string }[]; rows: ShownSetting[]; impls: (row: ShownSetting) => Implementation | undefined }): string {
+export function controlMarkdown({ control: c, section, pattern, places, rows, impls }: { control: LineControl; section: string; pattern: string; places: Placement[]; rows: ShownSetting[]; impls: (row: ShownSetting) => Implementation | undefined }): string {
   const out: string[] = [`# ${controlName(c.id)} (${c.id})`, "", `Pattern: ${pattern}. Put in place at: ${section}.`];
   if (c.risks.length) out.push(`Risks it addresses: ${c.risks.map(riskTitle).join("; ")}.`);
   out.push("", "## What to do", ...places.map((p) => `- ${p.where.length ? `At ${p.where.join(" -> ")}: ` : ""}${p.do} ${p.why}`.trim()));
+  if (!rows.length)
+    for (const p of places.filter((x) => x.how?.length))
+      out.push("", `## How, on any product${places.length > 1 && p.where.length ? ` (at ${p.where.join(" -> ")})` : ""}`, ...p.how!.map((step, i) => `${i + 1}. ${step}`));
   for (const row of rows) {
     const s = row.setting;
     const { value, how } = recommendedOf(s);
@@ -355,8 +359,29 @@ export function controlMarkdown({ control: c, section, pattern, places, rows, im
   return out.join("\n");
 }
 
+/** How to put the control in place on any product: the pattern's numbered steps, at each place it is pinned. */
+function HowSteps({ places }: { places: Placement[] }) {
+  const withHow = places.filter((p) => p.how?.length);
+  if (!withHow.length) return null;
+  return (
+    <div data-how-steps>
+      <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-ink-3">How, on any product</p>
+      {withHow.map((p, i) => (
+        <div key={i} className="mt-0.5">
+          {withHow.length > 1 && p.where.length > 0 && <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-ink-3">At {p.where.join(" → ")}</p>}
+          <ol className="list-decimal space-y-0.5 pl-5 text-[12.5px] leading-snug text-ink-2 marker:text-ink-3">
+            {p.how!.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** What the open control holds besides its rows: what to do where it is pinned, your own controls, and the copy for an agent. */
-function ControlDetail({ control: c, section, pattern, places, rows }: { control: LineControl; section: string; pattern: string; places: { where: string[]; do: string; why: string }[]; rows: ShownSetting[] }) {
+function ControlDetail({ control: c, section, pattern, places, rows, onChoose }: { control: LineControl; section: string; pattern: string; places: Placement[]; rows: ShownSetting[]; onChoose?: () => void }) {
   const own = rows.filter((r) => !r.same);
   const owners = own.map((r) => ownerOf(r.product, r.setting));
   const { byOwner } = useImplementations(owners, true);
@@ -375,6 +400,15 @@ function ControlDetail({ control: c, section, pattern, places, rows }: { control
           ))}
         </ul>
       </div>
+      {!rows.length && <HowSteps places={places} />}
+      {onChoose && (
+        <p className="rounded-lg border border-[#c9c2e6] bg-[#f3f1fb] px-3 py-2 text-[12.5px] leading-snug text-[#4E427F]" data-choose-prompt>
+          <span className="font-semibold">For the exact setting, steps and code:</span> choose where it runs in step 1.{" "}
+          <button type="button" onClick={onChoose} className="font-semibold underline underline-offset-2 hover:text-ink" data-choose-jump>
+            Choose a platform ↑
+          </button>
+        </p>
+      )}
       <OrgControlList controlId={c.id} />
       <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <button
@@ -416,6 +450,7 @@ export function ControlLine({
   section,
   pattern,
   places,
+  onChoose,
 }: {
   control: LineControl;
   anchor?: boolean;
@@ -430,9 +465,12 @@ export function ControlLine({
   section: string;
   pattern: string;
   /** Every place it is pinned, with what to do there. */
-  places: { where: string[]; do: string; why: string }[];
+  places: Placement[];
+  /** Given while nothing is chosen in step 1: takes the reader there, for the exact settings. */
+  onChoose?: () => void;
 }) {
   const rows = c.settings;
+  const steps = rows.length ? 0 : places.reduce((n, p) => n + (p.how?.length ?? 0), 0);
   return (
     <li id={anchor ? `control-${c.id}` : undefined} className={`scroll-mt-28 py-2.5 ${lit ? "bg-chip-soft/40" : ""}`} data-control-line={c.id} data-expanded={expanded || undefined}>
       <div className="relative grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto]">
@@ -461,17 +499,22 @@ export function ControlLine({
       </div>
       {expanded && (
         <div className="pl-0 sm:pl-[50px]">
-          <ControlDetail control={c} section={section} pattern={pattern} places={places} rows={rows} />
+          <ControlDetail control={c} section={section} pattern={pattern} places={places} rows={rows} onChoose={onChoose} />
         </div>
       )}
       <div className="mt-1.5 min-w-0 sm:pl-[35px]">
         {rows.length ? (
           <SettingBlocks rows={rows} sameAs={sameWords} />
-        ) : (
+        ) : expanded ? null : (
           <ul data-line-settings>
             <li className="pl-[15px] text-[12.5px] leading-snug text-ink-2" data-practice="pin">
               <span className="font-semibold text-ink">Do: </span>
               <span data-how>{c.do}</span>
+              {steps > 0 && (
+                <button type="button" onClick={onToggle} className="ml-1.5 whitespace-nowrap text-[11.5px] font-semibold text-introduced hover:underline" data-how-count>
+                  {steps} steps →
+                </button>
+              )}
             </li>
           </ul>
         )}

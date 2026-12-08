@@ -13,6 +13,9 @@ import {
   cloudSlug,
   isControlBox,
   MIX,
+  NO_STACK,
+  pickFor,
+  picksParam,
   packsFor,
   productsInEffect,
   settingApplies,
@@ -292,4 +295,26 @@ test("the build refuses packs that are not unique, incomplete or wrongly scoped"
   const ok: string[] = [];
   checkPacks("x", onprem.packs, (m) => ok.push(m));
   assert.deepEqual(ok, []);
+});
+
+test("a component given its own product outranks the stack, rides in the address and narrows the settings", () => {
+  const arch = dataset.archetypes.find((a) => a.id === "archSelfHostedInference")!;
+  const onprem = cloudProductsFor(arch.id).find((p) => p.id === "cloudOnPrem")!;
+  const gateway = onprem.implementation.bindings.find((b) => b.block === "gateway")!;
+  const kong = gateway.options!.findIndex((o) => o.name === "Kong AI Gateway");
+  assert.ok(kong >= 0, "Kong is an option on the gateway");
+  const stack = stackFrom(onprem, null, null, `gateway.${kong}`);
+  assert.deepEqual(stack.picks, { gateway: "Kong AI Gateway" });
+  assert.equal(productsInEffect(gateway, { ...stack, pack: "upstreamOpenSource" })[0].name, "Kong AI Gateway");
+  const picked = pickFor(onprem, NO_STACK, "gateway", "Kong AI Gateway");
+  assert.equal(picked.pack, "upstreamOpenSource", "the recommended pack keeps the other boxes");
+  assert.equal(picksParam(onprem, picked), `gateway.${kong}`);
+  const { hidden } = stackedAs(arch, onprem, picked);
+  assert.ok(hidden.some((s) => s.product && namesProduct("LiteLLM Proxy", s.product)), "LiteLLM rows give way to Kong");
+  assert.equal(pickFor(onprem, picked, "gateway", null).picks, undefined, "handing the box back drops the pick");
+});
+
+test("every control pinned on self-hosted inference has steps that work on any product", () => {
+  const arch = dataset.archetypes.find((a) => a.id === "archSelfHostedInference")!;
+  for (const pin of arch.pins.mitigations) assert.ok((pin.how?.length ?? 0) >= 3, `${pin.mitigation} @ ${pin.at} has how-to steps`);
 });

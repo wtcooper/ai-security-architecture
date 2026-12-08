@@ -368,12 +368,36 @@ export function differencesFor(archetype: Archetype, product: CloudProduct): Pla
 export interface Stack {
   pack: string | null;
   addons: string[];
+  /**
+   * A product chosen for one component box in place of the pack's: block id -> option name. It
+   * outranks the pack and any add-on on that box. Carried in the address as `use=<block>.<n>,…`,
+   * n the option's place in the box's list.
+   */
+  picks?: Record<string, string>;
 }
 export const MIX = "mix";
 export const NO_STACK: Stack = { pack: null, addons: [] };
 
 /** True when a stack puts a product on some box: a platform pack, or an add-on. */
-export const stackChosen = (stack: Stack) => Boolean((stack.pack && stack.pack !== MIX) || stack.addons.length);
+export const stackChosen = (stack: Stack) => Boolean((stack.pack && stack.pack !== MIX) || stack.addons.length || picksOf(stack).length);
+
+/** The component boxes given a product of their own, as [block, option name]. */
+export const picksOf = (stack: Stack): [string, string][] => Object.entries(stack.picks ?? {});
+
+/** A stack as a short key: for caches and for comparing two stacks. */
+export const stackKey = (stack: Stack) => `${stack.pack ?? ""}|${stack.addons.join(",")}|${picksOf(stack).map(([b, n]) => `${b}=${n}`).sort().join(",")}`;
+
+/** The picks as the address carries them: `<block>.<n>`, n the option's place in that box's list. */
+export function picksParam(product: CloudProduct | null, stack: Stack): string {
+  if (!product) return "";
+  return picksOf(stack)
+    .map(([block, name]) => {
+      const i = product.implementation.bindings.find((b) => b.block === block)?.options?.findIndex((o) => o.name === name) ?? -1;
+      return i < 0 ? "" : `${block}.${i}`;
+    })
+    .filter(Boolean)
+    .join(",");
+}
 
 /** A control-plane box is a function, played by several products at once. */
 export const isControlBox = (archetype: Archetype, blockId: string) => archetype.blocks.find((b) => b.id === blockId)?.kind === "governance";
@@ -386,14 +410,44 @@ export function packsFor(product: CloudProduct): { platform: TechPack[]; addons:
 }
 
 /** The stack an address names, keeping only what this pattern as hosted offers. */
-export function stackFrom(product: CloudProduct | null, pack: string | null | undefined, addons: string | string[] | null | undefined): Stack {
+export function stackFrom(product: CloudProduct | null, pack: string | null | undefined, addons: string | string[] | null | undefined, picks?: string | Record<string, string> | null): Stack {
   if (!product) return NO_STACK;
   const { platform, addons: offered } = packsFor(product);
   const ids = (Array.isArray(addons) ? addons : (addons ?? "").split(",")).map((x) => x.trim()).filter(Boolean);
+  // Picks from the address (`gateway.3`) or carried over (block -> name), kept where the box still offers them.
+  const chosen: Record<string, string> = {};
+  const entries: [string, string | number][] =
+    typeof picks === "string"
+      ? picks
+          .split(",")
+          .map((x) => x.trim().match(/^([A-Za-z0-9_-]+)\.(\d+)$/))
+          .filter((m): m is RegExpMatchArray => Boolean(m))
+          .map((m) => [m[1], Number(m[2])])
+      : Object.entries(picks ?? {});
+  for (const [block, which] of entries) {
+    const options = product.implementation.bindings.find((b) => b.block === block)?.options ?? [];
+    const option = typeof which === "number" ? options[which] : options.find((o) => o.name === which);
+    if (option) chosen[block] = option.name;
+  }
   return {
     pack: pack === MIX || platform.some((p) => p.id === pack) ? (pack as string) : null,
     addons: [...new Set(ids)].filter((id) => offered.some((p) => p.id === id)),
+    ...(Object.keys(chosen).length ? { picks: chosen } : {}),
   };
+}
+
+/**
+ * The stack with one component box given its own product, or handed back to the stack (name null).
+ * With no pack chosen, the recommended pack is named, so the other boxes keep what it puts there.
+ */
+export function pickFor(product: CloudProduct, stack: Stack, block: string, name: string | null): Stack {
+  const picks = { ...(stack.picks ?? {}) };
+  if (name) picks[block] = name;
+  else delete picks[block];
+  const recommended = packsFor(product).platform.find((p) => p.recommended)?.id ?? null;
+  const pack = stack.pack && stack.pack !== MIX ? stack.pack : (recommended ?? stack.pack);
+  const next: Stack = { pack, addons: stack.addons };
+  return Object.keys(picks).length ? { ...next, picks } : next;
 }
 
 /**
@@ -403,6 +457,9 @@ export function stackFrom(product: CloudProduct | null, pack: string | null | un
  */
 export function productsInEffect(binding: CloudBinding, stack: Stack, control = false): TechOption[] {
   const options = binding.options ?? [];
+  const picked = !control && stack.picks?.[binding.block];
+  const own = picked ? options.find((o) => o.name === picked) : undefined;
+  if (own) return [own];
   const of = (id: string) => options.filter((o) => o.packs?.includes(id));
   for (const id of [...stack.addons].reverse()) {
     const hit = of(id);
@@ -429,7 +486,10 @@ export const packShort = (pack: TechPack) => pack.name.split(/ (?:on|with) | \(/
 export function toggleAddon(archetype: Archetype, product: CloudProduct, stack: Stack, id: string): Stack {
   const overlap = (a: string, b: string) => boxesFilledBy(product, a).some((x) => !isControlBox(archetype, x) && boxesFilledBy(product, b).includes(x));
   const on = stack.addons.includes(id);
-  return { pack: stack.pack, addons: on ? stack.addons.filter((x) => x !== id) : [...stack.addons.filter((x) => !overlap(x, id)), id] };
+  // Switching an add-on on hands the boxes it covers back from any product picked for them.
+  const covers = new Set(boxesFilledBy(product, id));
+  const picks = Object.fromEntries(picksOf(stack).filter(([b]) => on || !covers.has(b)));
+  return { pack: stack.pack, addons: on ? stack.addons.filter((x) => x !== id) : [...stack.addons.filter((x) => !overlap(x, id)), id], ...(Object.keys(picks).length ? { picks } : {}) };
 }
 
 /** True when a platform's mapping builds a box with this framework ("Agent Development Kit (ADK)" names Google's ADK). */
@@ -465,7 +525,7 @@ const stacked = new WeakMap<CloudProduct, Map<string, { product: CloudProduct; h
  */
 export function stackedAs(archetype: Archetype, product: CloudProduct, stack: Stack): { product: CloudProduct; hidden: ProductSetting[] } {
   if (!stackChosen(stack)) return { product, hidden: [] };
-  const key = `${archetype.id}|${stack.pack}|${stack.addons.join(",")}`;
+  const key = `${archetype.id}|${stackKey(stack)}`;
   const byStack = stacked.get(product) ?? new Map();
   stacked.set(product, byStack);
   const hit = byStack.get(key);

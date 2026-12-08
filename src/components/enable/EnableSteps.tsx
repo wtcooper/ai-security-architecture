@@ -104,6 +104,7 @@ function Expander({
   expanded,
   onExpand,
   archetype,
+  onChoose,
 }: {
   section: Section;
   isOpen: boolean;
@@ -117,6 +118,7 @@ function Expander({
   expanded: Set<string>;
   onExpand: (key: string) => void;
   archetype: Archetype;
+  onChoose?: () => void;
 }) {
   return (
     <li className="group" data-enable-section={s.id} data-section-kind={s.kind} data-open={isOpen || undefined}>
@@ -156,6 +158,7 @@ function Expander({
               section={s.title}
               pattern={archetype.title}
               places={placementsFor(archetype.id, c.id).steps}
+              onChoose={onChoose}
             />
           ))}
         </ul>
@@ -308,6 +311,15 @@ export function EnableSteps({
     },
   };
 
+  // Nothing chosen on a pattern the organisation hosts: an open control offers to go to step 1.
+  const chooseFirst =
+    built && !platform && !framework
+      ? () => {
+          if (!isOpen("choose")) toggleStep("choose");
+          requestAnimationFrame(() => document.getElementById("enable-choose")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+        }
+      : undefined;
+
   const fillOf = (s: Section): ReactNode => (s.fill ? <FillText fill={s.fill} /> : null);
   const list = (step: StepKey, items: Section[]) => (
     <ul className="divide-y divide-line rounded-xl border border-line bg-paper" data-section-list={step}>
@@ -325,6 +337,7 @@ export function EnableSteps({
           expanded={expanded}
           onExpand={toggleControl}
           archetype={archetype}
+          onChoose={chooseFirst}
         />
       ))}
     </ul>

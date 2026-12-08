@@ -41,6 +41,8 @@ export interface Placement {
   where: string[];
   do: string;
   why: string;
+  /** How to put it in place on any product, step by step, where the pattern says. */
+  how?: string[];
   note?: string;
 }
 
@@ -57,7 +59,7 @@ export function placementsFor(archetypeId: string, controlId: string): { blocks:
     const where = pin.at.split("->").filter((id) => titles.has(id)).map((id) => titles.get(id)!);
     for (const title of where) blocks.add(title);
     if (pin.note) notes.add(pin.note);
-    steps.push({ where, do: pin.do, why: pin.why, note: pin.note?.trim() });
+    steps.push({ where, do: pin.do, why: pin.why, how: pin.how, note: pin.note?.trim() });
   }
   return { blocks: [...blocks], notes: [...notes], steps };
 }

@@ -453,6 +453,13 @@ pins:
       at: storage->runtime
       do: "Check a model's signature or approved fingerprint at the moment it is loaded, not when it was downloaded."
       why: "A file can be swapped in storage after it was checked."
+      how:
+        - "Record each approved release's SHA-256 digests, one per weight file, in the promotion record, kept outside the storage bucket's write path."
+        - "For your own releases, sign the model in the release job with OpenSSF Model Signing (model_signing sign) and keep the signature bundle beside the files."
+        - "Add a step that runs before the server starts, such as a Kubernetes init container, that verifies the signature (model_signing verify) or recomputes the digests and compares them with the record."
+        - "Make the serving pod fail to start when that check fails, and load the model only from the path the check verified."
+        - "Mount that path read-only in the serving container."
+        - "Check: point a test deployment at a copy of the weights with one byte changed, and confirm the pod refuses to start."
       note: >-
         Verify at load, not at download. For a promoted release that is the OpenSSF Model Signing signature
         with its Sigstore bundle: a detached signature, so nothing has to be repackaged; for a hub artifact,
@@ -462,6 +469,12 @@ pins:
       at: govSupplyChain
       do: "Keep a record of which model file is actually serving: publisher, version, format and the scan that cleared it."
       why: "Without it nobody can answer what is running."
+      how:
+        - "Choose one system of record for models, such as your model registry, and register every model before it can be served."
+        - "Record for each version its publisher, source and pinned revision, file format, digests, licence, scan result and who approved it."
+        - "Label every serving deployment with the model name, version and digest it loads."
+        - "Each week, list what is actually running in each cluster, compare it with the registry, and raise anything unregistered."
+        - "Check: pick a running endpoint and trace it to its registry entry and approval."
       note: >-
         The record of which artifact is actually serving: publisher, version, format and the scan that
         cleared it. Without it the question "what is running" has no answer.
@@ -469,6 +482,13 @@ pins:
       at: govObservability
       do: "Record every request and answer at the gateway all callers share, and protect that log."
       why: "The log holds everything your organisation asked the model."
+      how:
+        - "Turn on request and response logging at the gateway for every route, with the calling team, model and version, token counts and status."
+        - "Send the logs to a store the serving cluster cannot write to or delete from, such as your SIEM or a separate log cluster."
+        - "Decide how much prompt and answer text to keep, mask personal data before it is stored, and set a retention period."
+        - "Limit reading the logs to a named group, and log who reads them."
+        - "Alert on a team far above its normal volume, repeated guardrail blocks, and traffic that reaches the inference API without passing the gateway."
+        - "Check: make a test call and find it in the log store with the right team and model."
       note: >-
         Every request and completion recorded from the tap at the crossing every caller shares, kept
         privacy-consciously: the log of an inference service is itself a corpus of everything the organisation
@@ -477,6 +497,12 @@ pins:
       at: storage
       do: "Scan every model file's format and contents before it can be approved."
       why: "Some model files run code when they are opened."
+      how:
+        - "Bring new weights in only through a promotion job, never straight onto serving nodes."
+        - "Reject formats that can run code when loaded, such as pickle-based .bin, .pt and .pkl files, and accept safetensors or another data-only format."
+        - "Run a model scanner such as ModelScan over every file, and fail the job on any finding."
+        - "Write files to approved storage only when the scan passes, and record the scan result with the release."
+        - "Check: feed the job a test pickle file that calls a harmless command on load, and confirm it stops before promotion."
       note: >-
         Format and content scanning as a blocking gate on ingest, before any artifact can be promoted,
         absorbed by the promotion gate over Storage, per the recorded deviation.
@@ -484,6 +510,13 @@ pins:
       at: storage->runtime
       do: "Test each model version for safety before approving it, release it in stages (for example a small share of traffic first), and keep the previous version ready to restore."
       why: "You can then roll back without downloading anything."
+      how:
+        - "Run your safety and adversarial evaluation suite on each new model version, and block promotion when it falls below the thresholds you set."
+        - "Deploy the new version beside the current one, not in place of it."
+        - "Send a small share of traffic, or one volunteer team, to the new version first, and watch error rates, guardrail blocks and complaints."
+        - "Widen the share in steps only while those stay within your limits."
+        - "Keep the previous approved version in storage and its deployment ready, so rolling back is a routing change."
+        - "Check: rehearse a rollback in a test environment and time it."
       note: >-
         Safety and adversarial evaluation of each model version gates its promotion; then the new
         version is released in stages before it serves everyone (a canary share of traffic, shadow
@@ -494,24 +527,51 @@ pins:
       at: gateway
       do: "Give each calling team or service its own identity, which the gateway checks on every request, never a key they share."
       why: "A shared key in a settings file belongs to everyone and no one."
+      how:
+        - "List every team and service that calls the model, and give each its own identity: a workload identity where it runs on your platform, otherwise a key the gateway issues to that team alone."
+        - "Configure the gateway to refuse requests with no identity or an unknown one."
+        - "Map each identity to a team in the gateway, so quotas, logs and costs attach to it."
+        - "Keep issued keys in your vault, never in code or a shared config file, and set an expiry or rotation period."
+        - "Remove any shared or default key."
+        - "Check: call the gateway with no credential and with a revoked one, and confirm both are refused."
       note: >-
         An identity per calling team or service, checked by the gateway on every request, never a key shared in a config map. Common ways: platform workload identity (Kubernetes service-account tokens, cloud workload identity, SPIFFE/SPIRE), mutual TLS client certificates from an internal CA, or a per-team key the gateway issues, scopes and rotates. Platform workload identity fits best where callers run on your platform, for the reason the D3-CH pin gives: a copied credential stops working at the next rotation.
     - mitigation: AML.M0004
       at: consumers->gateway
       do: "Set a usage quota for each calling team at the gateway."
       why: "Capacity is limited, and one team should not be able to exhaust it for the others."
+      how:
+        - "Give each calling team or service its own credential at the gateway, so limits can be set per team."
+        - "Set a requests-per-minute and a tokens-per-minute limit on each team, sized to its expected peak plus headroom."
+        - "Add a daily or monthly token budget per team where the gateway supports one."
+        - "Refuse requests over the limit with HTTP 429, and make the gateway fail closed if the store that counts usage is down."
+        - "Alert when a team reaches 80% of its limit, and review the limits each quarter."
+        - "Check: send requests over the limit with a test team's credential and confirm the 429."
       note: >-
         Per-tenant quotas on finite capacity, enforced at admission rather than discovered at saturation.
     - mitigation: cap-output-guardrails
       at: gateway
       do: "Screen requests and answers at the gateway against your content policy."
       why: "No provider is doing this for you."
+      how:
+        - "Write down your content policy: what must not go in (secrets, personal data, prompt injection) and what must not come out (harmful content, personal data, secrets)."
+        - "Turn on the gateway's guardrail checks for both the request and the response, or route both through a guardrail service, such as a classifier model or Presidio for personal data."
+        - "Make every guardrail apply by default to all teams, not only when a caller asks for it."
+        - "Decide for each check whether to block, mask or only log, and start with block for the highest risks."
+        - "Log every block with the team and the rule it broke, for review."
+        - "Check: send a test prompt that breaks each rule and confirm the request or answer is blocked or masked."
       note: >-
         Content-policy classification of request and response, because no provider is applying policy for you.
     - mitigation: D3-HBPI
       at: runtime
       do: "Use separate hardware, or confidential-computing modes that prove themselves, for each level of data sensitivity."
       why: "One team's workload could otherwise read another's data left in memory."
+      how:
+        - "Sort your callers into sensitivity tiers, for example public, internal and restricted data."
+        - "Give each tier its own GPU nodes, with node labels and taints so only that tier's serving pods can run there."
+        - "Do not share a GPU between tiers by time-slicing or MPS; use whole GPUs, or MIG partitions within one tier only."
+        - "Where a tier needs more, use GPUs with confidential computing and check their attestation before the model loads."
+        - "Check: list the pods on each GPU node and confirm they all belong to one tier."
       note: >-
         Hardware-enforced isolation per sensitivity tier (dedicated accelerators, or confidential-
         computing modes with attestation), so one tier's process cannot read another's memory, on the
@@ -520,6 +580,13 @@ pins:
       at: govSupplyChain
       do: "List the known flaws in the serving software and gateway against the versions you actually run."
       why: "Every new advisory then maps to the instances it affects."
+      how:
+        - "List every component on the serving path with its exact version: inference server, gateway, container base images, GPU driver and CUDA."
+        - "Generate an SBOM for each container image in your build pipeline."
+        - "Scan the images with a vulnerability scanner such as Trivy on every build, and daily for images already running."
+        - "Subscribe to the security advisories of the inference server and gateway projects."
+        - "Map each new advisory to the deployments that run the affected version, and set a deadline to patch by severity."
+        - "Check: take a recent advisory for your inference server and name every deployment it affects."
       note: >-
         Enumerate the known vulnerabilities in the serving stack and the gateway against the versions actually
         running, so every advisory maps to the instances it affects. Patching them is the owner's job.
@@ -527,12 +594,25 @@ pins:
       at: storage
       do: "Lock down stored model files: only the approval pipeline writes them and only the serving identity reads them."
       why: "Nobody else should be able to replace or copy a model."
+      how:
+        - "Keep approved model files in their own bucket or volume."
+        - "Give write access only to the promotion job's identity, and read access only to the serving identity."
+        - "Remove access for people and other services, and keep administrator access behind a break-glass process."
+        - "Turn on versioning or object lock so a file cannot be silently replaced, and log every read and write."
+        - "Check: try to write to the store as the serving identity and as yourself, and confirm both are refused."
       note: >-
         Access control on weights at rest: only the promotion pipeline writes, and only the serving identity reads.
     - mitigation: D3-ACH
       at: api
       do: "Make sure no caller can load, swap or update a model or adapter at runtime, keep the server's control endpoints off the network callers use, and keep each team's cache separate."
       why: "These are security settings, not tuning options: a shared cache or an open control endpoint lets one caller affect another."
+      how:
+        - "Start the inference server with runtime model and adapter loading off; in vLLM, leave VLLM_ALLOW_RUNTIME_LORA_UPDATING unset."
+        - "Route only the inference paths, such as /v1/chat/completions, through the gateway, and block every admin and control path there."
+        - "Keep control endpoints and metrics on a separate network that only operators can reach."
+        - "Have the gateway set a per-team cache salt on every request and overwrite any the caller sent, or turn prefix caching off on shared deployments."
+        - "Give tenants that must share nothing their own instance, and keep the compile and kernel cache directory private to the serving identity."
+        - "Check: from a caller's network, try an admin or adapter-loading path through the gateway and directly, and confirm both are refused."
       note: >-
         No caller can change what is loaded: runtime weight and adapter loading switched off (vLLM's
         runtime LoRA updating left disabled, for example), or multi-adapter serving where only the
@@ -550,6 +630,12 @@ pins:
       at: runtime
       do: "Isolate the network that serving nodes use to talk to each other."
       why: "That traffic has no sign-in by design, so the network boundary is the only protection."
+      how:
+        - "Put the serving nodes in their own network segment or namespace."
+        - "Apply a default-deny network policy to it, for incoming and outgoing traffic."
+        - "Allow only the gateway to reach the inference API port, and only the serving pods to reach each other on the ports distributed serving uses."
+        - "Keep the serving plane's internal ports, such as Ray's and NCCL's, off every other network."
+        - "Check: from a pod outside the segment, try the API port and an internal port, and confirm both fail."
       note: >-
         The distributed serving plane talks between nodes with no authentication by design; network isolation
         of that plane is the control, absorbed by platform network policy per the recorded deviation.
@@ -557,6 +643,12 @@ pins:
       at: govSecrets
       do: "Use short-lived workload identities for storage, registry and control calls, and keep any secret that must exist in a vault, one per system, rotated."
       why: "A copied credential then stops working at the next rotation and opens one system, not the cluster."
+      how:
+        - "Give each workload a short-lived identity from the platform, such as a projected Kubernetes service account token, and use it to reach storage, the registry and the vault."
+        - "Remove long-lived keys from images, config maps and environment variables."
+        - "Where a secret must exist, keep it in your vault, one per system, and have the workload fetch it when it starts."
+        - "Set an automatic rotation period on each secret."
+        - "Check: scan your images and config for keys, and confirm a token copied from a pod stops working once it expires."
       note: >-
         Storage pulls, registry reads and control-plane calls run on short-lived workload identities, not on
         keys kept in an image or a config file. Where a secret has to exist it sits in the vault, one per
@@ -566,6 +658,12 @@ pins:
       at: gateway
       do: "Let the gateway open connections only to the inference API and to your own logging and secrets services, and block everything else it tries to reach."
       why: "A hijacked release of the gateway sees every team's prompts and holds every key; with nowhere else to connect, it cannot send them out."
+      how:
+        - "Apply a default-deny outgoing network policy to the gateway's pods."
+        - "Allow outgoing traffic only to the inference API, your log pipeline, your vault and DNS."
+        - "If the gateway must reach outside model providers, send that traffic through an egress proxy with an allow-list of hostnames."
+        - "Turn off the gateway's own calls home, such as usage telemetry or downloads of remote price lists, where it has a setting for them."
+        - "Check: from a gateway pod, try to reach a public website and confirm the connection is refused and logged."
       note: >-
         Outbound limits on the gateway's own workload where it is software we deploy: a default-deny policy
         that admits the inference API, the log pipeline and the vault. The backdoored gateway release of

@@ -156,6 +156,8 @@ export function fillFor(archetype: Archetype, platform: CloudProduct, blockId: s
   const of = (names: string[], extra: Partial<Fill> = {}): Fill => ({ text: names.join(" + "), names, ...extra });
   if (stackChosen(stack)) {
     const { text, inEffect } = boxProduct(archetype, binding, stack);
+    // Only other boxes given their own product: this one keeps what is recommended for it.
+    if (!inEffect.length && !stack.pack && binding.recommended) return of([binding.recommended], { why: binding.recommendedWhy, recommended: true });
     return control && inEffect.length ? of(inEffect.map((o) => o.name)) : of([text]);
   }
   if (binding.recommended) return of([binding.recommended], { why: binding.recommendedWhy, recommended: true });

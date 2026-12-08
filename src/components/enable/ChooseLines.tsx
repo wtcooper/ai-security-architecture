@@ -13,11 +13,11 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 
-import { cloudSlug, KIND_LABEL, packsFor, packShort, stackChosen, type CloudProduct, type Stack } from "@/components/cloud/model";
+import { cloudSlug, isControlBox, KIND_LABEL, packsFor, packShort, pickFor, productsInEffect, stackChosen, type CloudProduct, type Stack } from "@/components/cloud/model";
 import { archetypeById, type Product } from "@/lib/data";
 import { patternHref } from "@/lib/routes";
 import type { Archetype, Paragraph } from "@/lib/types";
-import { frameworkChoices, hostingChoices, recommendedName, recommendedPack, stackChoices, stackProducts, type HostingChoice } from "./component-model";
+import { fillFor, flowOrder, frameworkChoices, hostingChoices, recommendedName, recommendedPack, stackChoices, stackProducts, type HostingChoice } from "./component-model";
 import { ProductPills } from "./ProductSettings";
 
 /** What step 1 is given: the choices made, and how to make another. */
@@ -159,13 +159,9 @@ export function ChoiceLines(props: ChooseProps) {
               {c.name}
             </Alternative>
           ))}
-          {stacks.addons.map((c) => (
-            <Alternative key={c.id} on={c.on} kind={c.kind} why={c.why} onPick={() => onStack(c.next)} data={c.id}>
-              + {c.name}
-            </Alternative>
-          ))}
         </Line>
       )}
+      {platform && stacks && stacks.packs.length + stacks.addons.length > 0 && <StackParts archetype={archetype} platform={platform} stack={stack} onStack={onStack} />}
       {platform && frameworks.length > 0 && (
         <Line label="Built with" name="framework">
           {preferred ? (
@@ -185,6 +181,89 @@ export function ChoiceLines(props: ChooseProps) {
               </Alternative>
             ))}
         </Line>
+      )}
+    </div>
+  );
+}
+
+// --- What the stack puts in each component -------------------------------------------------------
+
+/**
+ * Under the Stack line: the product the stack puts in each component, in data-flow order, each
+ * with "change" to choose another of that component's options without changing the rest; then
+ * the shared services, which take several products at once and are set in step 3. A stack is one
+ * product per component, and the gateway one component of it.
+ */
+function StackParts({ archetype, platform, stack, onStack }: { archetype: Archetype; platform: CloudProduct; stack: Stack; onStack: (stack: Stack) => void }) {
+  const [changing, setChanging] = useState<string | null>(null);
+  const order = flowOrder(archetype);
+  const titles = new Map(archetype.blocks.map((b) => [b.id, b.title]));
+  const bound = platform.implementation.bindings.filter((b) => b.options?.length && titles.has(b.block));
+  const parts = bound.filter((b) => !isControlBox(archetype, b.block)).sort((a, b) => order.indexOf(a.block) - order.indexOf(b.block));
+  const shared = bound.filter((b) => isControlBox(archetype, b.block));
+  if (!parts.length) return null;
+  const unpicked: Stack = { pack: stack.pack, addons: stack.addons };
+  const name = stackChosen(unpicked) ? (stack.pack && packsFor(platform).platform.find((p) => p.id === stack.pack)?.name) || "Your stack" : recommendedName(platform);
+  return (
+    <div className="rounded-lg border border-line bg-mist/40 px-3 py-2 sm:ml-[104px]" data-stack-parts>
+      <p className="text-[12px] leading-snug text-ink-2">
+        A stack is one product per component. <span className="font-semibold text-ink">{name}</span> puts these in place; change any one without changing the rest.
+      </p>
+      <ul className="mt-1.5 divide-y divide-line/70">
+        {parts.map((b) => {
+          const now = fillFor(archetype, platform, b.block, stack);
+          const was = fillFor(archetype, platform, b.block, unpicked);
+          const picked = stack.picks?.[b.block];
+          const changed = Boolean(picked && picked !== was?.names[0]);
+          const open = changing === b.block;
+          const current = productsInEffect(b, stack)[0]?.name ?? now?.names[0];
+          return (
+            <li key={b.block} className="py-1" data-stack-part={b.block} data-changed={changed || undefined}>
+              <div className="grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)_auto] items-baseline gap-x-2 text-[12.5px] leading-snug">
+                <span className="text-ink-3">{titles.get(b.block)}</span>
+                <span className="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]" data-stack-part-product>
+                  {now?.text ?? b.service}
+                  {changed && <span className="ml-1.5 text-[11px] font-normal text-ink-3">(stack&rsquo;s: {was?.names[0] ?? b.service})</span>}
+                </span>
+                <button type="button" onClick={() => setChanging(open ? null : b.block)} aria-expanded={open} className="text-[12px] font-semibold text-introduced hover:underline" data-stack-part-change>
+                  {open ? "done" : "change"}
+                </button>
+              </div>
+              {open && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5 pb-1" role="group" aria-label={`Product for ${titles.get(b.block)}`} data-stack-part-options>
+                  {b.options!.map((o) => (
+                    <Alternative
+                      key={o.name}
+                      on={o.name === current}
+                      kind={o.kind}
+                      why={tip(o.note, o.name === was?.names[0] && "the stack's choice")}
+                      onPick={() => {
+                        onStack(pickFor(platform, stack, b.block, o.name === was?.names[0] ? null : o.name));
+                        setChanging(null);
+                      }}
+                      data={o.name}
+                    >
+                      {o.name}
+                    </Alternative>
+                  ))}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {shared.length > 0 && (
+        <div className="mt-1 border-t border-line/70 pt-1.5" data-stack-shared>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">Shared services, set once for every deployment in step 3</p>
+          <ul className="mt-0.5">
+            {shared.map((b) => (
+              <li key={b.block} className="grid grid-cols-[minmax(0,7.5rem)_minmax(0,1fr)] items-baseline gap-x-2 py-0.5 text-[12px] leading-snug">
+                <span className="text-ink-3">{titles.get(b.block)}</span>
+                <span className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{fillFor(archetype, platform, b.block, stack)?.names.join(", ") ?? b.service}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );

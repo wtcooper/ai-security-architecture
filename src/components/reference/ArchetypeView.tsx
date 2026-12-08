@@ -16,7 +16,7 @@ import type { EnableLight } from "@/components/enable/ControlLine";
 import { DrawingLegend, PatternDrawing } from "@/components/drawing/PatternDrawing";
 import { CrossingsRegister } from "@/components/drawing/CrossingsRegister";
 import { CloudSwitch } from "@/components/cloud/CloudSwitch";
-import { boxProduct, cloudProductFor, cloudProductsFor, drawnOn, hostedAs, hostingInEffect, packsFor, platformWords, stackChosen, stackedAs, NO_STACK, type CloudProduct, type Stack } from "@/components/cloud/model";
+import { boxProduct, cloudProductFor, cloudProductsFor, drawnOn, hostedAs, hostingInEffect, packsFor, platformWords, stackChosen, stackedAs, stackKey, NO_STACK, type CloudProduct, type Stack } from "@/components/cloud/model";
 import { cloudById, componentChoiceFor, fillsOn, incidents, productsForArchetype, threatModelFor, toolById } from "@/lib/data";
 import { placesOn, walkOn } from "@/lib/shape";
 import { PATTERN_TABS, type PatternTab } from "@/lib/routes";
@@ -38,7 +38,7 @@ const serviceMaps = new Map<string, Map<string, BlockService> | null>();
 function servicesFor(archetype: Archetype, product: CloudProduct, hostId: string | null, stack: Stack) {
   const cloudId = product.id;
   const archetypeId = product.implementation.architecture;
-  const key = `${cloudId}|${archetypeId}|${hostId ?? ""}|${stack.pack ?? ""}|${stack.addons.join(",")}`;
+  const key = `${cloudId}|${archetypeId}|${hostId ?? ""}|${stackKey(stack)}`;
   if (!serviceMaps.has(key)) {
     const impl = product.implementation;
     serviceMaps.set(

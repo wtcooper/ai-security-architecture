@@ -18,7 +18,7 @@ import { ArchetypeView } from "@/components/reference/ArchetypeView";
 import { ArchPicker } from "@/components/reference/ArchPicker";
 import { DataPending } from "@/components/shell/DataPending";
 import type { Highlight } from "@/components/drawing/types";
-import { cloudFromSlug, cloudProductFor, cloudSlug, hostedAs, NO_STACK, stackFrom, type Stack } from "@/components/cloud/model";
+import { cloudFromSlug, cloudProductFor, cloudSlug, hostedAs, NO_STACK, picksParam, stackFrom, stackKey, type Stack } from "@/components/cloud/model";
 import { archetypeById, archetypesInOrder, cloudById, productsForArchetype, surfaces, toolById, toolsForArchetype } from "@/lib/data";
 import { useData } from "@/lib/data-loader";
 import { patternPatchName } from "@/lib/data-split";
@@ -122,13 +122,13 @@ function PatternView({ archetype, feed }: { archetype: Archetype; feed?: Pattern
   // How the pattern is hosted on that cloud (`?host=aks`); null is the option its mapping describes.
   const linkedHost = linkedCloud ? params.get("host") : null;
   const [host, setHost] = useState<string | null>(linkedHost);
-  // Where the platform has packs, the products chosen (`?stack=<pack>&addons=<id,id>`), as hosted.
+  // Where the platform has packs, the products chosen (`?stack=<pack>&addons=<id,id>&use=<block>.<n>`), as hosted.
   const hostedFor = (cloudId: string | null, hostId: string | null) => {
     const p = cloudProductFor(archetype.id, cloudId);
     return p ? hostedAs(p, hostId) : null;
   };
-  const linkedStackKey = `${params.get("stack") ?? ""}|${params.get("addons") ?? ""}`;
-  const linkedStack = stackFrom(hostedFor(linkedCloud, linkedHost), params.get("stack"), params.get("addons"));
+  const linkedStackKey = `${params.get("stack") ?? ""}|${params.get("addons") ?? ""}|${params.get("use") ?? ""}`;
+  const linkedStack = stackFrom(hostedFor(linkedCloud, linkedHost), params.get("stack"), params.get("addons"), params.get("use"));
   const [stack, setStack] = useState<Stack>(linkedStack);
   // Index into the walk list, or null for the resting drawing. The flows tab opens on the
   // complete walk; every other tab shows the whole pattern, nothing faded.
@@ -151,7 +151,7 @@ function PatternView({ archetype, feed }: { archetype: Archetype; feed?: Pattern
     if (linkedToolOnly !== (selected?.tool ?? null)) setSelected(linkedToolOnly ? { tool: linkedToolOnly } : null);
     if (linkedCloud !== cloud) setCloud(linkedCloud);
     if (linkedHost !== host) setHost(linkedHost);
-    if (linkedStack.pack !== stack.pack || linkedStack.addons.join(",") !== stack.addons.join(",")) setStack(linkedStack);
+    if (stackKey(linkedStack) !== stackKey(stack)) setStack(linkedStack);
     if (linkedThreat !== threat) {
       setThreat(linkedThreat);
       setRevealThreat(linkedThreat);
@@ -215,13 +215,16 @@ function PatternView({ archetype, feed }: { archetype: Archetype; feed?: Pattern
     if (cloud && host) query.set("host", host);
     if (cloud && stack.pack) query.set("stack", stack.pack);
     if (cloud && stack.addons.length) query.set("addons", stack.addons.join(","));
+    const hosted = cloud ? cloudProductFor(archetype.id, cloud) : null;
+    const use = hosted ? picksParam(hostedAs(hosted, host), stack) : "";
+    if (use) query.set("use", use);
     // The open product stays in the address, a cloud included: the address is read back into
     // this page's state, so leaving it out would fold the step the reader just opened.
     if (tab === "enable" && selected) query.set("tool", selected.tool);
     if (showRisks) query.set("risks", "1");
     const open = tab === "enable" && highlight?.kind === "mitigation" ? `#control-${highlight.id}` : "";
     window.history.replaceState(null, "", `${window.location.pathname}${query.size ? `?${query}` : ""}${open}`);
-  }, [arrived, elsewhere, tab, selected, highlight, cloud, host, stack, threat, showRisks]);
+  }, [arrived, elsewhere, tab, selected, highlight, cloud, host, stack, threat, showRisks, archetype.id]);
 
   const onWalk = (i: number | null) => {
     setWalkIndex(i);
@@ -260,7 +263,7 @@ function PatternView({ archetype, feed }: { archetype: Archetype; feed?: Pattern
         onHost={(id) => {
           setHost(id);
           // A pack that fills no box once hosted another way is let go of.
-          setStack((s) => stackFrom(hostedFor(cloud, id), s.pack, s.addons));
+          setStack((s) => stackFrom(hostedFor(cloud, id), s.pack, s.addons, s.picks));
         }}
         stack={stack}
         onStack={setStack}
