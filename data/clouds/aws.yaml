@@ -756,10 +756,10 @@ settings:
     area: tools
     default: Definitions load from whatever is deployed
     recommended: "Refuse to serve any definition whose hash differs from the one recorded at review."
-    why: An edit to a description that skipped review never reaches a caller's model. The registry checks schema only, so the consumer-side check is yours.
+    why: An edit to a description that skipped review never reaches a caller's model. The check runs in your own service code.
     mitigations: [cap-mcp-tool-integrity]
     url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/registry-data-protection.html
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: agentRegistryApproval
     name: Auto-approval
     where: AWS Agent Registry console › Registry › (registry) › Record approval. The registry now sits under the agent-registry namespace; AWS set 30 October 2026 as the end of support for the preview bedrock-agentcore namespace
@@ -952,14 +952,13 @@ settings:
     where: AgentCore Gateway › A/B test scored by online evaluation; runtime endpoints pinned to versions
     setVia: [apiCli]
     area: tools
-    default: The DEFAULT endpoint follows the latest runtime version
+    default: Not stated
     recommended: Production endpoint pinned to a version; a new agent, prompt or model version takes a small traffic share after its batch evaluation passes
     value: "Production pinned; new versions take a small share"
     why: A change that behaves badly reaches a few sessions and rolls back by repointing an endpoint, not by redeploying.
     mitigations: [cap-staged-rollout-gate]
-    requires: "For an agent hosted outside AgentCore Runtime (Lambda, EKS or ECS), each variant registered as an HTTP passthrough target with Gateway tracing on, so it needs an HTTP entry point"
     url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/ab-testing.html
-    verified: "2026-11-24"
+    verified: "2026-12-08"
     check:
       command: "aws bedrock-agentcore get-ab-test --ab-test-id <ab-test-id> --region <region> --query '{executionStatus:executionStatus,gatewayArn:gatewayArn,variants:variants[].{name:name,weight:weight,target:variantConfiguration.target.name},evaluationConfig:evaluationConfig}'"
       expect: "gatewayArn is your gateway, variant C and variant T1 each name a gateway target, T1 carries a small weight, and evaluationConfig names an online evaluation configuration."
@@ -1118,13 +1117,13 @@ settings:
     where: "Amazon VPC › Endpoints: one for each AWS service the workload calls from its VPC, each with an endpoint policy"
     setVia: [cloudPolicy]
     area: network
-    default: Calls leave over public AWS endpoints
-    recommended: "An endpoint per service the workload calls, its policy limited to your accounts and resources. AgentCore: bedrock-agentcore and bedrock-agentcore.gateway. Bedrock models called directly: bedrock-runtime. VPC-mode runtimes: ecr.api, ecr.dkr, logs and an S3 gateway endpoint. SageMaker jobs: the SageMaker API and Runtime endpoints and those of the stores, registries and keys they use"
+    default: Calls go to the services' public endpoints
+    recommended: "An endpoint per service the workload calls, its policy limited to your accounts and resources. AgentCore: bedrock-agentcore (data plane), bedrock-agentcore.gateway and, for the pipeline, bedrock-agentcore-control. Every other AWS service the workload calls (Bedrock runtime, ECR, CloudWatch Logs, S3, SageMaker and the stores and keys jobs use) gets its own endpoint"
     value: "An endpoint per service called, limited to your accounts"
-    why: "Calls to AWS services stay on the AWS network from your VPC, and the endpoint policy limits what can be reached through it. Endpoint policies cannot restrict OAuth (JWT) callers of AgentCore, who need Principal * there, so the JWT authorizer is the control on that path."
+    why: "Calls reach AWS services from your VPC without an internet gateway or NAT device, and the endpoint policy limits what can be reached through it. Endpoint policies restrict IAM principals only: OAuth (bearer token) callers of AgentCore need Principal * there, so the JWT authorizer is the control on that path."
     mitigations: []
-    url: https://docs.aws.amazon.com/vpc/latest/privatelink/privatelink-access-aws-services.html
-    verified: "2026-11-18"
+    url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/vpc-interface-endpoints.html
+    verified: "2026-12-08"
     check:
       command: "aws ec2 describe-vpc-endpoints --filters Name=vpc-id,Values=<vpc-id> --region <region> --query 'VpcEndpoints[].{service:ServiceName,type:VpcEndpointType,state:State,policy:PolicyDocument}'"
       expect: "There is an Interface endpoint for bedrock-runtime, bedrock-agentcore and each store the agent uses, and each policy document limits access to your own accounts instead of allowing everyone."
@@ -1139,7 +1138,7 @@ settings:
     why: A runaway client or scripted abuse is throttled at the edge, before it spends tokens or triggers actions.
     mitigations: [AML.M0004]
     url: https://docs.aws.amazon.com/waf/latest/developerguide/waf-rule-statement-type-rate-based.html
-    verified: "2026-10-30"
+    verified: "2026-12-08"
 
   # --- Audit & monitoring --------------------------------------------------------------
   - id: agentCoreObservability
@@ -1320,13 +1319,13 @@ settings:
     setVia: [configFile]
     area: tools
     default: "Off; pods use the default container runtime and share the node's kernel"
-    requires: "Kubernetes 1.36 or later and an EC2 instance type that supports Nitro Sandboxes; no GPU or device passthrough and no snapshot and restore, so fast starts come from warm pools you size"
+    requires: "Kubernetes 1.36 or later and an EC2 instance type that supports Nitro Sandboxes"
     recommended: "Set runtimeClassName: isolated-sandbox on the agent pods so each runs in its own Nitro Sandbox; add the annotation sandbox.amazonaws.com/network-isolated: \"true\" to any pod that only runs generated code."
     value: "runtimeClassName: isolated-sandbox on agent pods"
     why: "Containers on a node share one Linux kernel, so a container escape can expose other workloads. An isolated pod runs in its own hardware-isolated sandbox with its own kernel. It separates pods, not the runs, conversations or tasks that one pod serves, which stay apart only in code."
     mitigations: [D3-EI]
     url: https://docs.aws.amazon.com/eks/latest/userguide/sandboxing.html
-    verified: "2026-11-24"
+    verified: "2026-12-08"
   - id: eksAgentQuarantine
     name: "Delete the Pod Identity association and scale to zero"
     practice: true
@@ -1343,12 +1342,12 @@ settings:
     where: "Amazon SQS › (the run queue) › Access policy; IAM policy on the agent's Pod Identity role"
     setVia: [apiCli, adminConsole]
     area: identity
-    recommended: "Allow sqs:SendMessage to events.amazonaws.com only where aws:SourceArn is the one rule's ARN (or to the one schedule's execution role); allow sqs:ReceiveMessage and sqs:DeleteMessage to the agent's Pod Identity role alone."
+    recommended: "Allow sqs:SendMessage to events.amazonaws.com only where aws:SourceArn is the one rule's ARN (or, where the target uses an execution role, to that role alone); allow sqs:ReceiveMessage and sqs:DeleteMessage to the agent's Pod Identity role alone."
     value: "Send from the one rule only, receive by the agent role"
     why: "On EKS a message on the queue is what starts a run, so the queue's policy takes the place of the resource-based policy on the runtime. No invocation carries the user's token, so the user a run acts for travels in the message and the agent validates it there."
     mitigations: [D3-APA]
     url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-use-resource-based.html
-    verified: "2026-11-24"
+    verified: "2026-12-08"
   - id: eksClusterAccessEntries
     name: "Access entries with namespace-scoped access policies"
     where: "Amazon EKS › (cluster) › Access › IAM access entries; access policy with access scope type namespace"
@@ -1371,7 +1370,7 @@ settings:
     why: "Changes to the running agent, such as a new image or an exec into a pod, are calls to the cluster's API server. The Kubernetes audit log is the record of them."
     mitigations: [cap-agent-tracing, AML.M0024]
     url: https://docs.aws.amazon.com/eks/latest/userguide/control-plane-logs.html
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: eksPrivateEndpoint
     name: "Cluster endpoint access (private)"
     where: "Amazon EKS › (cluster) › Networking › Cluster endpoint access (endpoint private access, endpoint public access, public access CIDRs)"
@@ -1419,7 +1418,7 @@ settings:
     why: "Starting an execution is what starts a run. The target's role takes the place of the function's resource-based policy tied to the rule. No invocation binds the run's grant, so it travels in the execution input and each agent checks it."
     mitigations: [D3-APA]
     url: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-targets.html
-    verified: "2026-11-24"
+    verified: "2026-12-08"
   - id: sfnTaskTokenApproval
     name: "Wait for a Callback with Task Token (.waitForTaskToken)"
     where: "AWS Step Functions › state machine › Task state before consequential steps; states:SendTaskSuccess and states:SendTaskFailure held by the approval service only"
@@ -1474,12 +1473,12 @@ settings:
     area: tools
     default: "Off; nodes advertise no sandbox capacity unless Auto Mode provisions them"
     requires: "Kubernetes 1.36 or later and an instance type that supports Nitro Sandboxes"
-    recommended: "Run rollouts only on a dedicated, tainted node pool that advertises sandbox capacity. On your own node groups set EnclaveOptions.Enabled=true and build the Nitro Sandbox AMI; on Auto Mode keep the NodePool off FIPS, GPU and Neuron AMIs."
+    recommended: "Run rollouts only on a dedicated, tainted node pool that advertises sandbox capacity. On your own node groups set EnclaveOptions.Enabled=true and build the Nitro Sandbox AMI."
     value: "Dedicated, tainted pool with sandbox capacity"
     why: "A node that does not advertise sandbox capacity cannot run an isolated pod. Dedicated sandbox nodes keep every rollout behind the Nitro hypervisor and away from other workloads."
     mitigations: [D3-HBPI]
     url: https://docs.aws.amazon.com/eks/latest/userguide/sandboxing-isolated-setup.html
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: eksSandboxNetworkIsolated
     name: "sandbox.amazonaws.com/network-isolated annotation"
     where: "Amazon EKS › rollout pod template › metadata.annotations (with runtimeClassName isolated-sandbox)"
@@ -1640,7 +1639,7 @@ settings:
     why: "Models sharing an endpoint share its instances and GPUs. A separate endpoint gives each tier its own instances, as a tainted node pool did on EKS."
     mitigations: [D3-HBPI]
     url: https://docs.aws.amazon.com/sagemaker/latest/dg/realtime-endpoints-deploy-models.html
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: smModelPackageDeploy
     name: "Deploy from the approved model package (ModelPackageName)"
     where: "SageMaker AI › CreateModel Containers.ModelPackageName (the approved version ARN in Model Registry); digest check in the deployment pipeline"
@@ -1689,7 +1688,7 @@ settings:
     why: "No job parameter encrypts volumes and output here as CreateTrainingJob did. Bucket default encryption puts checkpoints and candidates under your key unless a request names other encryption; deny that in the bucket policy."
     mitigations: [AML.M0012]
     url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/default-bucket-encryption.html
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: hyperPodVpcConfig
     name: "VpcConfig (cluster) and OverrideVpcConfig (instance group)"
     where: "SageMaker AI › CreateCluster VpcConfig (subnets, security groups); ClusterInstanceGroupSpecification OverrideVpcConfig"
@@ -1755,7 +1754,7 @@ settings:
     why: "The AgentCore API endpoint stays reachable from the internet. This makes a stolen role credential useless from outside your network."
     mitigations: [D3-NI, D3-ACH]
     url: https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: gatewayIamInboundPolicy
     name: "AWS_IAM inbound authoriser and resource-based policy on the gateway"
     product: "AgentCore Gateway"
@@ -1812,12 +1811,12 @@ settings:
     setVia: [cloudPolicy]
     area: tools
     default: "Not set"
-    recommended: "Deny all model ARNs except the approved foundation models and the geographic inference profiles you chose. Remove sts:AssumeRole from execution roles. Set model on every harness, since the service default is a global profile and can change."
+    recommended: "Deny bedrock:InvokeModel* on all foundation-model and inference-profile ARNs except the approved foundation models and the geographic inference profiles you chose (denying InvokeModel also blocks Converse). Remove sts:AssumeRole from execution roles. Set model on every harness explicitly."
     value: "Deny all but approved models and inference profiles"
-    why: "The harness calls Bedrock on its execution role, so this stops a model override on InvokeHarness. It does not cover OpenAI, Gemini or LiteLLM endpoints, or Bedrock Mantle calls (bedrock-mantle:CreateInference), which need their own deny."
+    why: "The harness calls Bedrock on its execution role, so this stops a model override on InvokeHarness. It does not cover models reached outside these Bedrock actions, such as OpenAI, Gemini or LiteLLM endpoints, which need their own control."
     mitigations: [D3-ACH]
     url: https://docs.aws.amazon.com/bedrock/latest/userguide/security_iam_id-based-policy-examples.html
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: securityHubAgentCoreControls
     name: "Security Hub CSPM controls for Amazon Bedrock AgentCore"
     where: "AWS Security Hub CSPM › Controls › BedrockAgentCore.1 to BedrockAgentCore.7 (AWS Config managed rules)"
@@ -1848,28 +1847,28 @@ settings:
     where: "Amazon EFS › (file system) › Encryption at rest with your KMS key; access point per agent, mounted through filesystemConfigurations"
     setVia: [apiCli, cloudPolicy]
     area: data
-    default: "On in the console, off unless requested through the API"
+    default: "On for every new file system since 4 September 2026, with the AWS key aws/elasticfilesystem; you choose a customer managed key at creation"
     requires: "Harness in VPC network mode"
     recommended: "Create the file system encrypted with your customer managed key, one access point per agent with its own root directory, and a mount target security group that admits port 2049 from the agent security group only."
     value: "Encrypted with your key, one access point per agent"
     why: "Files the agent keeps are then in a store you own and can revoke. Encryption cannot be changed after the file system exists."
     mitigations: [AML.M0012]
     url: https://docs.aws.amazon.com/efs/latest/ug/encryption-at-rest.html
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: kbAclAwareness
     name: "Access Control Lists awareness on Managed Knowledge Base data sources"
     product: "Knowledge Bases"
-    where: "Amazon Bedrock › Knowledge Bases › Managed Knowledge Base › data source › ACL awareness; userContext on Retrieve"
+    where: "Amazon Bedrock › Knowledge Bases › Managed Knowledge Base › data source › ACL awareness (aclEnabled in connectorParameters); the user's email passed as user context at query time"
     setVia: [adminConsole, apiCli]
     area: data
-    default: "Off"
+    default: "Not stated; chosen when the data source is created and permanent after that"
     requires: "Managed Knowledge Base; user identified by email"
     recommended: "Enable ACL awareness on every data source that carries permissions, and deny bedrock:Retrieve to every principal except the gateway role, so no caller can query the knowledge base around the gateway."
     value: "On; Retrieve denied to all but the gateway role"
     why: "Results are then filtered to what the named user may see in the source system. AWS describes this as filtering, not authorisation: the user identity must come from your verified token."
     mitigations: [cap-data-access-governance]
     url: https://docs.aws.amazon.com/bedrock/latest/userguide/kb-managed-acl.html
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: webSearchDomainFilter
     name: "Web Search Tool target domain include and exclude lists"
     where: "AgentCore Gateway › Web Search Tool connector target › parameterValues.domainFilter.include and .exclude"
@@ -1930,7 +1929,7 @@ settings:
     why: "Any code in the session can read the role's credentials from the metadata service, so the role must not be able to deploy, approve, change the pipeline or reach models around the gateway."
     mitigations: [AML.M0028]
     url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/security-credentials-management.html
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: githubAgentAppToken
     name: "Repository permissions and installation access token (repositories, permissions)"
     product: "GitHub"
@@ -2030,9 +2029,8 @@ settings:
     value: "Owner only, on that one action"
     why: "The person who asked cannot read the code, so someone accountable decides when this exact build may meet real data."
     mitigations: [AML.M0029]
-    requires: "An approval nobody answers fails after seven days"
     url: https://docs.aws.amazon.com/codepipeline/latest/userguide/approvals-iam-permissions.html
-    verified: "2026-11-24"
+    verified: "2026-12-08"
   - id: identityCenterMfa
     name: "Prompt users for MFA: Every time they sign in (always-on)"
     where: "IAM Identity Center › Settings › Authentication › Multi-factor authentication › Configure; If a user does not yet have a registered MFA device"
@@ -2040,12 +2038,12 @@ settings:
     area: identity
     default: "Every time they sign in (always-on)"
     requires: "Identity Center directory or Active Directory identity source; with an external IdP the Multi-factor authentication section is not shown and the IdP enforces MFA"
-    recommended: "Always-on, and Require them to register an MFA device at sign in; never the email one-time password. Owners who approve and users of every generated app sign in through it."
-    value: "Always-on MFA, device required"
+    recommended: "Every time they sign in (always-on). Owners who approve and users of every generated app sign in through it."
+    value: "Always-on MFA"
     why: "A stolen password should not open an app that holds company data, or approve a release."
     mitigations: [D3-MFA]
     url: https://docs.aws.amazon.com/singlesignon/latest/userguide/mfa-getting-started.html
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: ecsCanaryRollback
     name: "Deployment strategy CANARY (canaryConfiguration: canaryPercent, canaryBakeTimeInMinutes), bakeTimeInMinutes and CloudWatch alarms with rollback"
     product: "ECS on Fargate"
@@ -2081,7 +2079,7 @@ settings:
     why: "A release reaches an app only through the gate, nobody in the app's account can drop the sign-in rule in front of it, and no app can route to another."
     mitigations: [AML.M0029, D3-APA, D3-NI]
     url: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_scps.html
-    verified: "2026-12-03"
+    verified: "2026-12-08"
   - id: accountPerAppBlueprint
     name: "Account Factory Customization (AFC) blueprint"
     where: "AWS Control Tower › Account Factory › create account from the blueprint in the hub account; Generated apps OU and Generated app previews OU"
@@ -2092,7 +2090,7 @@ settings:
     why: "One faulty or hostile app then cannot reach another app's data or the tools that built it, and closing the account retires all of it."
     mitigations: [D3-NI]
     url: https://docs.aws.amazon.com/controltower/latest/userguide/af-customization-page.html
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: ecsSecretsValueFrom
     name: "secrets (valueFrom) in the container definition"
     product: "ECS on Fargate"
@@ -2148,7 +2146,7 @@ settings:
     why: "The store then answers only its own app, so a fault or compromise in another app cannot reach its records."
     mitigations: [D3-NI]
     url: https://docs.aws.amazon.com/AmazonS3/latest/userguide/example-bucket-policies-vpc-endpoint.html
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: gatewayInferenceConnector
     name: "Inference connector target (credentialProviderType GATEWAY_IAM_ROLE or API_KEY)"
     product: "AgentCore Gateway"
@@ -2200,12 +2198,12 @@ settings:
     where: "AWS Organizations › AWS accounts › (app account) › Tags; Policies › Tag policies on the Generated apps OU; CloseAccount at the end date"
     setVia: [cloudPolicy]
     area: audit
-    recommended: "Tag each app account with owner, data class and end date at vending; list them as Required tag keys in the tag policy and check them in the vending code; remind the owner and close the account unless renewed."
+    recommended: "Tag each app account with owner, data class and end date at vending, refuse to vend without them in the vending code, and standardise the keys in a tag policy (it does not evaluate untagged resources); remind the owner and close the account unless renewed."
     value: "Owner, data and end date on every account"
     why: "Apps outlive the reason, and the people, they were built for; a closed account retires the app and its data together."
     mitigations: [D3-AI, AML.M0043]
     url: https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_tag-policies.html
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   # <<< software factory rows
 
 implementations:
