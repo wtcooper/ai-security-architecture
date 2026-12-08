@@ -848,7 +848,7 @@ tools:
         why: Agent Platform User can deploy agents, so a broad user grant lets anyone ship an unreviewed agent; the pipeline then evaluates and records every revision.
         mitigations: [cap-agent-tool-registry, cap-staged-rollout-gate, D3-APA]
         url: https://docs.cloud.google.com/iam/docs/roles-permissions/aiplatform
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: agentDenyPolicy
         name: IAM deny policy on agent identities
         where: IAM deny policy for principalSet://agents.global.org-ORGANIZATION_ID.system.id.goog/*
@@ -893,7 +893,7 @@ tools:
         why: Third-party tokens sit in a Google-managed vault gated by IAM on the agent's identity, not in code or environment variables.
         mitigations: [D3-CH, D3-CTS]
         url: https://docs.cloud.google.com/iam/docs/auth-manager-overview
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: cmek
         name: encryption_spec (Customer-managed encryption keys)
         where: runtimes.create config → encryption_spec.kms_key_name
@@ -919,14 +919,14 @@ tools:
         verified: "2026-12-08"
       - id: memoryIamConditions
         name: IAM Conditions on aiplatform.googleapis.com/memoryScope
-        where: IAM binding of roles/aiplatform.memoryViewer or memoryEditor with a condition on the memoryScope API attribute
+        where: IAM binding of roles/aiplatform.memoryViewer, memoryEditor or memoryUser with a condition on the memoryScope API attribute
         setVia: [cloudPolicy]
         area: data
         recommended: Memory roles conditioned on the caller's own scope
         why: One user's memories can't be read or rewritten through another user's session.
         mitigations: [AML.M0031, D3-APA]
         url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/memory-bank/iam-conditions
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: agentGatewayBinding
         name: agent_gateway_config (agent_to_anywhere_config)
         where: runtimes.create config → agent_gateway_config.agent_to_anywhere_config.agent_gateway
@@ -949,7 +949,7 @@ tools:
         why: A deploy or update that omits the gateway, or names an unapproved one, is refused, so no agent ships with ungoverned egress.
         mitigations: [cap-agent-egress-control, cap-agent-action-policy-enforcement]
         url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/agent-gateway-runtime-deploy
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: gatewayAccessAuthorization
         name: Access Authorization (Audit-only / Enforce policies)
         where: Agent Gateway › Governed Access Path Agent-to-Anywhere › Access Authorization; or iamEnforcementMode in the IAP authorization extension
@@ -960,22 +960,23 @@ tools:
         why: Requests with no explicit allow are blocked; in Audit-only the gateway lets everything through and only logs.
         mitigations: [cap-agent-action-policy-enforcement, cap-agent-egress-control]
         url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/govern/gateways/set-up-agent-gateway
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: unifiedAccessPolicies
         name: IAM Unified Access Policies
         where: Google Cloud console › Policies, or gcloud / Terraform, bound to the gateway project
         setVia: [cloudPolicy, apiCli]
         area: tools
         default: None (an enforcing gateway denies everything)
+        requires: constraints/iam.managed.disableAccessPolicyBindings turned off on the project (on by default in new organizations)
         recommended: Allow rules per agent for its MCP servers, tools and endpoints; deny rules on destructive tools
         value: "Allow rules per agent; deny destructive tools"
         why: Each agent reaches only the servers, tools and hosts it was approved for, decided at the gateway rather than in the agent's code.
         mitigations: [AML.M0028, cap-agent-action-policy-enforcement, cap-agent-egress-control, D3-APA]
         url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/govern/policies/configure-iam-policies-uap
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: modelArmorGateway
         name: Model Armor templates on Agent Gateway
-        where: Agent Gateway › Client-to-Agent and Agent-to-Anywhere template settings
+        where: Agent Gateway › (Client-to-Agent and Agent-to-Anywhere gateways) › AI Security › Enable Model Armor › request and response templates
         setVia: [cloudPolicy]
         area: tools
         default: None
@@ -984,10 +985,10 @@ tools:
         why: Tool and MCP responses and user requests carrying injected instructions are screened at the gateway before the agent acts on them.
         mitigations: [cap-input-guardrails]
         url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/govern/configure-model-armor
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: modelArmorFloor
         name: "Model Armor floor settings: Agent Platform (Inspect and block violations)"
-        where: Model Armor › Floor settings › Agent Platform, at the project
+        where: Model Armor › Floor settings › Configure floor settings › Agent Platform, at the project
         setVia: [cloudPolicy]
         area: tools
         recommended: Inspect and block violations on agent projects, after an Inspect only period
@@ -995,7 +996,7 @@ tools:
         why: Every Gemini call in the project is screened even when an agent isn't bound to a gateway.
         mitigations: [cap-input-guardrails]
         url: https://docs.cloud.google.com/model-armor/configure-floor-settings
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: modelArmorFloorConstraint
         name: "Custom organization policy constraint on modelarmor.googleapis.com/FloorSetting"
         where: "Organization Policy › custom constraint on resource type modelarmor.googleapis.com/FloorSetting, methodTypes CREATE and UPDATE, with a CEL condition such as resource.filterConfig.piAndJailbreakFilterSettings.filterEnforcement == 'ENABLED'"
@@ -1008,19 +1009,19 @@ tools:
         mitigations: [cap-input-guardrails, D3-ACH]
         requires: Organization Policy Administrator on the organisation
         url: https://docs.cloud.google.com/model-armor/access-control/custom-constraints
-        verified: "2026-12-03"
+        verified: "2026-12-08"
       - id: modelArmorResidencyConstraint
         name: "Require Model Armor Template Data Residency Compliance (constraints/modelarmor.managed.requireTemplateDataResidencyCompliance)"
         where: Organization Policy › managed constraint on the project, folder or organisation
         setVia: [cloudPolicy]
         area: data
-        default: "Enforced (since 26 October 2026): a template can't be created or updated with data_residency_compliant false"
+        default: "Enforced by default: a template can't be created or updated with data_residency_compliant false"
         recommended: Left enforced; disabled only for a project whose templates need features that aren't hosted in their location
         value: "Enforced"
         why: Prompts and responses screened by a template aren't routed to another jurisdiction for features missing locally unless an Organization Policy Administrator allows it.
         mitigations: [D3-ACH]
         url: https://docs.cloud.google.com/model-armor/manage-templates#disable-data-residency-constraint
-        verified: "2026-11-25"
+        verified: "2026-12-08"
       - id: toolConfirmation
         name: require_confirmation (ADK Tool Confirmation)
         where: Agent code → FunctionTool(..., require_confirmation=True)
@@ -1046,15 +1047,15 @@ tools:
         verified: "2026-12-08"
       - id: sandboxTtl
         name: config.ttl (Agent Platform sandboxes)
-        where: client.sandboxes.create → config.ttl
+        where: sandbox create request → config.ttl
         setVia: [code]
         area: tools
-        default: Execution state kept up to 14 days (Code Execution)
+        default: Not stated; without a TTL a sandbox stays, and is billed, until deleted
         recommended: The session's expected length
         why: Generated code runs in a sandbox with no network, and its state and files are removed when the task ends, not two weeks later.
         mitigations: [D3-EI]
         url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/sandbox/manage-sandboxes
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: managedAgentsNetwork
         name: base_environment.network.allowlist (Managed Agents API)
         where: Agents API → agent base_environment → network.allowlist
@@ -1066,7 +1067,7 @@ tools:
         mitigations: [cap-agent-egress-control, D3-EI]
         requires: Managed Agents API (Pre-GA)
         url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/build/managed-agents/create-manage
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: maxInstances
         name: max_instances
         where: runtimes.create config → max_instances (with resource_limits and container_concurrency)
@@ -1101,7 +1102,7 @@ tools:
         why: Agents deployed in any project appear in one inventory, so none runs unregistered.
         mitigations: [cap-agent-tool-registry]
         url: https://docs.cloud.google.com/agent-registry/register-agents
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: agentTelemetry
         name: GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY
         where: runtimes.create config → env_vars
@@ -1115,27 +1116,27 @@ tools:
         verified: "2026-12-08"
       - id: captureMessageContent
         name: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT
-        where: runtimes.create config → env_vars
+        where: Agent Runtime deployment config → env_vars
         setVia: [code]
         area: audit
-        default: Off (prompts and responses not logged)
+        default: Not set (prompts, responses and user IDs are not logged)
         recommended: Off; EVENT_ONLY on agents whose investigations or evaluations need the text, with notice to users
         value: "Off; EVENT_ONLY only where text is needed"
         why: Prompts, responses and user IDs stay out of logs unless a team has a reason to keep them.
         mitigations: [cap-agent-tracing]
         url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/runtime/tracing
-        verified: "2026-10-30"
+        verified: "2026-12-08"
       - id: dataAccessAuditLogs
         name: Data Access audit logs (aiplatform.googleapis.com)
-        where: Google Cloud console › IAM & Admin › Audit Logs › Agent Platform API
+        where: Google Cloud console › IAM & Admin › Audit Logs › Data Access audit logs configuration › aiplatform.googleapis.com
         setVia: [cloudPolicy]
         area: audit
-        default: Disabled (Data Access logs aren't written unless enabled)
+        default: Disabled (Data Access audit logs are off by default for all services except some BigQuery services)
         recommended: DATA_READ and DATA_WRITE on for agent projects, routed to your SIEM
         why: Records which principal queried, read sessions or changed memories, alongside the Admin Activity record of deploys and deletes.
         mitigations: [cap-agent-tracing]
-        url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/machine-learning/general/audit-logging
-        verified: "2026-10-30"
+        url: https://docs.cloud.google.com/logging/docs/audit/configure-data-access
+        verified: "2026-12-08"
       # >>> cloud settings (the service's own settings for the cloud controls)
       - id: agentPrincipalRoleBinding
         name: "IAM allow policy on the agent identity principal (Grant access to an agent)"
@@ -1175,7 +1176,7 @@ tools:
         why: "Puts every outbound call on your network with a fixed source range for firewall rules. ALL_TRAFFIC is also required for the gateway to work inside a service perimeter."
         mitigations: [D3-NI, cap-agent-egress-control]
         url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/govern/gateways/set-up-vpc-connectivity
-        verified: "2026-11-18"
+        verified: "2026-12-08"
       - id: sandboxEgressControl
         name: "egress_control_config (SandboxEnvironmentTemplate)"
         where: "Agent Platform sandboxes › SandboxEnvironmentTemplate › egress_control_config (internet_access, customer_vpc_network, network_attachment)"
@@ -1186,7 +1187,7 @@ tools:
         why: "Sandboxes have no built-in domain allowlist, so the controls in your VPC behind the attachment are the only way to filter where sandbox code sends data."
         mitigations: [D3-NI, cap-agent-egress-control]
         url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/sandbox/configure-vpc-sc
-        verified: "2026-11-18"
+        verified: "2026-12-08"
       - id: sessionIamConditions
         name: "IAM Conditions on aiplatform.googleapis.com/sessionUserId"
         where: "Project IAM policy › binding of roles/aiplatform.sessionViewer, sessionEditor or sessionUser with a condition on api.getAttribute('aiplatform.googleapis.com/sessionUserId', '')"
@@ -1198,7 +1199,7 @@ tools:
         why: "Without a condition, anyone holding a session role in the project can read every user's conversation history."
         mitigations: [cap-data-access-governance, AML.M0031]
         url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/sessions/iam-conditions
-        verified: "2026-11-18"
+        verified: "2026-12-08"
       # <<< cloud settings
     advisories:
       - title: >-
