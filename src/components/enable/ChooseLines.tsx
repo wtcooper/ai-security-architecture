@@ -13,7 +13,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 
-import { cloudSlug, isControlBox, KIND_LABEL, packsFor, packShort, pickFor, productsInEffect, stackChosen, type CloudProduct, type Stack } from "@/components/cloud/model";
+import { cloudSlug, isControlBox, KIND_LABEL, packsFor, packShort, pickFor, picksOf, productsInEffect, stackChosen, type CloudProduct, type Stack } from "@/components/cloud/model";
 import { archetypeById, type Product } from "@/lib/data";
 import { patternHref } from "@/lib/routes";
 import type { Archetype, Paragraph } from "@/lib/types";
@@ -196,6 +196,8 @@ export function ChoiceLines(props: ChooseProps) {
  */
 function StackParts({ archetype, platform, stack, onStack }: { archetype: Archetype; platform: CloudProduct; stack: Stack; onStack: (stack: Stack) => void }) {
   const [changing, setChanging] = useState<string | null>(null);
+  // Folded at first: the Stack line says what was chosen; this is the detail.
+  const [shown, setShown] = useState(false);
   const order = flowOrder(archetype);
   const titles = new Map(archetype.blocks.map((b) => [b.id, b.title]));
   const bound = platform.implementation.bindings.filter((b) => b.options?.length && titles.has(b.block));
@@ -204,8 +206,26 @@ function StackParts({ archetype, platform, stack, onStack }: { archetype: Archet
   if (!parts.length) return null;
   const unpicked: Stack = { pack: stack.pack, addons: stack.addons };
   const name = stackChosen(unpicked) ? (stack.pack && packsFor(platform).platform.find((p) => p.id === stack.pack)?.name) || "Your stack" : recommendedName(platform);
+  const changes = picksOf(stack).length;
+  const toggle = (
+    <button type="button" onClick={() => setShown((v) => !v)} aria-expanded={shown} className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-introduced hover:underline" data-stack-parts-toggle>
+      <svg width="10" height="10" viewBox="0 0 12 12" className={`transition-transform ${shown ? "rotate-90" : ""}`} aria-hidden>
+        <path d="M 4 2 L 8 6 L 4 10" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+      What&rsquo;s in each component
+      {changes > 0 && <span className="font-normal text-ink-3">· {changes} changed</span>}
+    </button>
+  );
+  if (!shown)
+    return (
+      <div className="sm:ml-[104px]" data-stack-parts>
+        {toggle}
+      </div>
+    );
   return (
-    <div className="rounded-lg border border-line bg-mist/40 px-3 py-2 sm:ml-[104px]" data-stack-parts>
+    <div className="sm:ml-[104px]" data-stack-parts data-open>
+      {toggle}
+    <div className="mt-1.5 rounded-lg border border-line bg-mist/40 px-3 py-2">
       <p className="text-[12px] leading-snug text-ink-2">
         A stack is one product per component. <span className="font-semibold text-ink">{name}</span> puts these in place; change any one without changing the rest.
       </p>
@@ -265,6 +285,7 @@ function StackParts({ archetype, platform, stack, onStack }: { archetype: Archet
           </ul>
         </div>
       )}
+    </div>
     </div>
   );
 }

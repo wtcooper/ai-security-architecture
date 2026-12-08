@@ -616,6 +616,12 @@ pins:
       at: govSupplyChain
       do: "Keep a register of the tools the assistant may use, and add a tool only through a reviewed change."
       why: "The assistant can then use only what you admitted, not whatever it discovers."
+      how:
+        - "Keep a register of the tools the assistant may use, in version control, with an owner, purpose and risk level for each."
+        - "Require a reviewed change, approved by someone other than the author, to add a tool or widen what it may do."
+        - "Generate the gateway's allow-list from the register, so unlisted tools are refused."
+        - "Review the register each quarter and remove tools nobody has used."
+        - "Check: offer the assistant an unregistered tool and confirm the gateway refuses it."
       note: >-
         Tools exist in a conversation only because the registry admitted them: admission, not discovery.
         Admission is a change-time decision made here; the gateway enforces the resulting list per call.
@@ -623,6 +629,12 @@ pins:
       at: govSupplyChain
       do: "Test the assistant's behaviour before every change to its model, instructions or tools."
       why: "What you are changing decides the next action a person is asked to approve."
+      how:
+        - "Keep the assistant's instructions, model version and tool list in version control, with an owner."
+        - "Write a test suite of conversations with expected outcomes, including requests it must refuse and actions it must propose for approval."
+        - "Run it in your deployment pipeline on every change to the model, instructions or tools, and block the release when it fails."
+        - "Release to a small share of users first, and keep the previous version ready to restore."
+        - "Check: change the instructions to break one expected refusal and confirm the pipeline blocks it."
       note: >-
         Behavioural checks in front of every model, prompt or tool change, because the thing being changed is
         what decides the next action the human is asked to approve.
@@ -633,6 +645,12 @@ pins:
       enforcedAt: agent
       do: "Show the person exactly what the assistant proposes and require their approval in the conversation before any write that matters."
       why: "This is the pattern's main control. Scheduled runs have nobody to ask, so their writes wait for the person to return, unless the person approved that exact write when setting up the job."
+      how:
+        - "List the writes that need the person's approval: sending messages, changing records, payments, deletions."
+        - "Before each, show the person exactly what will be done, with the target and values, and require them to approve it in the conversation."
+        - "Bind the approval to that exact action and its arguments, so a changed action needs a new approval."
+        - "For scheduled runs, which have no conversation, pause the write until the person approves it, unless they approved that exact write when setting the job up."
+        - "Check: ask the assistant to make a change and confirm nothing is written until you approve."
       note: >-
         In-thread approval before consequential writes, with the proposal specific enough to be worth
         reading: the architecture's primary control. Scheduled runs have no thread, so their writes
@@ -643,6 +661,12 @@ pins:
       at: user->entry
       do: "Make sure every tool call is limited to what the signed-in user may do, on access that lasts only for that session."
       why: "The service itself should hold no standing power over people's data."
+      how:
+        - "Sign users in through your identity provider at the front end."
+        - "For each session, get a delegated token for the user (on-behalf-of or token exchange) that expires with the session."
+        - "Make every tool call carry that token, or have the tool check the user's entitlements where the data is stored."
+        - "Never let tools fall back to a standing service account with broader access."
+        - "Check: sign in as a user without access to a record, ask the assistant for it, and confirm it is refused."
       note: >-
         Access scoped to the session and the user, not a standing power the service holds: a delegated user
         token (on-behalf-of or token exchange) that expires with the session, a service identity whose every
@@ -652,11 +676,21 @@ pins:
       at: gateway->internalTools
       do: "Limit every tool call to what the person in the conversation is allowed to touch, checked on each call."
       why: "The assistant should never be able to do more than the person it is helping."
+      how:
+        - "Pass the signed-in user's scoped token with every tool call."
+        - "Have each tool check, on every call, that the user may touch the record or action requested."
+        - "Give tools no broader access of their own to fall back on."
+        - "Check: as a user without access, ask for an action on someone else's record and confirm the tool refuses it."
       note: Every tool call bounded by what the conversing user may touch, decided per call.
     - mitigation: D3-AA
       at: agent->gateway
       do: "Give the assistant's service its own identity, checked at the gateway and kept separate from the users' access it carries."
       why: "You can then tell the service's actions from a user's and revoke it without touching users."
+      how:
+        - "Register the assistant's service as its own workload identity in your identity provider."
+        - "Configure the gateway to verify that identity on every call, separately from the user token the call carries."
+        - "Tag every log entry with both the assistant identity and the user."
+        - "Check: disable the assistant's identity and confirm its next call is refused."
       note: >-
         A distinct workload identity for the agent tier, verified at the gateway and kept separate from
         the user grants it carries.
@@ -664,6 +698,11 @@ pins:
       at: agent->gateway
       do: "Make sure the assistant holds no lasting keys: every call carries a short-lived credential limited to the user, for example one your gateway issues."
       why: "A leaked credential is then worth one call for one user, not standing access to everyone's data."
+      how:
+        - "Remove every long-lived model or tool key from the assistant's code, images and environment."
+        - "Have the gateway or authorization server issue a short-lived token per call, limited to the user and the tool."
+        - "Use the platform's workload identity or a token exchange to get it, and keep any remaining secret in a vault."
+        - "Check: copy a token from a call, wait past its expiry, and confirm it is refused."
       note: >-
         Short-lived, user-scoped credentials per call; the loop holds no standing keys for brokered calls.
         Minted or injected per call by the AI gateway (as drawn), a token exchange (RFC 8693) at the
@@ -673,6 +712,11 @@ pins:
       at: memory
       do: "Keep memory separate for each conversation, with no reads across sessions."
       why: "One person's conversation should never surface in another's."
+      how:
+        - "Key memory by conversation and user, in separate namespaces enforced by the store."
+        - "Let a conversation read only its own memory, and any long-term memory only of the same user."
+        - "Delete conversation memory under your retention rule, and when the user asks."
+        - "Check: from one user's conversation, ask about another user's earlier conversation and confirm nothing is returned."
       note: "Conversation-scoped memory with hard boundaries: no cross-session reads, ever."
     - mitigation: cap-data-access-governance
       at: internalTools->orgData
@@ -680,6 +724,11 @@ pins:
       enforcedAt: orgData
       do: "Limit what a lookup can return to what the user is entitled to see, enforced where the data is stored."
       why: "Otherwise the assistant can reveal anything the service can reach."
+      how:
+        - "Pass the user's identity to every lookup."
+        - "Filter results where the data is stored, with the store's own permissions or row-level security, not by asking the model."
+        - "For search indexes, store each document's permissions with it and filter queries by the user's groups."
+        - "Check: search as a user without access to a document and confirm it never appears."
       note: >-
         Retrieval scoped to the user's own grant, not the service's reach: what a read may return is decided
         at the store, per session.
@@ -687,6 +736,11 @@ pins:
       at: memory
       do: "Check documents before they are added to the search index, and keep each customer's content separate inside it."
       why: "A document the user is allowed to read can still carry a hidden instruction."
+      how:
+        - "Accept documents into the search index only from approved sources, with the source recorded on each."
+        - "Scan new documents for injected instructions and hidden text before they are indexed."
+        - "Keep each customer's content in its own partition, and filter every query to the current customer."
+        - "Check: index a test document with hidden instructions and confirm it is flagged or refused."
       note: >-
         Ingest trust on what enters the indexed sources and per-tenant isolation inside the index, the answer
         to a poisoned index, distinct from scoping what a read may return: an entitled document can still be a
@@ -695,6 +749,12 @@ pins:
       at: gateway
       do: "Screen the user's messages, uploaded files, and returned records and web content at your AI gateway before the model reads them."
       why: "Any of them can carry instructions that steer the assistant."
+      how:
+        - "Turn on input screening at the AI gateway for user messages, uploaded files and everything tools return."
+        - "Use a prompt-injection classifier and your content filters before the model reads them."
+        - "Block or strip flagged content, and mark the rest as data, not instructions."
+        - "Log every detection with its source."
+        - "Check: upload a test file with a known injection string and confirm it is flagged."
       note: >-
         The user's turns, uploaded documents and returned record and web content are classified on the crossing before
         the model reads them: classification here, permission containment at the tool scoping pin.
@@ -702,6 +762,11 @@ pins:
       at: entry
       do: "Clean the assistant's answers of unsafe links and markup before your application shows them."
       why: "A displayed image link can send the conversation to an attacker without anyone clicking."
+      how:
+        - "Render the assistant's answers as plain text or sanitised Markdown, with a library such as DOMPurify."
+        - "Block images and links to hosts not on an allow-list, so a rendered URL cannot carry data out."
+        - "Set a Content Security Policy that limits image and script sources."
+        - "Check: have the assistant output a Markdown image pointing at an outside host and confirm it does not load."
       note: >-
         The front end renders model output: sanitise markup and links before display, because a rendered
         image URL can carry the conversation to an attacker without a single click.
@@ -709,17 +774,32 @@ pins:
       at: localTools->memory
       do: "Remove sensitive data from what a conversation is allowed to keep."
       why: "The conversation is stored long after the moment that needed the data."
+      how:
+        - "List the data a conversation must not keep: secrets, card numbers, personal data it does not need."
+        - "Add a redaction step before anything is written to memory."
+        - "Expire conversation memory after a set period."
+        - "Check: paste a fake card number into a conversation and confirm memory holds it masked."
       note: Redaction on what a session may accumulate, because the thread outlives the turn that needed it.
     - mitigation: AML.M0004
       at: entry
       do: "Limit how many requests each user and each session can make, at your front end."
       why: "It stops abuse before the spending and the actions happen."
+      how:
+        - "Set a request rate limit per user and per session at the front end or the API gateway in front of it."
+        - "Add a daily message or token limit per user."
+        - "Refuse requests over the limit with HTTP 429 and a clear message."
+        - "Check: send requests quickly from one test user and confirm the 429."
       note: >-
         Session and per-user rate ceilings at the edge, before token spend and action volume are committed.
     - mitigation: cap-agent-tracing
       at: govObservability
       do: "Record every proposal, approval and action somewhere the assistant cannot write to."
       why: "The conversation is not an audit trail."
+      how:
+        - "Record every proposal the assistant makes, every approval or refusal, and every action taken, with the user and session."
+        - "Send those records to a store the assistant cannot write to or change, such as your SIEM."
+        - "Keep the session id on every entry."
+        - "Check: pick an approved action and find its proposal, approval and result in the store."
       note: >-
         Every proposal, approval and action recorded off the agent's write path: the thread is not the audit
         trail.
@@ -727,11 +807,22 @@ pins:
       at: govObservability
       do: "Have a stop that ends live conversations and revokes the assistant's identity without a software release."
       why: "You need to stop it in seconds, not at the next deploy."
+      how:
+        - "Build a stop that ends all live conversations and scheduled runs of the assistant, without a software release."
+        - "Make it also disable the assistant's identity and revoke its tokens."
+        - "Give a named on-call group access to it, and write it into your incident runbook."
+        - "Check: press the stop during a test conversation and confirm the next tool call is refused."
       note: A stop that ends live sessions and revokes the agent's identity without a deploy.
     - mitigation: cap-agent-action-policy-enforcement
       at: gateway
       do: "Refuse any action that changes data unless it carries an approval for that exact action in that session, checked outside the assistant, for example at your AI gateway."
       why: "This is what makes the in-conversation approval binding; scheduled runs are held to the same rule."
+      how:
+        - "Mark each tool action as read-only or changing."
+        - "At the gateway, or in the tool service or a policy engine, refuse a changing action unless it carries an approval for that action, its arguments and this session."
+        - "Let read-only actions pass on the user's own access."
+        - "Log every decision."
+        - "Check: send a changing action without an approval and confirm it is refused."
       note: >-
         Mutating actions are refused unless the call carries an approval bound to this action, its arguments
         and this session, a scheduled run's included; read-only actions pass on the user's grant. This
@@ -742,6 +833,11 @@ pins:
       at: gateway
       do: "Set limits at your AI gateway on tool calls and model usage within a single turn."
       why: "A loop inside one turn is not caught by the per-session limit at the front end."
+      how:
+        - "Set a limit per turn at the AI gateway on tool calls and model tokens."
+        - "Stop the turn when it is reached and tell the user."
+        - "Set a per-session cost ceiling as well."
+        - "Check: give a test turn a tiny limit and confirm it stops there."
       note: >-
         Per-turn tool-call and token ceilings on the crossing: the brake a mid-turn loop actually meets,
         which the session ceiling at the entry never sees.
@@ -749,6 +845,11 @@ pins:
       at: gateway->internalTools
       do: "Swap the user's token for a narrower one for that tool on every call, and never pass the user's own token on."
       why: "A tool should receive only the access that one call needs."
+      how:
+        - "On every tool call, exchange the user's token for a new one scoped to that tool (OAuth token exchange, RFC 8693, or resource indicators, RFC 8707)."
+        - "Make the new token short-lived and limited to what the user, the assistant and the session all allow."
+        - "Never forward the user's original token to a tool."
+        - "Check: inspect a token a tool receives and confirm its audience is that tool alone."
       note: >-
         User grant, agent workload identity and session scope intersect on every call; the user's
         token is exchanged for a narrowed one and never forwarded: at the gateway (as drawn), by a
@@ -758,6 +859,12 @@ pins:
       at: agent->gateway
       do: "Check each tool's description against the fingerprint you approved before the model is offered it, and again whenever the tool list is refreshed or a change notice arrives."
       why: "A tool whose description changes after approval can quietly redirect the assistant."
+      how:
+        - "When you approve an MCP server, record a hash of each tool's name, description and input schema."
+        - "Have the gateway compare each tool definition with that hash before the model is offered it."
+        - "Repeat the check whenever the tool list is refreshed or a change notice arrives."
+        - "Refuse and alert on any changed tool until it is reviewed."
+        - "Check: change a tool's description on a test server and confirm the gateway refuses it."
       note: >-
         Tool definitions reach the harness's MCP client through the gateway's brokerage, and each is checked
         against the content hash pinned at admission before the model is offered it: a definition changed
@@ -766,6 +873,12 @@ pins:
       at: localTools
       do: "Set network rules for the whole assistant workload: the sandbox reaches only your AI gateway and package mirror, and the assistant's own code reaches a named list."
       why: "Commands and downloads do not pass through the gateway, so these rules are the only limit on where they go."
+      how:
+        - "Apply a default-deny outgoing network policy to the whole agent workload, sandbox included."
+        - "Allow the sandbox to reach only the AI gateway and your package mirror."
+        - "Allow the agent's own code to reach a named list of hosts, through an egress proxy that logs each request."
+        - "Block cloud metadata addresses and internal admin networks."
+        - "Check: from the sandbox, try to reach a public website and confirm it is refused and logged."
       note: >-
         Network policy on the whole harness workload, not just the sandbox: the sandbox reaches only the AI
         gateway and the package mirror, and the in-process handlers' own calls reach a named allowlist. Shell
@@ -775,6 +888,12 @@ pins:
       at: sources->registry
       do: "Scan every package for malware and look-alike names at your package mirror before it is made available inside."
       why: "The assistant can install packages, and a bad one runs inside your environment."
+      how:
+        - "Route all package installs through a private mirror, such as Artifactory, Nexus or a pull-through cache."
+        - "Turn on malware and typosquat scanning in the mirror for every package proxied in."
+        - "Block flagged packages, and hold newly published versions for a short cooling-off period."
+        - "Block direct access to public registries from build and agent workloads."
+        - "Check: try to install a known test-malware package and confirm the mirror blocks it."
       note: >-
         Admission scanning at the mirror: malware and typosquat checks on everything proxied in from a
         public source, before anything inside can pull it. The registered embodiment of artifact
@@ -783,6 +902,11 @@ pins:
       at: localTools
       do: "Run code the assistant writes only in a sandbox that is thrown away after each task, never inside the assistant's own process."
       why: "Generated code can do anything the process it runs in can do."
+      how:
+        - "Run code the agent writes in a sandbox such as a gVisor or Firecracker container, never in the agent's own process."
+        - "Create a fresh sandbox for each task, with its own filesystem, and destroy it when the task ends."
+        - "Give the sandbox no credentials, and limit its CPU, memory, time and network."
+        - "Check: run code in the sandbox that reads the agent's environment variables and confirm none are visible."
       note: >-
         Generated code runs only in the sandbox (an isolated runtime with its own filesystem and
         network, torn down per task), never in the harness's own process.
@@ -790,6 +914,12 @@ pins:
       at: events->agent
       do: "Store the access a scheduled run will use when the person sets it up: narrower than their own, limited to that job and set to expire."
       why: "A run that wakes with nobody in the thread otherwise reads with the person's full access."
+      how:
+        - "When a person sets up a scheduled job in the conversation, store a grant for that job only, not their full access."
+        - "Make the grant read-only unless the person approves more, with an owner and an expiry date."
+        - "Revoke the grant when the job is deleted."
+        - "Hold every write from the job for the person's approval."
+        - "Check: list scheduled jobs and confirm each has its own scoped, expiring grant."
       note: >-
         The grant a scheduled job wakes on is recorded when the conversation configures it: the job's
         own scope, read-only unless the person approved more, with an expiry and an owner, and revoked
