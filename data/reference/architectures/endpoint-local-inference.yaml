@@ -366,6 +366,12 @@ pins:
       at: hub->weights
       do: "Make sure every model file is scanned for format and contents before anything can load it, for example in a holding area on the device or at a central mirror."
       why: "Some model files run code the moment they are opened, so a scan after loading is too late."
+      how:
+        - "Set up a central model mirror, such as a repository manager proxying the model hub, with a model scanner such as ModelScan."
+        - "Scan every model file's format and contents there before it is offered to devices."
+        - "Reject pickle-based formats unless reviewed, and prefer safetensors or GGUF."
+        - "Where devices download directly, scan files in a holding folder before the runtime can open them."
+        - "Check: put a test pickle file that runs code on load through the mirror and confirm it is refused."
       note: >-
         Format and content inspection before promotion, at a central model mirror that scans before it offers a model to devices (a repository manager proxying the hub, with a model scanner), in a holding area on the device, or both: a scan that runs after the runtime
         opens the file has documented an incident, not prevented one.
@@ -373,6 +379,12 @@ pins:
       at: api
       do: "Make every application present its own token to the model's local port: turn on the runtime's own API tokens where it has them, and put a small wrapper in front of a runtime that has none."
       why: "Anything on the machine can call an open local port, including a web page in the browser."
+      how:
+        - "Turn on the runtime's own API tokens where it has them, and give each application its own token."
+        - "Where the runtime has none, put a small authenticating proxy in front of it, listening on loopback only."
+        - "Make the raw runtime reachable only by that proxy's service account."
+        - "Have the proxy check the Host and Origin headers, so a browser tab cannot call it."
+        - "Check: call the local port with no token, and from a browser page, and confirm both are refused."
       note: >-
         Caller identity at the runtime's own tokens or the wrapper rather than locality as authorization: each local application presents
         its own token, because a browser tab is local too. The raw runtime is reachable only by the wrapper's
@@ -383,6 +395,11 @@ pins:
       at: api->runtime
       do: "Add your own screening of prompts and answers on the way in and out of the model."
       why: "A hosted service would have done this for you; a local model has none unless you add it."
+      how:
+        - "Put a screening step in the local proxy or the calling application, before and after the model."
+        - "Check prompts for injection and sensitive data, and answers against your content policy, with a classifier or guardrail library."
+        - "Block or mask flagged content and log it."
+        - "Check: send a prompt that breaks the policy and confirm it is blocked."
       note: >-
         Deploy the input and output classification a hosted API would have applied: nothing supplies it here
         by default.
@@ -390,11 +407,21 @@ pins:
       at: api
       do: "Limit how much each application can ask of the model."
       why: "Every caller shares one port with no meter, so one of them can starve the rest."
+      how:
+        - "Set a request rate and concurrency limit per application at the local proxy."
+        - "Cap the context length and response tokens per request."
+        - "Refuse requests over the limit with HTTP 429."
+        - "Check: send requests quickly from one application and confirm the 429."
       note: Bound what any single caller can consume, because the callers share one unmetered port.
     - mitigation: AML.M0005
       at: weights
       do: "Lock down the folder that holds approved models: only the approval step writes to it, and ordinary programs running as the user cannot replace or copy files in it."
       why: "Otherwise any program running as the user can swap a model or copy your organisation's fine-tunes."
+      how:
+        - "Keep approved models in a folder owned by an admin or a separate service account, read-only to the user."
+        - "Run the runtime under its own service account where the install supports it."
+        - "Let only the approval step write to that folder."
+        - "Check: as the normal user, try to replace a model file and confirm it is refused."
       note: >-
         Restrictive permissions on the model store: only the promotion step writes approved files,
         and no other process running as the user can swap a model or copy the organisation's
@@ -405,6 +432,11 @@ pins:
       at: govSupplyChain
       do: "Decide and write down whether local models may run at all, on which software, from which sources and on which machines, and review it when something changes."
       why: "It is the decision every other control here enforces."
+      how:
+        - "Write down whether local models may run, on which runtimes, from which sources and on which machines."
+        - "Base it on the exposure, supply chain and data risks on this page."
+        - "Name an owner and record the decision."
+        - "Review it when a runtime vulnerability or a new model source appears."
       note: >-
         The risk assessment behind the posture: whether local inference may run at all, on which runtimes, from
         which sources and on which machines, weighed against the exposure, supply-chain and data-handling risks
@@ -413,6 +445,11 @@ pins:
       at: runtime
       do: "Use device monitoring to record what the model software runs, which ports it opens and which network interfaces it listens on."
       why: "That is how you see a model that has been exposed to the network."
+      how:
+        - "Turn on your EDR or device monitoring for the runtime's process."
+        - "Record what it runs, which ports it listens on and which network interfaces it binds."
+        - "Alert when it listens on anything other than loopback, or starts unexpected child processes."
+        - "Check: start the runtime bound to all interfaces on a test machine and confirm the alert fires."
       note: >-
         Endpoint telemetry over the serving process: what it executes, which ports it listens on and which
         interfaces it binds.
@@ -420,6 +457,11 @@ pins:
       at: govSupplyChain
       do: "Keep a record for every approved model: the file and its fingerprint, format, publisher, source, version and what it was built from."
       why: "When a bad release or a software flaw is announced, this record tells you who is affected."
+      how:
+        - "Record for every approved model: file name and SHA-256 digest, format, publisher, source, version, base model and adapters."
+        - "Keep the records in one searchable place, such as a model registry or inventory sheet."
+        - "Update it whenever a model is approved or withdrawn."
+        - "Check: pick a model on a device and find its record by digest."
       note: >-
         A bill of materials for every promoted artifact (model file and digest, format, publisher and source,
         version, base model and adapters), the record every response to a bad release or a parser CVE starts
@@ -428,11 +470,21 @@ pins:
       at: runtime
       do: "Find the model software nobody registered by checking the machines themselves, not by asking people."
       why: "One person can install it in an afternoon and it appears in no purchase record."
+      how:
+        - "Query device inventory for installed local model runtimes, such as Ollama, LM Studio or llama.cpp."
+        - "Look for processes listening on their default ports, and for model files on disk."
+        - "Compare with your register, and enroll or remove each unregistered one."
+        - "Repeat monthly."
       note: Find the runtimes nobody registered, derived from the machine rather than self-reported.
     - mitigation: cap-staged-rollout-gate
       at: govSupplyChain
       do: "Test what a model actually does before you approve it for other software to use."
       why: "No provider has tested it for you."
+      how:
+        - "Test each model before approval with an evaluation set covering your use cases, safety and refusal behaviour."
+        - "Set pass thresholds, and approve only models that meet them."
+        - "Release a new model to a small group first, and keep the previous one ready."
+        - "Check: confirm every approved model has a recorded test result."
       note: >-
         Evaluate what the weights actually do before promoting them for other software to call: a gate on
         change, run from the governance band; there is no provider evaluation to inherit.
@@ -440,6 +492,11 @@ pins:
       at: weights->runtime
       do: "Let the model software load a file only when its fingerprint matches the approved one."
       why: "A swapped model file is then refused instead of served."
+      how:
+        - "Record the SHA-256 digest of each approved model file."
+        - "Add a check before load, in the proxy, a launch script or the device agent, that compares the file's digest with the approved one."
+        - "Refuse to start the model on a mismatch."
+        - "Check: change one byte in a copy of a model file and confirm it will not load."
       note: >-
         Weights load only after their digest matches the approved artifact, so a swapped model file is
         refused rather than served.
@@ -447,6 +504,11 @@ pins:
       at: hub->weights
       do: "Block managed machines from public model sites and allow only your internal mirror, for example at your existing web proxy; let only the approved download reach the public sites."
       why: "Otherwise the model software downloads and opens a file in one step and the scan never happens."
+      how:
+        - "Block public model sites, such as huggingface.co and ollama.com, for managed devices at your web proxy, DNS filter or endpoint firewall."
+        - "Allow your internal mirror instead."
+        - "Allow the approved download job to reach the public sites, and nothing else."
+        - "Check: from a managed device, try to download a model from a public site and confirm it is blocked."
       note: >-
         Model sources held to the internal mirror, at the network or on the device: a web proxy or
         secure service edge the device is forced through, DNS filtering, or per-application rules in
@@ -457,6 +519,11 @@ pins:
       at: runtime
       do: "Block the model software's own outbound calls (its vendor's cloud models and web search, and any model site except your mirror) at a layer the user cannot switch off."
       why: "The software has switches for these, but a user can change them; that layer holds when they do."
+      how:
+        - "Block the runtime's own outbound calls at a layer the user cannot switch off, such as per-application firewall rules pushed by device management."
+        - "Allow only your model mirror."
+        - "Turn off the runtime's cloud model and web search features in its settings, locked by device management where it supports that."
+        - "Check: from the runtime, try to pull a model from a public registry and confirm it fails."
       note: >-
         The serving application's own outbound calls refused at a layer the user cannot switch off (the same network control, per-application firewall rules, or the runtime's own settings locked by device management where it has them): its vendor's cloud models and
         web search, and any registry but the mirror, so a caller of the local port cannot have it push a model
