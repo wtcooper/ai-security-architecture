@@ -237,19 +237,19 @@ settings:
     why: Only signed-in members of the granted groups reach the app at all (on every ingress path, the run.app URL and the load balancer alike), and each session carries a Google identity.
     mitigations: [D3-APA]
     url: https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: cloudRunServiceIdentity
     name: User-managed service account (service identity)
     where: Cloud Run › (agent service) › Security › Service account
     setVia: [cloudPolicy, apiCli]
     area: identity
-    default: "Compute Engine default service account, which can hold broad roles in organisations created before May 2024"
+    default: "Compute Engine default service account, which may be granted Editor on the project automatically unless that grant is disabled (the constraint is enforced by default in organisations created after 3 May 2024)"
     recommended: "A user-managed service account, which Google recommends over the default, granted only the minimal permissions the service needs. One account per service is this mapping's choice, not Google's wording, so each agent or server is scoped and disabled on its own"
     value: "User-managed, one per service, minimal permissions"
     why: "The agent calls the gateway, the model and its stores on short-lived tokens the platform issues to its own identity: no key in its configuration to steal. ADK sends model calls straight to Gemini under this account unless the model is wrapped in ApigeeLlm, so model and MCP calls cross the gateway only while their addresses point at it and the account holds no direct model permission. Agent Identity (SPIFFE-based, Preview on Cloud Run) is the successor."
     mitigations: [D3-AA, D3-CH]
     url: https://docs.cloud.google.com/run/docs/securing/service-identity
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: disableSaKeyCreation
     name: Disable service account key creation
     where: Organization Policy › iam.disableServiceAccountKeyCreation (or the managed iam.managed.disableServiceAccountKeyCreation)
@@ -260,7 +260,7 @@ settings:
     why: No long-lived key for an agent's service account can be minted, so there is no key to copy out of a config file or repository and replay elsewhere.
     mitigations: [D3-CH]
     url: https://docs.cloud.google.com/organization-policy/restrict-service-accounts
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: apigeeVerifyIam
     name: VerifyIAM policy
     product: "Apigee"
@@ -286,20 +286,20 @@ settings:
     why: Calls to SaaS tools run on the signed-in user's own consented grant, brokered per call, so the agent cannot reuse one user's access for another.
     mitigations: [D3-CTS]
     url: https://docs.cloud.google.com/iam/docs/auth-manager-overview
-    verified: "2026-12-03"
+    verified: "2026-12-08"
 
   - id: pubsubPushAuth
     name: Authentication for push subscriptions (Enable authentication)
     where: Pub/Sub › (trigger subscription) › Push › Enable authentication, with a service account and audience; agent service deployed --no-allow-unauthenticated
     setVia: [cloudPolicy, apiCli]
     area: identity
-    default: Push requests sent without a token
+    default: "Not stated"
     recommended: "On, with a dedicated service account per trigger granted Cloud Run Invoker on the agent alone"
     value: "On, a service account per trigger"
     why: "Only messages the subscription signs can start a run, and the token names the principal whose scope the run carries: a forged webhook or stray publisher starts nothing."
     mitigations: [D3-APA]
     url: https://docs.cloud.google.com/pubsub/docs/authenticate-push-subscriptions
-    verified: "2026-10-30"
+    verified: "2026-12-08"
 
   - id: subagentShortLivedTokens
     name: Short-lived credentials for a service account (generateAccessToken)
@@ -313,7 +313,7 @@ settings:
     requires: "Service Account Token Creator for the coordinator's identity (on GKE, its Kubernetes ServiceAccount principal) on each subagent's service account"
     mitigations: [D3-CTS, D3-AA, AML.M0037]
     url: https://docs.cloud.google.com/iam/docs/create-short-lived-credentials-direct
-    verified: "2026-10-30"
+    verified: "2026-12-08"
 
   - id: identityPlatformTenants
     name: Identity Platform multi-tenancy (tenant identity providers)
@@ -321,13 +321,13 @@ settings:
     where: Identity Platform › Tenants › (customer tenant) › Providers (SAML or OIDC)
     setVia: [identityProvider, apiCli]
     area: identity
-    default: Multi-tenancy off; one shared pool of users
+    default: "Not stated"
     recommended: One tenant per customer organisation, each with only its own SAML or OIDC provider enabled
     value: "One tenant per customer organisation"
     why: A caller signs in only through the IdP of the organisation it belongs to, so that organisation's groups, joiners, leavers and conditional access decide who gets a token at all.
     mitigations: [D3-APA]
     url: https://docs.cloud.google.com/identity-platform/docs/multi-tenancy
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: apigeeVerifyAccessToken
     name: "OAuthV2 policy: VerifyAccessToken"
     product: "Apigee"
@@ -389,7 +389,7 @@ settings:
     why: Each upstream's credential lives in Secret Manager, readable only by the service's identity and rotated without a code change, never in the image or its config.
     mitigations: [D3-CH]
     url: https://docs.cloud.google.com/run/docs/configuring/services/secrets
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: apigeeRevokeTokens
     name: Revoke OAuth 2.0 access tokens by end user ID, app ID, or both
     product: "Apigee"
@@ -423,24 +423,24 @@ settings:
     where: GKE cluster and node pools › Workload Identity; a Kubernetes ServiceAccount per workload (per run, for sandboxes), bound in IAM; for sandboxes, a network policy in the SandboxTemplate that allows the GKE metadata server
     setVia: [cloudPolicy, configFile]
     area: identity
-    default: "Always on in Autopilot; on Standard, only where enabled for the cluster and node pool. Without it the node service account's credentials are exposed to workloads, and adk deploy gke runs an agent as the default ServiceAccount in the default namespace"
-    recommended: "On, with one Kubernetes ServiceAccount per workload, granted only the calls that workload needs. For sandbox runs that means one per run (on the software factory, one per app): all Pods in a SandboxWarmPool share one ServiceAccount, so keep a separate SandboxTemplate and warm pool per run or app, or create sandboxes on demand without a pool"
+    default: "On Standard, only where enabled for the cluster and node pool (the page does not state the Autopilot default). Without it, workloads use the node's Compute Engine service account, which every workload on the node shares"
+    recommended: "On, with one Kubernetes ServiceAccount per workload, granted only the calls that workload needs. For sandbox runs that means one per run (on the software factory, one per app): the Pods of a SandboxWarmPool all come from one SandboxTemplate and so run as its ServiceAccount, so keep a separate SandboxTemplate and warm pool per run or app, or create sandboxes on demand without a pool"
     value: "On, one ServiceAccount per workload"
     why: "A workload gets short-lived tokens for its own principal from the GKE metadata server, and the node's credentials stay out of reach. The Cloud Storage FUSE CSI driver mounts whatever that identity may read, so bucket roles stay off the node service account. A federated identity cannot get Google-signed ID tokens, so a workload that presents one to a peer is linked to an IAM service account it impersonates. Agent Sandbox's default network policy blocks the metadata server, so for sandboxes this works only once the sandbox's own policy allows it."
     mitigations: [D3-AA]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: arReaderOnly
     name: Artifact Registry Reader (roles/artifactregistry.reader)
     where: Artifact Registry › (virtual repository) › Permissions, granted to rollout and job identities
     setVia: [cloudPolicy, apiCli]
     area: identity
-    default: No access
+    default: "Cloud Build, Compute Engine, GKE and Cloud Run get default permissions on repositories in the same project; other identities need a grant. A role on a virtual repository applies to its upstreams whatever their own permissions"
     recommended: Rollouts and jobs hold Reader only; only CI pipelines hold Writer
     why: The mirror is read-only to anything a model drives, so it cannot become a message board between rollouts or take a package published back.
     mitigations: [AML.M0028]
     url: https://docs.cloud.google.com/artifact-registry/docs/access-control
-    verified: "2026-10-30"
+    verified: "2026-12-08"
 
   - id: workspaceSamlAppAccess
     name: User access (custom SAML app)
@@ -452,7 +452,7 @@ settings:
     why: "A user's identity is asserted to a vendor's platform only when an administrator has turned the federation on for a group they belong to: a relationship someone owns, reviewed like any access grant."
     mitigations: [D3-APA]
     url: https://knowledge.workspace.google.com/admin/apps/set-up-your-own-custom-saml-app
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: serviceAccountIdTokens
     name: OpenID Connect (OIDC) ID tokens for a service account (generateIdToken)
     where: "IAM Service Account Credentials API: the agent's service account mints an ID token for each peer's token endpoint, which trusts Google's issuer"
@@ -464,7 +464,7 @@ settings:
     why: Our agent proves who it is to each peer with a short-lived token Google signs, so there is no long-lived secret per registration to leak or rotate.
     mitigations: [D3-AA]
     url: https://docs.cloud.google.com/iam/docs/create-short-lived-credentials-direct
-    verified: "2026-10-30"
+    verified: "2026-12-08"
 
   # --- Data & retention ----------------------------------------------------------------
   - id: firestoreTtl
@@ -473,16 +473,16 @@ settings:
     where: Firestore › Time-to-live › (conversation collection group) › expiry timestamp field
     setVia: [cloudPolicy, apiCli]
     area: data
-    default: No TTL policy (documents never expire)
+    default: "Not stated"
     recommended: 30 days on the conversation collection group
     why: Conversation state is deleted after it expires, typically within 24 hours, instead of accumulating client material in the agent's memory indefinitely.
     mitigations: [AML.M0031]
     url: https://docs.cloud.google.com/firestore/native/docs/ttl
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: sessionsTtl
     name: Session time to live (ttl)
     product: "Agent Platform Sessions"
-    where: Agent Platform Sessions › session create or update (ttl or expire_time), through ADK's VertexAiSessionService
+    where: "Agent Platform Sessions › session create or update (ttl or expire_time)"
     setVia: [code, apiCli]
     area: data
     default: 365 days
@@ -490,19 +490,19 @@ settings:
     why: A workflow's event history, and every tool result journalled in it, is deleted with its session instead of staying readable for a year.
     mitigations: [AML.M0031]
     url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/sessions/manage-with-api
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: agentSearchAccessControl
     name: Data source access control
     product: "Agent Search"
     where: Agent Search (formerly Vertex AI Search) › data store creation › access control with your identity provider (Preview)
     setVia: [adminConsole, apiCli]
     area: data
-    default: "Off, and it can only be chosen when the data store is created"
+    default: "Not stated; it can only be chosen when the data store is created"
     recommended: On for every data store that holds permissioned content
     why: Search returns only documents the asking user can already open in the source system, so the index cannot become a way round its permissions.
     mitigations: [cap-data-access-governance, cap-retrieval-grounding-checks]
     url: https://docs.cloud.google.com/generative-ai-app-builder/docs/data-source-access-control
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: checkGrounding
     name: Check grounding API
     practice: true
@@ -515,7 +515,7 @@ settings:
     why: An answer whose claims the retrieved facts do not support, or that was steered away from them, is caught, with citations, before the user acts on it.
     mitigations: [cap-retrieval-grounding-checks]
     url: https://docs.cloud.google.com/generative-ai-app-builder/docs/check-grounding
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: sdpDeidentify
     name: De-identification (content.deidentify)
     practice: true
@@ -527,7 +527,7 @@ settings:
     why: Personal data a user pasted is masked before it stays in the thread for every later turn, and every later reader, to see.
     mitigations: [cap-sensitive-data-redaction]
     url: https://docs.cloud.google.com/sensitive-data-protection/docs/deidentify-sensitive-data
-    verified: "2026-10-30"
+    verified: "2026-12-08"
 
   - id: tenantScoping
     name: Tenant isolation in every handler
@@ -552,7 +552,7 @@ settings:
     why: "Access control lists are disabled, so IAM on the bucket is the only access path and no per-object ACL can quietly open one checkpoint or dataset. A bucket mounted with Cloud Storage FUSE is mounted only on the nodes of the workload that reads it: Google's RL-on-GKE tutorial instead runs the sampler inside the training workers and mounts one bucket of weights, data and checkpoints on every node."
     mitigations: [AML.M0005]
     url: https://docs.cloud.google.com/storage/docs/uniform-bucket-level-access
-    verified: "2026-11-18"
+    verified: "2026-12-08"
 
   - id: sdpInspectionJobs
     name: Inspection jobs (Sensitive Data Protection)
@@ -565,7 +565,7 @@ settings:
     why: Personal and client-confidential data is found and removed while it is still a deletion, not something the model has learned.
     mitigations: [AML.M0007]
     url: https://docs.cloud.google.com/sensitive-data-protection/docs/inspecting-storage
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: mlMetadataLineage
     name: Track the lineage of pipeline artifacts (ML Metadata)
     where: Agent Platform Pipelines › ML Metadata store; every ingest, curation and training step records its input and output artifacts
@@ -607,7 +607,7 @@ settings:
     verified: "2026-10-30"
   - id: modelArmorFloorSettings
     name: Model Armor floor settings (inline enforcement on Agent Platform)
-    where: Security › Model Armor › Floor settings (project); the integrated service is AI_PLATFORM, in gcloud (--add-integrated-services) and in the REST API
+    where: "Security › Model Armor › Floor settings (project); the integrated service is VERTEX_AI in gcloud (--add-integrated-services) and AI_PLATFORM in the REST API"
     setVia: [cloudPolicy, apiCli]
     area: tools
     recommended: "Prompt injection and jailbreak detection on, and blocking on. The two interfaces name it differently: --vertex-ai-enforcement-type=INSPECT_AND_BLOCK in gcloud, inspectAndBlock true under aiPlatformFloorSetting in REST. The default is INSPECT_ONLY"
@@ -615,7 +615,7 @@ settings:
     why: "Gemini generateContent calls in the project are screened even when a caller skips the gateway, which is how Google's single-agent reference screens the agent's model call with no gateway at all; Google's page covers that method only. Screening is skipped when Model Armor is unreachable and file uploads are not screened, which is why the gateway check stays."
     mitigations: [cap-input-guardrails]
     url: https://docs.cloud.google.com/model-armor/model-armor-vertex-integration
-    verified: "2026-12-03"
+    verified: "2026-12-08"
   - id: apigeeLlmTokenQuota
     name: LLMTokenQuota policy
     product: "Apigee (AI gateway)"   # its model proxies: the gateway box, not the MCP in Apigee tool option
@@ -666,7 +666,7 @@ settings:
     why: The tools an agent may be given are a governed inventory, not whatever someone wired in, and Agent Gateway refuses destinations that are not in it.
     mitigations: [cap-agent-tool-registry]
     url: https://docs.cloud.google.com/agent-registry/overview
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: adkToolConfirmation
     builtWith: Agent Development Kit (ADK)
     name: Tool Confirmation (require_confirmation)
@@ -718,21 +718,21 @@ settings:
     why: The sandbox has an isolated filesystem and no network access, so code the model writes cannot reach anything or touch the agent's own container.
     mitigations: [D3-EI, cap-agent-egress-control]
     url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/scale/sandbox/code-execution-overview
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: cloudRunTrafficSplit
     name: Gradual rollouts (traffic splitting between revisions)
     where: Cloud Run › (agent service) › Revisions › Manage traffic
     setVia: [cloudPolicy, apiCli]
     area: tools
-    default: All traffic to the latest revision
+    default: "Not stated; with Serve this revision immediately selected, a new revision serves 100 percent of traffic"
     recommended: New revisions deployed with --no-traffic, then given a small share after their evaluation passes
     value: "--no-traffic, then a small share after evaluation"
     why: A new agent, prompt or model revision that behaves badly reaches a few users and rolls back by moving traffic, not by redeploying.
     mitigations: [cap-staged-rollout-gate]
     url: https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: agentEvaluation
-    name: Agent evaluation (Gemini Enterprise Agent Platform Evals, formerly Gen AI evaluation service)
+    name: "Agent evaluation (Gen AI evaluation service)"
     practice: true
     where: Agent Platform GenAI Evaluation SDK (client.evals.evaluate) or agents-cli eval, run from the release pipeline
     setVia: [code, apiCli]
@@ -742,7 +742,7 @@ settings:
     why: Each change is scored against the same eval cases before it reaches users, instead of being discovered in production. Google renamed the service; its agent evaluation page still uses the older name.
     mitigations: [cap-staged-rollout-gate]
     url: https://docs.cloud.google.com/gemini-enterprise-agent-platform/optimize/evaluation/agent-evaluation
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: arVirtualRepoPriority
     name: Virtual repository upstream priority
     where: Artifact Registry › virtual repository › upstream repositories, each with a priority value (your standard repository given a higher number than the PyPI or npm remote repository)
@@ -754,19 +754,19 @@ settings:
     why: A public package cannot shadow an internal one, which is the dependency confusion attack Google's virtual repository page describes.
     mitigations: [D3-FA]
     url: https://docs.cloud.google.com/artifact-registry/docs/repositories/virtual-overview
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: arPackageScanning
     name: Package scanning (Artifact Analysis)
     where: Artifact Registry › (Python or npm repository) › --allow-vulnerability-scanning
     setVia: [cloudPolicy, apiCli]
     area: tools
-    default: Disabled for Java, Python and Node.js repositories
-    recommended: Enabled on the Python and Node.js repositories behind the virtual repository (virtual repositories themselves are not scanned). Packages are scanned when they are pushed, and only if they have 100 or fewer files. Google's pages do not say that packages cached by a remote repository are scanned, so do not rely on this for the public mirror; check those packages at intake
+    default: "Disabled for Maven, npm and Python repositories, even when the Container Scanning API is on"
+    recommended: Enabled on the Python and Node.js repositories behind the virtual repository (virtual repositories themselves are not scanned). Google's pages do not say that packages cached by a remote repository are scanned, so do not rely on this for the public mirror; check those packages at intake
     value: "Enabled on the Python and Node.js repositories"
     why: Pushed packages are scanned for vulnerabilities, malicious software and secrets, and their metadata is re-checked as new advisories arrive. Vulnerabilities and malicious software are detected only in publicly monitored packages.
     mitigations: [D3-FA]
     url: https://docs.cloud.google.com/artifact-analysis/docs/enable-automatic-scanning
-    verified: "2026-11-18"
+    verified: "2026-12-08"
 
   - id: apigeeSpikeArrest
     name: SpikeArrest policy
@@ -816,7 +816,7 @@ settings:
     why: Every image's OS and language packages are matched against vulnerability feeds on push and re-checked as advisories arrive, so an advisory maps to the images it affects.
     mitigations: [D3-AVE]
     url: https://docs.cloud.google.com/artifact-analysis/docs/enable-automatic-scanning
-    verified: "2026-10-30"
+    verified: "2026-12-08"
 
   - id: modelArmorInferenceGateway
     name: AI security and safety checks (Model Armor on GKE Inference Gateway)
@@ -830,7 +830,7 @@ settings:
     why: "No provider applies content policy to a self-hosted model, so prompts and completions are classified at the gateway before they reach the model or the caller. The gateway is not one product: a regional internal load balancer runs GKE Inference Gateway and calls Model Armor and Apigee as service extensions, so each is attached and set to block traffic when its check fails or times out."
     mitigations: [cap-output-guardrails]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/customize-gke-inference-gateway-configurations
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: modelSignatureVerify
     name: Verify model signatures at load (OpenSSF Model Signing)
     practice: true
@@ -879,19 +879,19 @@ settings:
     why: A model version that misbehaves serves a slice, not everyone, and rolls back by moving weight rather than redeploying.
     mitigations: [cap-staged-rollout-gate]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/gke-inference-gateway-rollout-operations
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: confidentialGpuNodes
     name: Confidential GKE Nodes with GPUs
     where: GKE › node pool per sensitivity tier › Confidential GKE Nodes (NVIDIA H100), tainted for that tier
     setVia: [cloudPolicy, apiCli]
     area: tools
-    default: "Off"
+    default: "Not stated"
     recommended: A dedicated confidential GPU node pool for each sensitivity tier that must not share hardware
     value: "Dedicated confidential GPU pool per tier"
     why: Workload memory is encrypted in use on the host and the accelerator, and one tier's pods never land on another tier's GPUs.
     mitigations: [D3-HBPI]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/gpus-confidential-nodes
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: vllmServingConfig
     name: vLLM security settings (dev mode, runtime LoRA updating, cache_salt)
     product: "vLLM"
@@ -919,7 +919,7 @@ settings:
     url: https://openssf.org/projects/model-signing/
     verified: "2026-12-08"
   - id: modelEvaluationGate
-    name: Evaluation gate before promotion (Gen AI evaluation service, renamed Gemini Enterprise Agent Platform Evals)
+    name: "Evaluation gate before promotion (Gen AI evaluation service)"
     product: "Gen AI evaluation service"
     where: Agent Platform Pipelines › a step in front of promotion that runs the Gen AI evaluation SDK against the candidate
     setVia: [code, apiCli]
@@ -956,7 +956,7 @@ settings:
     why: Code the model writes runs against its own guest kernel or a userspace kernel, never the node's, so an escape still has a wall to cross.
     mitigations: [D3-EI]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/concepts/sandbox-pods
-    verified: "2026-10-30"
+    verified: "2026-12-08"
 
   - id: agentSandboxPolicy
     name: Recommended security policy (secure-sandbox-policy)
@@ -969,7 +969,7 @@ settings:
     why: "A sandbox that isn't gVisor, mounts a service-account token, runs as root, keeps Linux capabilities or lacks resource limits is rejected at admission. For sandboxes made through claims or warm pools the rejection shows only in the controller logs, so watch them. gVisor sandboxes cannot read node metadata, but microVM sandboxes can unless a network policy blocks it."
     mitigations: [D3-EI]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/how-install-agent-sandbox
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: sandboxFreshPerTask
     name: "In-place recycle strategy (Agent Sandbox SDK warm pooling)"
     practice: true
@@ -994,7 +994,7 @@ settings:
     why: Rollouts from different trust groups do not share a host, its cores or its cache, which narrows co-residency side channels. Google says workload separation should never be used as a primary security boundary and is not a method of isolating untrusted workloads, so the sandbox stays the boundary.
     mitigations: [D3-HBPI]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/workload-separation
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: runAutoStop
     name: Automatic run stop in the orchestrator
     practice: true
@@ -1007,7 +1007,7 @@ settings:
     why: The stop is enforced from outside the rollouts, so an agent that has disabled what it could reach cannot keep its run alive.
     mitigations: [cap-agent-kill-switch]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/agent-sandbox
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: containmentRedTeam
     name: Containment red teaming against the hardened cluster
     practice: true
@@ -1019,7 +1019,7 @@ settings:
     why: Escape paths are tested rather than assumed, by the same kind of agent the run will train.
     mitigations: [D3-SYSVA]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/hardening-your-cluster
-    verified: "2026-10-30"
+    verified: "2026-12-08"
 
   - id: modelArmorSanitizeApi
     name: Sanitize prompts and responses (Model Armor API)
@@ -1027,12 +1027,12 @@ settings:
     setVia: [apiCli, code]
     area: tools
     default: Not called
-    recommended: Every inbound artifact, status message and card description screened; every outbound task payload and returned artifact replaced by the de-identified text Model Armor returns in deidentifyResult.data.text, a substitution your code makes. Streamed artifacts and files are not de-identified, so send them unstreamed as text, mask them with Sensitive Data Protection yourself, or block them
+    recommended: Every inbound artifact, status message and card description screened; every outbound task payload and returned artifact replaced by the de-identified text Model Armor returns, a substitution your code makes. Streamed artifacts and files are not de-identified, so send them unstreamed as text, mask them with Sensitive Data Protection yourself, or block them
     value: "Every inbound and outbound payload screened"
     why: A peer's text is classified for injection before the harness reads it, and client data leaving for another organisation is masked at the boundary. Model Armor returns the masked text in a result field and does not rewrite the payload, and its streaming methods and file-based prompts do not support de-identification.
     mitigations: [cap-input-guardrails, cap-sensitive-data-redaction]
     url: https://docs.cloud.google.com/model-armor/sanitize-prompts-responses
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: a2aSkillAuthorization
     name: Per-skill authorization on A2A requests
     product: "Apigee (A2A and model proxies)"   # its A2A proxy: the gateway box
@@ -1096,7 +1096,7 @@ settings:
     why: "A gateway security policy blocks every HTTP and HTTPS request until a rule allows it, so the workload reaches only the hosts you list. A Cloud Run sandbox's --allow-egress opens every host and VPC endpoint the job can reach, so this path, not the sandbox, is the limit. Matching a full URL path rather than a host needs TLS inspection, and a VPC network can have only one next-hop proxy per region."
     mitigations: [cap-agent-egress-control, D3-OTF]
     url: https://docs.cloud.google.com/secure-web-proxy/docs/policies-and-rules-overview
-    verified: "2026-12-03"
+    verified: "2026-12-08"
   - id: vpcServiceControls
     name: VPC Service Controls service perimeter
     where: Security › VPC Service Controls, around the projects that hold the workload's Google services (for an agent, Agent Platform and its data stores; for self-hosted serving, the GKE, Cloud Storage and Artifact Registry projects)
@@ -1108,7 +1108,7 @@ settings:
     why: "The protected APIs answer only inside the perimeter, so a stolen token used from an unauthorised network, or a copy to a resource outside the perimeter, is refused. Without one, the Agent Platform API that invokes an agent and a serving endpoint's managed environment stay open to the internet: a Private Service Connect endpoint for Google APIs adds a private route without closing the public one, and allowing one Google API name in a network policy allows every service on the same shared addresses."
     mitigations: []
     url: https://docs.cloud.google.com/vpc-service-controls/docs/overview
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: cloudRunIngress
     name: "Ingress: Internal and Cloud Load Balancers, with the default URL disabled"
     where: Cloud Run › (front-end service, or a service the gateway fronts) › Networking; --ingress=internal-and-cloud-load-balancing --no-default-url
@@ -1119,7 +1119,7 @@ settings:
     why: "Users reach the front end only through the load balancer, so Cloud Armor's rules and rate limits cannot be bypassed through run.app. On a service behind the gateway the same setting, with Cloud Run Invoker granted only to the gateway's service account, keeps callers from going round the gateway."
     mitigations: [AML.M0004]
     url: https://docs.cloud.google.com/run/docs/securing/ingress
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: gatewayOnlyInvoker
     name: "Cloud Run Invoker (roles/run.invoker)"
     where: "Cloud Run › (each tool or MCP service behind the gateway) › Permissions › Add principal; gcloud run services add-iam-policy-binding SERVICE --role=roles/run.invoker"
@@ -1131,18 +1131,18 @@ settings:
     why: "The gateway is then the only door to the tool services, so an agent cannot call a tool around its per-agent filtering, screening and logs. Google's reference has the agent call MCP servers on Cloud Run directly under IAP and IAM, or through Agent Gateway, so this grant is what makes the gateway the path."
     mitigations: [AML.M0028, D3-APA]
     url: https://docs.cloud.google.com/run/docs/securing/managing-access
-    verified: "2026-11-24"
+    verified: "2026-12-08"
   - id: cloudArmorRateLimit
     name: Cloud Armor rate limiting (throttle)
     where: Cloud Armor security policy on the front end's Application Load Balancer › rate-based rule
     setVia: [cloudPolicy]
     area: network
-    default: No rate limit
+    default: "No rate-based rule unless you add one; a default security policy created with the load balancer uses a threshold of 500 requests per 60-second interval"
     recommended: Per-client throttle on the chat endpoint
     why: A runaway client or scripted abuse is throttled at the edge, before it spends tokens or triggers actions.
     mitigations: [AML.M0004]
     url: https://docs.cloud.google.com/armor/docs/rate-limiting-overview
-    verified: "2026-10-30"
+    verified: "2026-12-08"
 
   - id: gkeNetworkPolicy
     name: Network policy enforcement (GKE Dataplane V2)
@@ -1155,7 +1155,7 @@ settings:
     why: "A pod reaches only the peers its policies name, so an agent's pods, vLLM's unauthenticated inter-node channels and one sandbox's neighbours are off limits to everything else. Network policies only add allowances, so the sandbox template's default policy must be replaced, not merely surrounded. A GKE Service has no IAM invoker check like Cloud Run's, so for a server behind a gateway this policy, with the server exposed only on an internal Gateway that the gateway reaches through Private Service Connect, is what stops callers going round it. An egress allowlist holds only with private nodes and the proxy route in place too."
     mitigations: [D3-NI]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/network-policy
-    verified: "2026-11-18"
+    verified: "2026-12-08"
 
   - id: trainingPerimeterEgress
     name: VPC Service Controls with PSC interface (custom training)
@@ -1182,7 +1182,7 @@ settings:
     why: A policy that selects a workload's pods denies every endpoint it does not name, so the egress list is enforced on the pod rather than asked of the agent. Allowing a name on shared addresses such as Google APIs allows every other name there, and DNS lookups are not blocked, so add VPC Service Controls behind it.
     mitigations: [cap-agent-egress-control]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/fqdn-network-policies
-    verified: "2026-11-18"
+    verified: "2026-12-08"
 
   # --- Audit & monitoring --------------------------------------------------------------
   - id: adkCloudTrace
@@ -1203,13 +1203,13 @@ settings:
     where: IAM & Admin › Audit logs › Agent Platform and Apigee APIs; a log sink to your SIEM
     setVia: [cloudPolicy]
     area: audit
-    default: Disabled for most services
+    default: "Disabled for all services except some BigQuery services"
     recommended: DATA_READ and DATA_WRITE on for Agent Platform, exported by a log sink to the SIEM
     value: "DATA_READ and DATA_WRITE on, sunk to the SIEM"
     why: Every model and agent API call is recorded by identity, off the agent's write path, where the security team can query it.
     mitigations: [cap-agent-tracing]
     url: https://docs.cloud.google.com/logging/docs/audit/configure-data-access
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: apigeeMessageLogging
     name: MessageLogging policy (HTTP access logging on GKE Inference Gateway)
     product: "Apigee"
@@ -1245,7 +1245,7 @@ settings:
     why: A locked bucket's logs cannot be deleted before their retention ends, so an agent that wants its trail gone has nothing it can reach.
     mitigations: [cap-agent-tracing]
     url: https://docs.cloud.google.com/logging/docs/buckets
-    verified: "2026-10-30"
+    verified: "2026-12-08"
   - id: apigeeRevokeApp
     name: Approve or revoke an app
     product: "Apigee (A2A and model proxies)"   # peer apps of its A2A proxy: the gateway box
@@ -1270,31 +1270,31 @@ settings:
     why: Once the account is disabled, applications no longer reach Google Cloud resources through it, so the agent loses the gateway, the model and its stores without a deploy, and re-enabling restores it.
     mitigations: [cap-agent-kill-switch]
     url: https://docs.cloud.google.com/iam/docs/service-accounts-disable-enable
-    verified: "2026-12-03"
+    verified: "2026-12-08"
   - id: gkeGoogleGroupsRbac
     name: "Google Groups for RBAC"
     where: "GKE › (cluster) › Details › Security › Google Groups for RBAC; gcloud container clusters update --security-group; a RoleBinding with a Group subject in the run namespace"
     setVia: [apiCli, adminConsole, configFile, identityProvider]
     area: identity
-    recommended: "On, with Security Group set to gke-security-groups@DOMAIN. Nest each research group in it and bind it, by exact address, to a Role in its run namespace for run objects. In IAM give members only Kubernetes Engine Cluster Viewer; bind no individual users."
+    recommended: "On, with Security Group set to gke-security-groups@DOMAIN. Nest each research group in it and bind it, by exact address, to a Role in its run namespace for run objects. In IAM give the groups only the role they need to reach the cluster (Google's page names none); bind no individual users."
     value: "On, groups bound per run namespace, no individuals"
     why: "Kubernetes RBAC then follows group membership kept in your directory. GKE also allows whatever project-level IAM roles permit, so keep those minimal; removal from a group can take about an hour to apply."
     mitigations: [D3-APA]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/google-groups-rbac
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   # >>> hosting rows (settings used only by a hosting variant)
   - id: pubsubPullAccess
     name: "Pull subscription with resource-level access control (Pub/Sub Subscriber and Publisher roles)"
     where: "Pub/Sub › (trigger subscription, delivery type Pull) › Permissions, and (trigger topic) › Permissions; gcloud pubsub subscriptions set-iam-policy and gcloud pubsub topics set-iam-policy"
     setVia: [cloudPolicy, apiCli]
     area: identity
-    default: "Push delivers only to an HTTPS endpoint on the public web, so a private cluster pulls; a pulled message carries no signed token naming who published it"
+    default: "Not stated"
     recommended: "A pull subscription per agent. Grant Pub/Sub Subscriber on that subscription only to the agent's Kubernetes ServiceAccount principal, and Pub/Sub Publisher on the topic only to the identities of its trigger sources. Grant neither role at project level."
     value: "A pull subscription per agent, roles at resource level"
     why: "The agent opens no inbound endpoint, so a run starts only from a message on its topic. The topic's IAM policy is then the gate: its publishers are the only principals that can start a run, and only the agent can take the message. The subscriber that hands each message to the agent is yours to build."
     mitigations: [D3-APA]
     url: https://docs.cloud.google.com/pubsub/docs/access-control
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: gkeNodeServiceAccount
     name: "Least-privilege IAM node service account"
     where: "GKE › cluster and node pools › service account; Organization Policy › constraints/container.managed.disallowDefaultComputeServiceAccount"
@@ -1306,7 +1306,7 @@ settings:
     why: "On GKE a second credential sits beside the agent: the node's. The default account can hold more permissions than GKE needs, so a minimal one leaves a compromised agent nothing on the node worth taking."
     mitigations: [D3-CH]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/hardening-your-cluster
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: gkeSwpExplicitProxy
     name: "Secure Web Proxy as an explicit proxy with a URL list, behind private nodes (GKE)"
     where: "GKE › cluster or node pool › private nodes (--enable-private-nodes), with no Cloud NAT gateway of your own; Secure Web Proxy in the cluster's VPC in explicit routing mode, its gateway security policy rule matching a URL list; the agent's HTTP client pointed at the proxy address"
@@ -1318,7 +1318,7 @@ settings:
     why: "A gateway security policy blocks every HTTP and HTTPS request until a rule allows it, and workloads on nodes without external addresses cannot reach the internet unless NAT is enabled, so the agent reaches only the hosts you list. GKE has no per-service egress setting as Cloud Run has, and an explicit proxy filters only clients that honour the proxy setting, so private nodes and network policy are what close the other routes."
     mitigations: [cap-agent-egress-control, D3-OTF]
     url: https://docs.cloud.google.com/secure-web-proxy/docs/quickstart
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: servingPrivateNodes
     name: "Enable private nodes (serving node pools, no Cloud NAT)"
     where: "GKE › cluster or serving node pool › Networking › Enable private nodes (--enable-private-nodes), with no Cloud NAT gateway for the serving subnet; the model server image pulled from Artifact Registry"
@@ -1330,7 +1330,7 @@ settings:
     why: "Workloads on nodes without an external IP address cannot reach the internet unless NAT is enabled, so a compromised model server has no way out. Google's serving reference draws no outbound exit, and this keeps it so."
     mitigations: [D3-NI]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/concepts/network-isolation
-    verified: "2026-11-24"
+    verified: "2026-12-08"
   - id: cloudDeployCanaryGke
     name: "Canary deployment strategy (Cloud Deploy, GKE target)"
     where: "Cloud Deploy › delivery pipeline › stage › strategy.canary.runtimeConfig.kubernetes: serviceNetworking (Service and Deployment) or gatewayServiceMesh (HTTPRoute, Service and Deployment); canaryDeployment.percentages"
@@ -1373,13 +1373,13 @@ settings:
     where: "Cloud Run › service or job › Networking › --network, --subnet, --network-tags, --vpc-egress=all-traffic; VPC firewall rules that target the tags"
     setVia: [apiCli, adminConsole]
     area: network
-    default: "Off; outbound traffic leaves through Google's shared internet egress"
-    recommended: "Send all traffic to the VPC, give each workload its own network tag, and write egress firewall rules that allow only its named destinations and deny everything else. Add Cloud NAT only if a destination needs it."
+    default: "Not stated"
+    recommended: "Send all traffic to the VPC, give each workload its own network tag, and write egress firewall rules that allow only its named destinations and deny everything else. Add Cloud NAT only if a destination needs it; Google warns that Cloud NAT with Direct VPC egress can delay cold starts by 30 seconds or more."
     value: "All traffic to the VPC; allow named destinations only"
     why: "Without it a service or job can reach the internet directly. Network tags let firewall rules tell one workload from another. A Cloud Run sandbox's egress is all or nothing, so where browsing may go is set here and in Secure Web Proxy, not on the sandbox; Google's guidance for loading model weights from Cloud Storage also needs this route, with Private Google Access."
     mitigations: [D3-NI]
     url: https://docs.cloud.google.com/run/docs/configuring/vpc-direct-vpc
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: cloudRunGen2Isolation
     name: "Second generation execution environment, one instance per trust group"
     where: "Cloud Run › service › --execution-environment gen2 (jobs and worker pools always use it); a separate service, or a separate job task, for each trust group"
@@ -1390,20 +1390,20 @@ settings:
     why: "Each instance sits behind a boundary enforced by a virtual machine monitor, which Google describes as stronger than the boundary between containers inside it. Sandboxes inside one instance share its CPU and memory, so a fresh, separately walled environment per rollout is its own job task, not one of many sandboxes in a long-lived instance."
     mitigations: [D3-HBPI]
     url: https://docs.cloud.google.com/run/docs/securing/security
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: cloudRunSandboxLauncher
     name: "Cloud Run sandboxes (sandbox launcher)"
     where: "Cloud Run › job, service or worker pool › --sandbox-launcher (sandboxLauncher: true); the host code starts each sandbox with /usr/local/gcp/bin/sandbox"
     setVia: [apiCli, configFile, code]
     area: tools
-    default: "Off"
+    default: "Not stated"
     requires: "Preview; second generation execution environment"
     recommended: "Enable the launcher and run every model action through sandbox do or sandbox run. Do not pass --allow-egress, secrets in --env or writable --mount; mount shared directories readonly and move files in and out as tar archives."
     value: "On; every model action through sandbox do or run"
     why: "A sandbox has a read-only root, no host environment variables, secrets or metadata server credentials and no outbound network, unless these flags relax it. A local sandbox mounts the host container's root file system read-only, so the model's code can read anything in the image unless a sandbox template runs it from a separate image; installing inside needs --allow-egress, which opens the whole path, so pinned packages are baked into the image."
     mitigations: [D3-EI]
     url: https://docs.cloud.google.com/run/docs/code-execution
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: cloudRunJobsIam
     name: "Cloud Run Jobs Executor (roles/run.jobsExecutor)"
     where: "Cloud Run › Jobs › (rollout job) › Permissions; gcloud run jobs add-iam-policy-binding"
@@ -1414,7 +1414,7 @@ settings:
     why: "Decides who can start and cancel rollouts, in place of the Kubernetes RoleBinding in the run namespace."
     mitigations: [D3-APA]
     url: https://docs.cloud.google.com/run/docs/reference/iam/roles
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: cloudRunCancelExecution
     name: "Cancel job execution"
     where: "Cloud Run › Jobs › (job) › execution › Actions › Cancel; also the gcloud CLI, client libraries and REST API; needs the run.executions.cancel permission"
@@ -1425,20 +1425,20 @@ settings:
     why: "Cancelling stops the tasks, and the sandboxes inside them, while the execution's configuration, logs and monitoring data remain viewable."
     mitigations: [cap-agent-kill-switch]
     url: https://docs.cloud.google.com/run/docs/execute/jobs
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: gkeSecretManagerAddOn
     name: "Secret Manager add-on for GKE"
     where: "GKE › cluster › --enable-secret-manager (with --enable-secret-manager-rotation); a SecretProviderClass per workload, mounted as a volume in the Pod"
     setVia: [apiCli, clusterPolicy]
     area: identity
-    default: "Off"
-    requires: "Workload Identity Federation for GKE on the cluster"
+    default: "Not stated; you enable it at cluster creation or on an existing cluster, and rotation, when on, defaults to every 120 seconds"
+    requires: "Workload Identity Federation for GKE on a Standard cluster (Autopilot has it on by default)"
     recommended: "Enable the add-on with rotation. Mount each upstream credential from Secret Manager through a SecretProviderClass, and grant Secret Manager Secret Accessor only to that workload's Kubernetes ServiceAccount. Keep no credential in the image."
     value: "On, with rotation"
     why: "Upstream credentials stay in Secret Manager under IAM and reach only the Pod that needs them, as the Cloud Run secret reference did."
     mitigations: [D3-CH]
     url: https://docs.cloud.google.com/secret-manager/docs/secret-manager-managed-csi-component
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: apigeeSanitizeModelResponse
     name: "SanitizeModelResponse policy"
     product: "Apigee"
@@ -1535,7 +1535,7 @@ settings:
     why: "The job no longer runs through the Agent Platform API, so its audit trail moves to GKE's audit logs."
     mitigations: [AML.M0024]
     url: https://docs.cloud.google.com/kubernetes-engine/docs/how-to/audit-logging
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   # <<< more hosting rows
   # >>> managed agent service rows (the cloud controls around the provider's agent service)
   - id: pscGoogleApisEndpoint
@@ -1549,7 +1549,7 @@ settings:
     why: "An agent has no private endpoint of its own. It is invoked through the Agent Platform API, and this gives that call a private route."
     mitigations: [D3-NI]
     url: https://docs.cloud.google.com/vpc/docs/configure-private-service-connect-apis
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: vpcScAgentPerimeterRules
     name: "Restricted services and ingress rules (VPC Service Controls service perimeter)"
     where: "VPC Service Controls › service perimeter around the agent project › Restricted services (aiplatform.googleapis.com) and ingress rules"
@@ -1584,7 +1584,7 @@ settings:
     why: "Tool servers should answer only to calls that arrive through your VPC. The constraint applies to new deployments only, so audit existing services."
     mitigations: [D3-NI, D3-ACH]
     url: https://docs.cloud.google.com/run/docs/securing/ingress
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: swpAgentRuntimeEgress
     name: "Secure Web Proxy in explicit proxy routing mode (Agent Runtime internet egress)"
     where: "Secure Web Proxy in an RFC 1918 subnet of the VPC the Private Service Connect interface attaches to; DNS peering for its hostname; proxy environment variables on the agent"
@@ -1634,7 +1634,7 @@ settings:
     why: "A key chosen at deployment can be left out of the next one. The constraint applies to new resources only, so existing instances keep the key they were created with."
     mitigations: [AML.M0012, D3-ACH]
     url: https://docs.cloud.google.com/kms/docs/cmek-org-policy
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   - id: agentArtifactsCmek
     name: "Default Cloud KMS key on the staging bucket and Artifact Registry repository"
     where: "Cloud Storage › (agent staging bucket) › default encryption key; Artifact Registry › (repository for agent and sandbox images) › encryption"
@@ -1721,13 +1721,13 @@ settings:
     where: "BigQuery › (table the agent's tools query) › row access policies"
     setVia: [apiCli]
     area: data
-    default: "No row access policy. Anyone with table access reads every row."
+    default: "Not stated. Row-level security adds to project, dataset and table access; once a policy exists, users in no grantee list see no rows"
     recommended: "Add row access policies whose grantee list or SESSION_USER() filter names the end users and groups, and have the tool query with the user's delegated credential and not the agent's own identity."
     value: "Row access policies; queries use the user's credential"
     why: "A filter in the store holds whatever the agent asks for. A query run as the agent's identity returns everything that identity can read."
     mitigations: [cap-data-access-governance]
     url: https://docs.cloud.google.com/bigquery/docs/row-level-security-intro
-    verified: "2026-11-18"
+    verified: "2026-12-08"
   # <<< managed agent service rows
   # >>> software factory rows (the settings that build and guard the factory and the apps it makes)
   - id: agentRepoCustomRole
@@ -1785,14 +1785,14 @@ settings:
     where: "Cloud Run › (app's agent job) › --sandbox-launcher; the harness runs every agent command with sandbox do, adding --allow-egress only to dependency installs"
     setVia: [apiCli, code]
     area: tools
-    default: "Off"
+    default: "Not stated"
     requires: "Preview; second generation execution environment"
     recommended: "Run every shell command, build and test in a sandbox deleted afterwards, moving the workspace in and out as tar archives. Give only install steps --allow-egress, which then reach what the job's VPC path allows, and pass no secrets with --env."
     value: "Every command sandboxed; egress only on installs"
     why: "Generated code and its packages run first in a sandbox with no host secrets, no metadata server credentials and, outside installs, no network."
     mitigations: [D3-EI, cap-agent-egress-control]
     url: https://docs.cloud.google.com/run/docs/code-execution
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: admittedPackageRepo
     name: "Virtual repository whose only upstream is a standard repository of admitted packages"
     where: "Artifact Registry › standard Python and npm repositories only your intake job writes; the virtual repository the sandbox reads; remote repositories readable by the intake job alone"
@@ -1804,7 +1804,7 @@ settings:
     why: "Remote repositories cache whatever the upstream serves, with no age hold or look-alike check, so an invented package is refused only if admission happens first. Package scanning is off by default and checks only packages pushed to standard repositories."
     mitigations: [D3-FA]
     url: https://docs.cloud.google.com/artifact-registry/docs/repositories/virtual-overview
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: odsBuildGate
     name: "On-Demand Scanning in Cloud Build (block on severity)"
     product: "Cloud Build"
@@ -1823,13 +1823,13 @@ settings:
     where: "Binary Authorization › policy in each app project, with an attestor whose Cloud KMS key only the pipeline's service account can sign with; Organization Policy › run.allowedBinaryAuthorizationPolicies on the apps folder"
     setVia: [cloudPolicy, apiCli]
     area: tools
-    default: "Not enforced"
-    recommended: "Require the pipeline's attestation, signed only after every scan and test passes, and require Binary Authorization on Cloud Run with the organisation policy. Anyone who can update a service can use breakglass, so deny the breakglass annotation with a custom constraint."
+    default: "Not stated"
+    recommended: "Require the pipeline's attestation, signed only after every scan and test passes, and require Binary Authorization on Cloud Run with the organisation policy. Breakglass can bypass the policy to deploy a non-compliant image, so deny the breakglass annotation with a custom constraint."
     value: "Attested images only"
     why: "A revision whose image the pipeline did not build and pass cannot be deployed, so the gate only ever receives what the checks have seen."
     mitigations: [D3-SYSVA]
     url: https://docs.cloud.google.com/binary-authorization/docs/run/overview
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: releaseBillOfMaterials
     name: "SBOM generation (Artifact Analysis) with release annotations (Cloud Deploy)"
     where: "Artifact Analysis › generate an SBOM for each pushed image; Cloud Deploy › release › annotations set by the pipeline"
@@ -1845,16 +1845,16 @@ settings:
   - id: deployRequireApproval
     name: "Require approval (requireApproval), Cloud Deploy Approver granted per target"
     product: "Cloud Deploy"
-    where: "Cloud Deploy › (app's production target) › requireApproval: true; delivery pipeline IAM › roles/clouddeploy.approver with a condition on clouddeploy.googleapis.com/rolloutTarget"
+    where: "Cloud Deploy › (app's production target) › requireApproval: true; delivery pipeline IAM › roles/clouddeploy.approver"
     setVia: [configFile, cloudPolicy]
     area: sharing
-    default: "No approval required"
-    recommended: "Set requireApproval on the production target and grant Cloud Deploy Approver on that app's pipeline only to its named owner, conditioned on that target. Never grant it to the requester or to the pipeline."
+    default: "Not stated"
+    recommended: "Set requireApproval on the production target and grant Cloud Deploy Approver on that app's pipeline only to its named owner. Never grant it to the requester or to the pipeline."
     value: "Required; the app's named owner only"
     why: "The owner approves one rollout of one release after seeing its manifest diff, and a rejected rollout cannot be approved later unless it is promoted again."
     mitigations: [AML.M0029]
     url: https://docs.cloud.google.com/deploy/docs/promote-release
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: deployCanaryCloudRun
     name: "Canary deployment strategy (Cloud Deploy, Cloud Run target)"
     product: "Cloud Deploy"
@@ -1898,13 +1898,13 @@ settings:
     where: "Organization Policy › apps and previews folders"
     setVia: [cloudPolicy]
     area: sharing
-    default: "run.managed.requireInvokerIam not enforced, so anyone with Cloud Run Admin can make a service public by disabling the invoker check; IAP is off on a new service until enabled, and apps published from Google AI Studio get a public URL anyone can open"
+    default: "run.managed.requireInvokerIam is not enforced by default, so anyone who can change a service can make it public by disabling the invoker IAM check; IAP is not on unless you enable it on the service"
     recommended: "Enforce requireInvokerIam, allow only your domain's members so allUsers cannot be granted, and enforce public access prevention on buckets. Cloud Run custom constraints have no IAP field, so turn IAP on for each service yourself."
     value: "No public service, member or bucket"
     why: "A setting the agent or an owner chose cannot open an app or its storage to the internet, because the change that tries it is refused."
     mitigations: [D3-ACH, D3-APA]
     url: https://docs.cloud.google.com/run/docs/securing/managing-access
-    verified: "2026-12-03"
+    verified: "2026-12-08"
   - id: iapReauthSecondFactor
     name: "IAP reauthentication (reauthSettings)"
     where: "IAP › IapSettings on the apps and previews folders › reauthSettings: method, maxAge, policyType"
@@ -1915,7 +1915,7 @@ settings:
     why: "Google's 2-step verification requirement covers the console but not apps behind IAP, and not yet federated SSO accounts; this makes a stolen password useless for app users too."
     mitigations: [D3-MFA]
     url: https://docs.cloud.google.com/iap/docs/configuring-reauth
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: previewProjectTags
     name: "Tagged revisions with no traffic (--no-traffic --tag), in a preview project"
     product: "Cloud Run revisions"
@@ -1927,7 +1927,7 @@ settings:
     why: "A tag gives a revision its own URL, but IAP access is set per service, so a tag on the production service would be open to the app's real users. A preview project keeps untested code away from real users and data, as Google's own guidance tests tagged revisions in a staging project first."
     mitigations: [D3-NI, D3-APA, AML.M0043]
     url: https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: appSecretManager
     name: "Secret Manager secrets for Cloud Run, readable only by the app's runtime account"
     where: "Secret Manager in the app's own project › (secret) › Permissions; Cloud Run › (app service) › Variables & secrets, pinned to a version"
@@ -1938,7 +1938,7 @@ settings:
     why: "The agent never sees a real secret, so it cannot paste one into code, and a leaked repository holds nothing that opens production."
     mitigations: [D3-CH]
     url: https://docs.cloud.google.com/run/docs/configuring/services/secrets
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: apigeeGoogleAccessToken
     name: "Google authentication for API proxies (Authentication with GoogleAccessToken)"
     product: "Apigee"
@@ -1975,7 +1975,7 @@ settings:
     why: "A file anyone wrote can carry instructions for the agent; screening it before it becomes the spec stops known attacks, and refusing what cannot be scanned closes the gap."
     mitigations: [cap-input-guardrails]
     url: https://docs.cloud.google.com/model-armor/sanitize-prompts-responses
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: factoryLogSink
     name: "Aggregated sink (folder) with Data Access audit logs"
     where: "Cloud Logging › factory and apps folders › aggregated sink to a locked log bucket in a logging project; IAM & Admin › Audit Logs › Data Access for Secure Source Manager and the other factory services that write them"
@@ -1987,7 +1987,7 @@ settings:
     why: "When an app misbehaves you can show who asked for it, what the agent pushed, what the checks found, who approved and which release ran."
     mitigations: [cap-agent-tracing]
     url: https://docs.cloud.google.com/logging/docs/export/aggregated_sinks
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: cloudRunDisableService
     name: "Disable an existing service (manual scaling, 0 instances)"
     where: "Cloud Run › (app service) › Scaling › Manual scaling, 0 instances (gcloud run services update --scaling=0); IAM & Admin › Service accounts › Disable"
@@ -1999,7 +1999,7 @@ settings:
     why: "Requests to a disabled service fail at once, and a disabled service account stops its calls to Google APIs and connectors, all without waiting for a release."
     mitigations: [cap-agent-kill-switch]
     url: https://docs.cloud.google.com/run/docs/managing/services
-    verified: "2026-11-21"
+    verified: "2026-12-08"
   - id: appHubRegistry
     name: "App Hub application with attributes (owners, environment, criticality)"
     where: "App Hub › apps folder boundary › one application per generated app; Resource Manager › a tag on the app's project for its end date"
