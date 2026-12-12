@@ -30,7 +30,7 @@ items:
       status: applied                       # applied | proposed | declined | watch
       target: data/tooling/anthropic/claude-code.yaml   # the file it changes, or the id it names
       note: "Adds the tracing endpoint setting under agent tracing."   # <= 200: what changes, in one line
-    sources:                                # 1 to 3, the primary first; https only; never a lead (lint)
+    sources:                                # 1 to 3, the primary first; https only; never a lead or a raw file (lint)
       - title: "The page's own title"
         url: https://...
         publisher: Anthropic
@@ -61,6 +61,10 @@ only. `cves` may go on any kind. No other field is accepted.
   changelog's date. A tool's item is dated by its announcement; its first release must be in the
   window too.
 - **`weight`**: [bar.md](bar.md). Weigh it against the day, not on its own.
+- **`sources`**: the first is the item's "read more" link. Make it the human-readable
+  announcement (vendor post, release notes, the GitHub Releases page) and fall back to the
+  changelog only when nothing better exists; then cite the rendered github.com page, never the
+  raw file ([sources.md](sources.md)). Read the raw file to find entries; do not link it.
 - **`story`**: a follow-up joins its thread's story; a single setting joins its product's weekly
   roll-up, `settings-<toolId>-<YYYY>-w<NN>` (`isoWeek` in `scripts/lib.mjs` computes the week).
 - **`title`** says what happened, with the product's name, in the reader's words, not the

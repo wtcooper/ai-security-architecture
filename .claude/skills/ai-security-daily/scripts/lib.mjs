@@ -252,6 +252,28 @@ export function pageKey(url, { entry = false } = {}) {
 }
 /** A page that lists many entries (a changelog, release notes): two items may cite it, each for its own entry. */
 export const isRunningPage = (url) => /change-?log|release-?notes|\/releases\b|what-?s-?new|\/news\b|\/updates?\b|history/i.test(pageKey(url));
+/** Raw file hosts: fine to read, never to cite (a reader gets plain text, and anchors do not work). */
+export const RAW_HOSTS = /^(raw\.githubusercontent\.com|gist\.githubusercontent\.com)$/i;
+export const isRawHost = (url) => {
+  try {
+    return RAW_HOSTS.test(new URL(url).host);
+  } catch {
+    return false;
+  }
+};
+/** The rendered github.com page for a raw.githubusercontent.com address, or null when there is none. */
+export const renderedUrl = (url) => {
+  try {
+    const u = new URL(url);
+    if (u.host.toLowerCase() !== "raw.githubusercontent.com") return null;
+    const [owner, repo, ...rest] = u.pathname.split("/").filter(Boolean);
+    if (!owner || !repo || rest.length < 2) return null;
+    if (rest[0] === "refs" && (rest[1] === "heads" || rest[1] === "tags")) rest.splice(0, 2);
+    return `https://github.com/${owner}/${repo}/blob/${rest.join("/")}${u.hash}`;
+  } catch {
+    return null;
+  }
+};
 /** Hosts that are leads, never sources. */
 export const LEAD_HOSTS = /(^|\.)(news\.ycombinator\.com|tldr\.tech|tldrsec\.com|reddit\.com|news\.google\.com|x\.com|twitter\.com|t\.co|lobste\.rs)$/i;
 export const isLeadHost = (url) => {

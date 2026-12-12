@@ -13,6 +13,20 @@ search of the form `site:<docs host> <product> security <month year>` or `"<prod
 the raw `CHANGELOG.md` on raw.githubusercontent.com): summaries miss entries. Cite the entry's
 own anchor where the page has one, so two items from one changelog cite two entries.
 
+**Read raw, cite readable.** The primary source is the item's "read more" link, so it must be a
+page a person reads. For each product update, look for the announcement before settling on the
+changelog, and cite the first that exists:
+
+1. the vendor's blog post or announcement (GitHub Changelog posts on github.blog count);
+2. the release notes or what's-new page, or the GitHub Releases page for the version
+   (`https://github.com/<owner>/<repo>/releases/tag/<tag>`);
+3. the changelog, as its rendered page: `https://github.com/<owner>/<repo>/blob/<branch>/CHANGELOG.md#<anchor>`,
+   never `raw.githubusercontent.com`.
+
+A raw file (raw.githubusercontent.com, gist.githubusercontent.com) is never cited, as primary or
+otherwise; feed-lint fails it and names the rendered address. When the changelog adds detail the
+announcement leaves out, cite it second, rendered.
+
 | Vendor | Products to sweep |
 | --- | --- |
 | Anthropic | Claude Code (settings, managed settings, changelog), the Claude apps (Team and Enterprise admin, release notes), the API and the Agent SDK, Claude for Chrome |
