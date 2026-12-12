@@ -21,13 +21,13 @@
  * product updates for one product in one week without their roll-up story, more than three
  * headlines on a day, no overview for today or this week, a tool whose first release is outside
  * the window, text over its limit, a missing or unknown kind, weight or status, a lead (Hacker
- * News, a newsletter) cited as the source, an update marked applied with no change behind it, and
+ * News, a newsletter) cited as the source, a raw file (raw.githubusercontent.com) cited at all, an update marked applied with no change behind it, and
  * more than three new security tools.
  */
 import { pathToFileURL } from "node:url";
 
 import {
-  baseRef, behindMessage, changedPaths, COMMON_NAMES, containsBase, HEADLINES_PER_DAY, isDay, isLeadHost, isoWeek, isRunningPage, KINDS, len, LIMITS,
+  baseRef, behindMessage, changedPaths, COMMON_NAMES, containsBase, HEADLINES_PER_DAY, isDay, isLeadHost, isoWeek, isRawHost, isRunningPage, KINDS, len, LIMITS, renderedUrl,
   loadFeed, loadOverviews, loadSecurityTools, loadStories, mondayOf, names, namesIn, otherChangedPaths, pageKey, rollupId, same,
   shift, shortSha, STATUSES, str, titleLikeness, todayArg, TOOLS_PER_RUN, WEIGHTS, windowOf,
 } from "./lib.mjs";
@@ -113,6 +113,13 @@ export function lint({ base, today, all = false, standalone = new Set() }) {
     const sources = Array.isArray(f.sources) ? f.sources : [];
     if (!sources.length) add("errors", ref, "sources", "needs one to three sources, the primary first");
     sources.forEach((s, i) => {
+      if (isRawHost(str(s.url))) {
+        const page = renderedUrl(str(s.url));
+        add("errors", ref, "raw", `cites a raw file (${str(s.url)}); read it, but cite a page a person reads: the announcement or release notes first, else ${page ?? "the rendered page"}`);
+        return;
+      }
+      if (i === 0 && /change-?log/i.test(str(s.url)))
+        add("checks", ref, "changelog", `the "read more" link is a changelog (${str(s.url)}); confirm the vendor posted no announcement, release notes or GitHub release for it`);
       if (!isLeadHost(str(s.url))) return;
       if (i === 0) add("errors", ref, "lead", `the primary source is a lead, not a source (${str(s.url)}); cite the vendor, project, agency or standards body`);
       else add("checks", ref, "lead", `cites a lead (${str(s.url)}); keep it only if it adds something the primary does not`);

@@ -15,6 +15,9 @@ sources, and **lint checks** a script raised that need a judgement.
   search snippet and not the brief's account of it. For a long page (docs, changelogs, release
   notes) read the raw page (the `.md` of a docs page, the raw `CHANGELOG.md`), because a fetch
   tool's summary can miss an entry that is there, or invent one that is not.
+- **Check the "read more" link.** The primary source is the one a reader clicks. If it is a
+  changelog and the vendor also posted an announcement, release notes or a GitHub release for
+  the same change, that is a finding: the announcement goes first and the changelog second.
 - **Find the sentence.** For each claim, find the sentence that supports it. Quote it in your
   finding when the entry gets it wrong. A claim no source supports is a finding, however
   plausible.

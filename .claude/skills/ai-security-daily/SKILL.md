@@ -129,7 +129,9 @@ their caps, stories, the new-tool rule, campaign threat intelligence to the inci
 shorter text. A lead you turn down gets one line in the log saying why; a lead whose page would
 not load is named in the log under **could not be verified**, for the next run. Read long pages
 from the raw page (the `.md` of a docs page, the raw changelog), not only a fetch tool's
-summary, which can miss an entry that is there.
+summary, which can miss an entry that is there. But **cite** the page a person reads: the
+announcement or release notes first, the rendered changelog only when that is all there is, and
+never a raw.githubusercontent.com address ([references/sources.md](references/sources.md)).
 
 ## 6. Draft
 
