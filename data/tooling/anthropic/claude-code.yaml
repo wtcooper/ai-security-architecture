@@ -33,6 +33,9 @@
 # 2026-12-10 (daily feed): toolClaudeCode gained the sandbox.credentials.preset row (default "standard" from v2.1.341),
 # from code.claude.com/docs/en settings-reference and sandboxing (.md, 200) and the 2.1.341 entry of
 # raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md (200).
+# 2026-12-15 (daily feed): toolClaudeCodeWeb gained the allowPersonalEnvironments row (Claude Code 2.1.347), and the
+# AML.M0028 and cap-agent-egress-control notes say an Owner can now turn personal environments off; from
+# code.claude.com/docs/en/cloud-environments (.md, 200) and the 2.1.347 changelog entry.
 vendor: anthropic
 family: Claude Code
 tools:
@@ -2281,7 +2284,8 @@ tools:
         note: >-
           Partial: tool rules are admin-locked (Bypass isn't offered, Auto is removable), but the rest of the
           locked environment isn't: members can create personal environments with Full network access and pick
-          them, and the docs say there is no organisation-level allowlist admins can push. The GitHub proxy
+          them unless an Owner turns personal environments off (Claude Code 2.1.347), and the docs say there is no
+          organisation-level allowlist admins can push. The GitHub proxy
           limits API calls to attached repositories and rejects branch deletions and tag pushes, but doesn't
           limit which branches a push updates (that is GitHub branch protection), and nothing documents that
           the session's GitHub grant can't merge, approve or mark a PR ready; with Quick setup on, /web-setup
@@ -2756,8 +2760,8 @@ tools:
         mechanism: >-
           Environment network access level (None; Limited, with the Allow package managers checkbox and
           Allowed domains; Full) enforced by the security proxy in Anthropic-hosted environments; default
-          Limited with Allow package managers checked; Owner-managed shared environments and an organisation
-          default
+          Limited with Allow package managers checked; Owner-managed shared environments, an organisation
+          default and a switch that turns off personal environments
         steps:
           - title: Author the allowlist on a shared environment
             body:
@@ -2772,16 +2776,28 @@ tools:
                 Choose that environment as the organisation's default at claude.ai/admin-settings/claude-code
                 so sessions members start without picking one use it.
             url: https://code.claude.com/docs/en/cloud-environments
+          - title: Turn off personal environments
+            body:
+              - >-
+                At Organization settings > Cloud environments, turn off Allow members to create personal
+                environments (Team or Enterprise, Owner; the organisation default must be set first). New
+                sessions, cloud scheduled tasks and project threads then start only in shared or self-hosted
+                environments. Ask members to push their work first: running sessions in personal environments
+                stop at idle.
+            url: https://code.claude.com/docs/en/cloud-environments#turn-off-personal-environments
         note: >-
-          Partial by the rule: an Owner authors a Limited allowlist on shared environments, but it isn't locked;
-          members can create personal environments at Full and select them, and the docs say there is no
-          organisation-level allowlist admins can push. Setup and agent phases share one network policy.
+          Partial by the rule: an Owner authors a Limited allowlist on shared environments, and since Claude Code
+          2.1.347 can turn off personal environments so members can't pick their own at Full; Code Review, Cowork
+          and projects with no environment still run in Anthropic's built-in environments, and the docs say there
+          is no organisation-level allowlist admins can push. Setup and agent phases share one network policy.
           Bypassing the allowlist at every level, None included: GitHub through its proxy, MCP connectors
-          through Anthropic's servers, network-secret hosts and the Anthropic API. The default allowlist that
+          through Anthropic's servers in members' own environments (a shared environment at None, or saved at
+          Limited with Allow package managers cleared, drops connectors whose hosts it does not list),
+          network-secret hosts and the Anthropic API. The default allowlist that
           Allow package managers adds includes write-capable hosts such as gist.github.com, npm and PyPI. An
           environment saved under the retired Trusted or Custom levels opens as Limited and reaches the same
           hosts. In a self-hosted environment egress is your own boundary.
-        verified: "2026-11-21"
+        verified: "2026-12-15"
         migration:
           from:
             - capabilityEgressControl
@@ -3055,6 +3071,18 @@ tools:
         requires: Team or Enterprise
         url: https://code.claude.com/docs/en/desktop#admin-console-controls
         verified: "2026-12-08"
+      - id: allowPersonalEnvironments
+        name: Allow members to create personal environments
+        where: claude.ai Organization settings › Cloud environments › Allow members to create personal environments
+        setVia: [adminConsole]
+        area: network
+        default: "On"
+        recommended: "Off, after a Limited shared environment is the organisation default"
+        why: New sessions, cloud scheduled tasks and project threads can start only in shared or self-hosted environments, so members cannot pick their own network access.
+        mitigations: [cap-agent-egress-control, AML.M0028]
+        requires: "Team or Enterprise, Owner role, an organisation default environment; Code Review, Cowork and projects with no environment still use Anthropic's built-in environments; a running session continues until idle"
+        url: https://code.claude.com/docs/en/cloud-environments#turn-off-personal-environments
+        verified: "2026-12-15"
       - id: cloudSessionsCapability
         name: Claude Code cloud sessions (custom role capability)
         where: claude.ai Organization settings › Roles › role › Capabilities › Claude Code cloud sessions
