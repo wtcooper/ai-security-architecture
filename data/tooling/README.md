@@ -241,6 +241,15 @@ key, or does not say it does not, is partial (Lovable, Base44). Replit has no se
 data access (`none`): its database is reachable only from the app's server, and its connectors act on
 the builder's connection. Base44 uses workspace data for training on every plan below Enterprise.
 
+Microsoft Copilot app, 2026-12-15: Copilot Code (GA 10 December 2026, MC1587361) onboarded as two entities,
+`toolCopilotCode` (local sessions in the desktop app's sandbox, third-party coding agent drawing) and
+`toolCopilotCodeCloud` (hosted sessions), and Copilot Cowork split out of `toolM365Copilot` as `toolCopilotCowork`
+on the hosted-session drawing, now that it has its own policy surface. Cowork runs only in Microsoft's cloud; its
+browser use in the user's Edge stays on `toolCopilotEdge`. Both files were checked claim by claim by an
+independent verifier against Microsoft's pages that day; no coverage word changed, and about 50 claims were
+softened or corrected. Not documented by Microsoft, so rated unknown or noted: a Purview record type or DLP location
+for Code, cloud Code egress, and whether revoking access stops a running session.
+
 ## Exclusions
 
 Recorded here when a surface is deliberately left out, with the reason.

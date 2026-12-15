@@ -5,9 +5,15 @@
 # Consumer Microsoft Copilot (personal Microsoft account) is the shadow path, not the product. Security
 # Copilot, Copilot in Fabric / Power Platform / Dynamics 365, Microsoft Foundry agents and Agent 365 as a
 # standalone control plane are other products. Restricted SharePoint Search is retiring (no new enablement
-# from 2026-07-31) and is recorded only as a note. Copilot Cowork is kept as a variant (same admin plane,
-# identity and audit); revisit if it gains its own policy surface.
+# from 2026-07-31) and is recorded only as a note. Copilot Cowork was kept as a variant (same admin plane,
+# identity and audit) until it gained its own policy surface; it is now toolCopilotCowork (copilot-cowork.yaml).
 # 2026-09-25: onboarded toolM365Copilot against the MITRE control rules; learn.microsoft.com/en-us/copilot/microsoft-365/* redirects to /en-us/microsoft-365/copilot/* (microsoft-365-copilot-ai-security -> security-microsoft-365-copilot, copilot-control-system/overview -> copilot-controls/overview); microsoftsearch/connectors-overview -> microsoft-365/copilot/connectors/overview; microsoftsearch/graph-connector-agent -> microsoft-365/copilot/connectors/connector-agent; sharepoint/get-ready-copilot-sharepoint-advanced-management -> microsoft-365/copilot/; entra/agent-id/identity-platform/what-is-agent-id -> entra/agent-id/what-are-agent-identities; purview/get-started-with-service-trust-portal -> compliance/assurance/stp-get-started; entra conditional-access/policy-all-users-copilot-ai-security now lands on plan-conditional-access (Copilot page retired, not cited); 404: entra/identity/enterprise-apps/tenant-restrictions-v2, copilot/microsoft-365/microsoft-365-copilot-service-description, conditional-access/policy-all-users-mfa; servicetrust.microsoft.com and msrc.microsoft.com/update-guide render client-side (CVE titles and dates read from api.msrc.microsoft.com).
+# 2026-12-15: Copilot Cowork split out to toolCopilotCowork on the hosted agent session drawing (copilot-cowork.yaml),
+# because Cowork now has its own policy surface (spending-policy access, External email in Microsoft Copilot, Cowork
+# plugins, its own Purview page). The Cowork variant became a pointer; the coworkAccess setting and its implement entry
+# moved to toolCopilotCowork; the AML.M0029 and kill-switch rows dropped their Cowork steps and now cite the per-tool
+# MCP toggles (new mcpServerTools row) read on microsoft-agent-365/admin/manage-plugins-skills-mcp-servers (updated
+# 2026-11-25). microsoft-365/copilot/cowork/* now redirects to copilot/cowork/*.
 vendor: microsoft
 family: Microsoft 365 Copilot
 tools:
@@ -39,14 +45,13 @@ tools:
       - name: Agents from the Agent Store and Copilot connectors (synced and federated MCP connectors)
         class: saasChat
         url: https://learn.microsoft.com/en-us/microsoft-365/copilot/connectors/overview
-      - name: Copilot Cowork (agentic tasks in Microsoft's cloud, usage-based billing)
+      - name: Copilot Cowork (pointer; rated as toolCopilotCowork)
         class: cloudAgent
-        url: https://learn.microsoft.com/en-us/microsoft-365/copilot/cowork/cowork-admin-governance
+        url: https://learn.microsoft.com/en-us/copilot/cowork/cowork-admin-governance
         note: >-
-          Access is granted only by a spending policy that selects Cowork (Copilot > Cost Management >
-          Configuration); the Cowork entry under Agents > All agents no longer controls access. Where
-          Cowork drives the person's local Edge browser, that local reach is the agentic browser
-          drawing's (toolCopilotEdge), not this SaaS record's.
+          Cowork shares this tenant's identity, Purview and agent plane, but its tasks run in Microsoft's cloud
+          with their own access and approval settings, so it is rated on the hosted agent session drawing as
+          toolCopilotCowork; its browser use in Edge is toolCopilotEdge. Rows here no longer claim Cowork controls.
     architecture: archEnterpriseAiChat
     status: ga
     asOf: "2026-09"
@@ -159,8 +164,8 @@ tools:
           expiry.
       - risk: riskRogueActions
         note: >-
-          Federated connectors gain write, update and delete tools from early October 2026 and Cowork automated
-          tasks run without a person present; both let users persist approval.
+          Federated connectors gain write, update and delete tools from early October 2026 and let users persist
+          approval with Always allow. Cowork's automated tasks are rated on toolCopilotCowork.
     controls:
       - mitigation: D3-OTF
         coverage: partial
@@ -263,8 +268,8 @@ tools:
         mechanism: >-
           Federated connector write, update and delete tools (rolling out from early October 2026) show a
           confirmation card with the action parameters and default to Needs approval per tool, with Allow once,
-          Allow for conversation or Always allow; Cowork asks before an automated task sends email, posts or
-          changes a shared system, and users can pre-authorise; no admin setting forces approval
+          Allow for conversation or Always allow; no admin setting forces approval, but the federated connector
+          pages list tool-level and connector-level blocking under Agents > Tools
         steps:
           - title: Review which connectors can write
             body:
@@ -279,19 +284,21 @@ tools:
                 Users set the connector's Write/Delete tools back to Needs approval in Copilot Settings > Sources;
                 a publisher change to a tool resets it to Needs approval.
             url: https://learn.microsoft.com/en-us/microsoft-365/copilot/connectors/federated-connectors-overview
-          - title: Limit who can run Cowork
+          - title: Disable write tools you do not accept
             body:
               - >-
-                Grant Cowork only through a spending policy scoped to a security group at Copilot > Cost
-                Management > Configuration; users outside every Cowork policy cannot start tasks.
-            url: https://learn.microsoft.com/en-us/microsoft-365/copilot/cowork/cowork-admin-governance
+                In Agents > Tools > Registry select the MCP server, open its Tools tab and set each write or delete
+                tool you do not accept to Disabled, then Save.
+            url: https://learn.microsoft.com/en-us/microsoft-agent-365/admin/manage-plugins-skills-mcp-servers
         note: >-
           Partial on the human-approval rule: a present person approves each write seeing its parameters, but
-          users can persist Always allow per tool or pre-authorise Cowork automated tasks, and the administrator
-          can neither require approval nor remove Always allow. Read tools never prompt. Actions run with the
+          users can persist Always allow per tool, and the administrator can neither require approval nor remove
+          Always allow; the administrator levers are blocking the tool or the connector. The per-tool Disabled
+          toggle is documented on the Agent 365 page for supported MCP servers, which does not name federated
+          connectors, so confirm it shows them. Cowork's approvals are rated on toolCopilotCowork. Read tools never prompt. Actions run with the
           user's own permissions in the target system. Agents with their own actions (Copilot Studio, API
           plugins) carry their publisher's confirmation behaviour, which this row does not cover.
-        verified: "2026-09-25"
+        verified: "2026-12-15"
       - mitigation: cap-input-guardrails
         coverage: partial
         mechanism: >-
@@ -621,8 +628,8 @@ tools:
         mechanism: >-
           Block access to Copilot Chat for all users or groups; remove Microsoft 365 Copilot licences; Agents >
           All agents > Block per agent (Researcher and Analyst only tenant-wide); disable the agent type used by
-          connectors or set a connector to No users (up to 10 minutes); drop users from Cowork spending policies;
-          Revoke-MgUserSignInSession per user
+          connectors or set a connector to No users (up to 10 minutes); Revoke-MgUserSignInSession per user
+          (Cowork's own switch, its spending policies, is rated on toolCopilotCowork)
         steps:
           - title: Block an agent for the whole organisation
             body:
@@ -650,12 +657,12 @@ tools:
             url: https://learn.microsoft.com/en-us/entra/identity/users/users-revoke-access
         note: >-
           Partial on the kill-switch rule: the administrator can switch Copilot, agents and connectors off
-          org-wide, but the docs do not say that work already running stops (Cowork automated tasks, a Researcher
-          run, an agent mid-task), the delay for agent and Chat blocks is not documented (connector changes take
+          org-wide, but the docs do not say that work already running stops (a Researcher run, an agent
+          mid-task), the delay for agent and Chat blocks is not documented (connector changes take
           up to 10 minutes), third-party OAuth grants are not revoked in bulk by any documented action, and
           blocking a SharePoint or Foundry agent affects only Copilot Chat. Session revocation leaves issued
           access tokens alive for up to an hour.
-        verified: "2026-09-25"
+        verified: "2026-12-15"
     # The security-relevant settings, each with the baseline value (data/tooling/BASELINE.md).
     # Copilot inherits Microsoft 365's identity, permissions and compliance stack, so several rows
     # live in Entra, Purview and SharePoint rather than in Copilot's own settings. Verified 2026-10-30.
@@ -684,7 +691,7 @@ tools:
         url: https://learn.microsoft.com/en-us/entra/external-id/tenant-restrictions-v2
         verified: "2026-12-08"
       - id: dlpCopilotPrompts
-        name: "DLP for Microsoft 365 Copilot and Cowork: Prevent Copilot and Cowork from processing content › Processing prompts"
+        name: "DLP for Microsoft 365 Copilot: Prevent Copilot and Cowork from processing content › Processing prompts"
         where: "Microsoft Purview › Data loss prevention › Policies › location \"Microsoft Copilot, Copilot Chat, and Copilot Cowork\""
         setVia: [adminConsole]
         area: data
@@ -792,17 +799,18 @@ tools:
         mitigations: [AML.M0028, cap-data-access-governance, D3-APA]
         url: https://learn.microsoft.com/en-us/microsoft-365/copilot/connectors/manage-federated-connectors
         verified: "2026-12-08"
-      - id: coworkAccess
-        name: Cowork spending policy scope
-        where: Microsoft 365 admin center › Copilot › Cost Management › Configuration › + Add spending policy (Specific groups; Cowork under Select agents and services)
+      - id: mcpServerTools
+        name: MCP server tools (Enabled or Disabled) and Block
+        where: Microsoft 365 admin center › Agents › Tools › Registry › (MCP server) › Tools, or Block in its overview pane
         setVia: [adminConsole]
         area: tools
-        default: "Not stated; access comes only from a spending policy that selects Cowork, with usage-based billing on"
-        recommended: "Specific groups: a pilot group first"
-        why: Cowork runs multi-step tasks that send mail and change shared files; it reaches only the people you scope in.
-        mitigations: [AML.M0029, D3-APA]
-        url: https://learn.microsoft.com/en-us/microsoft-365/copilot/cowork/cowork-admin-governance
-        verified: "2026-12-08"
+        default: Not stated
+        recommended: "Write and delete tools Disabled unless a reviewed use needs them; unowned servers Blocked"
+        value: "Write and delete tools disabled"
+        why: A write tool nobody reviewed is not offered to users, so they cannot set it to Always allow; the page does not name federated connectors, so confirm the connector's tools appear there.
+        mitigations: [AML.M0028, AML.M0029]
+        url: https://learn.microsoft.com/en-us/microsoft-agent-365/admin/manage-plugins-skills-mcp-servers
+        verified: "2026-12-15"
       - id: connectorAgentAuth
         name: "Microsoft Graph connector agent: authentication"
         where: Entra app registration › Certificates and secrets, then entered in the connector agent
@@ -902,5 +910,5 @@ tools:
         url: https://learn.microsoft.com/en-us/entra/agent-id/what-are-agent-identities
       - title: Microsoft Copilot usage report
         url: https://learn.microsoft.com/en-us/microsoft-365/admin/activity-reports/microsoft-365-copilot-usage?view=o365-worldwide
-      - title: Manage Copilot Cowork for your organization
-        url: https://learn.microsoft.com/en-us/microsoft-365/copilot/cowork/cowork-admin-governance
+      - title: Manage plugins, skills and MCP servers (Microsoft Agent 365)
+        url: https://learn.microsoft.com/en-us/microsoft-agent-365/admin/manage-plugins-skills-mcp-servers
