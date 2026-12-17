@@ -14,6 +14,23 @@
 # agent-identity, configuration-reference, kubernetes, quickstart, upgrade and call-the-api pages,
 # self-hosted-data-and-access, choosing-an-environment and the release notes (2026-11-12 entry). Every self-hosted page
 # opens with an access-by-request note but was readable without signing in.
+# 2026-12-17 (owner-approved change): added Claude Managed Agents for Amazon Bedrock as a variant (AWS operates it; same
+# API under /anthropic/v1/, same agent, session and memory objects and permission_policy fields, so the same
+# reference architecture; its admin plane is IAM, recorded in fourteen settings rows marked "requires: Claude Managed
+# Agents for Amazon Bedrock" and product "Claude Managed Agents for Amazon Bedrock"), an item listing what differs, Bedrock
+# lines in the summary and facts, and a dated Bedrock sentence in every control note and three risk notes (their verified
+# dates are unchanged: only the Bedrock half was read). Read that day, all 200, no redirects: the AWS What's New post
+# (2026/12/claude-managed-agents-amazon-bedrock-preview, posted 2026-12-01), platform.claude.com
+# managed-agents/amazon-bedrock (.md) and build-with-claude/claude-in-amazon-bedrock (.md); the Bedrock user guide's
+# claude-managed-agents-bedrock pages (overview, -account-setup, -console, -first-agent, -self-hosted, -sessions, -tools,
+# -s3-folders-and-files, -security, -encryption, -observability, -api-reference, -limitations, -reference,
+# -troubleshooting, -examples, -cleanup) and guardrails-enforcements; the AgentCore devguide agentcore-vpc page; the AWS
+# CLI reference for bedrock put-enforced-guardrail-configuration and bedrock-agentcore-control create-agent-runtime /
+# update-agent-runtime. Anthropic's page calls it beta, AWS's pages a preview ("Beta Service" under the AWS Service
+# Terms); both are recorded. Not established: Bedrock's own compliance attestations for this service (the pages state
+# that customer audit rights do not apply until general availability), and whether an account-enforced guardrail
+# screens tool results inside a session's conversation (AWS's account-guardrail example shows it blocking a message or
+# a reply only).
 vendor: anthropic
 family: Claude Managed Agents
 tools:
@@ -43,6 +60,21 @@ tools:
           Claude API (the default), Amazon Bedrock, Claude Models on Google Cloud (Google managed), Microsoft Foundry or
           the customer's own model gateway. Same API as the hosted service apart from the features listed under
           "Self-hosted: what differs from the hosted service"; each tenant or trust level needs its own deployment.
+      - name: Claude Managed Agents for Amazon Bedrock (AWS operates it; IAM and SigV4; tools run in your AWS account)
+        class: managedRuntime
+        url: https://platform.claude.com/docs/en/managed-agents/amazon-bedrock
+        note: >-
+          Preview, posted by AWS on 2026-12-01 (a "Beta Service" under the AWS Service Terms; Anthropic's page calls it
+          beta), in 14 AWS Regions, at no additional charge during the preview beyond the Claude model tokens and the AWS
+          resources used (pricing may change at general availability). AWS runs the API
+          and the agent loop in Amazon Bedrock and bills it; requests go to bedrock.<region>.amazonaws.com/anthropic/v1,
+          signed with SigV4 by IAM role credentials only (no Anthropic API key; IAM user and root credentials get 403).
+          The built-in tools run in a tool runner in your account, on an AgentCore Runtime with one container per session
+          or on a machine you run; MCP servers are AgentCore Gateways only; access is IAM actions on Amazon Bedrock
+          projects, with no per-user isolation inside a project. Its own permission-policy defaults (auto on the agent
+          and MCP toolsets, always_allow on the memory toolset), and no environments API, vaults, session budgets, web
+          tools, Files or Skills API, webhooks, scheduled deployments, outcomes or GitHub repository resources: see
+          "Amazon Bedrock: what differs".
     architecture: archManagedAgentRuntime
     status: beta
     asOf: "2026-10"
@@ -71,6 +103,16 @@ tools:
         in the customer's database; securing and patching the server, its database and its log, and isolating each
         session's shell, move to the customer, and some hosted features (cloud environments, webhooks, the Files API,
         mcp_oauth credentials, scheduled deployments, dreams) are not on the server.
+      - >-
+        Claude Managed Agents for Amazon Bedrock (preview since 2026-12-01) is the same API operated by AWS: the agent
+        loop, session history and memory stores sit in Amazon Bedrock (in an AWS service account, not shared with
+        Anthropic), model calls run as an IAM session role in your account, and the tools run in a tool runner in your
+        account (an AgentCore Runtime container per session, or your own machine), whose IAM role every command the model
+        runs can use. Governance is IAM: an action per route on project, agent, session and memory store ARNs,
+        condition keys that refuse session overrides, project traces in CloudWatch, CloudTrail for API calls and an
+        optional customer managed KMS key per project. Several hosted-service controls are absent (vaults, budgets,
+        environment networking, webhooks), and the agent and MCP toolsets default to auto (hosted: always_allow and always_ask),
+        the memory toolset to always_allow.
     facts:
       - label: Plans
         value: >-
@@ -106,6 +148,36 @@ tools:
       - label: Docs index
         value: platform.claude.com/docs/en/managed-agents (overview through reference)
         url: https://platform.claude.com/docs/en/managed-agents/overview
+      - label: Amazon Bedrock variant
+        value: >-
+          AWS's guide (preview) is the reference for this variant: setup, IAM roles, AgentCore Runtime and self-hosted tool
+          runners, encryption, monitoring and the limitations against Anthropic's API. Anthropic's page lists what
+          differs and the permission-policy defaults.
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock.html
+      - label: "Amazon Bedrock: plans"
+        value: >-
+          Preview in 14 AWS Regions with no additional charge during the preview: Claude model tokens (including those
+          auto spends checking calls) at Amazon Bedrock pricing and the AWS resources used (AgentCore Runtime, S3, ECR,
+          CloudWatch), billed through the AWS account; pricing may change at general availability.
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock.html#claude-managed-agents-bedrock-charges
+      - label: "Amazon Bedrock: inference & routing"
+        value: >-
+          The agent's model is a Bedrock inference profile ID (us.anthropic.claude-sonnet-5-5); its prefix (us., eu.,
+          global. and so on) sets the Regions that serve the calls, inference_geo and Claude model names are refused, and
+          the calls run as the session role under the account's Bedrock data retention mode (Claude Fable needs aws_review).
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-limitations.html#claude-managed-agents-bedrock-limitations-preview-boundaries
+      - label: "Amazon Bedrock: data leaving the device"
+        value: >-
+          The conversation, tool calls and tool results (with the contents of any file a tool reads) go to Amazon Bedrock
+          and stay in AWS; other files stay in the tool runner's container, your S3 storage or your machine; AWS states
+          session content is not shared with Anthropic.
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-data-protection
+      - label: "Amazon Bedrock: retention"
+        value: >-
+          Transcripts, events and memory stores are kept in an AWS service account until you delete them, encrypted with
+          an AWS owned key or your project's KMS key; model calls follow the account's Bedrock data retention mode;
+          customer audit rights do not apply during the preview.
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-limitations.html#claude-managed-agents-bedrock-limitations-preview-boundaries
     items:
       - title: "Self-hosted: what differs from the hosted service"
         body:
@@ -132,23 +204,69 @@ tools:
             url: https://platform.claude.com/docs/en/managed-agents/self-hosted-data-and-access
           - title: Self-hosted Claude Managed Agents
             url: https://platform.claude.com/docs/en/managed-agents/self-hosted
+      - title: "Amazon Bedrock: what differs"
+        body:
+          - >-
+            Not on Amazon Bedrock (read 2026-12-17): the environments API (a session names an AgentCore Runtime ARN or the
+            project's self-hosted ARN in environment_id), credential vaults (vault_ids is refused), session budgets
+            (budget is refused), web_search and web_fetch (naming either in configs returns 400; use AWS's Web Search Tool
+            behind an AgentCore Gateway), MCP servers by URL (only AgentCore Gateways, by ARN), the Skills and Files APIs
+            and the prebuilt skills, GitHub repository and file session resources, scheduled deployments (use Amazon
+            EventBridge Scheduler), outcomes, dreams, dynamic workflows, fast mode, webhooks, inference_geo, and
+            multiagent types other than coordinator. Access is IAM role credentials signed with SigV4, not Anthropic API
+            keys or Console workspaces.
+          - >-
+            Different: the agent and MCP toolsets default to auto (always_ask where auto is unavailable), not
+            always_allow, and the memory toolset (memory_toolset_20261030, the only way an agent reads a store) to
+            always_allow, which lets the agent write and delete memories without approval; a call that waits holds the
+            session with no time limit, and on AgentCore Runtime a long wait can outlast the container and its files.
+            Every agent names an IAM session role (execution_identity) tagged ManagedAgentsExecutionRole; callers must be
+            IAM roles; resources live in Amazon Bedrock projects (the anthropic-workspace-id header), with no per-user
+            isolation inside a project. The tool runner runs each command as its own user with no sandbox around it, and
+            on AgentCore Runtime any command can read the tool runner role's credentials from the metadata service; the
+            runtime the setup guide creates is in public network mode. On-behalf-of end-user identity (JWT) is a private
+            preview.
+          - >-
+            Only on Amazon Bedrock: IAM actions per route with condition keys that refuse session overrides of model,
+            system, skills, tools or mcp_servers and that require read-only memory attachments; AWS tags on agents,
+            sessions and memory stores; S3 folders and files mounted per session; project traces to CloudWatch; CloudTrail
+            management events for every API call (session events and memories are data events not yet available); a
+            customer managed KMS key per project; account- or organisation-enforced Amazon Bedrock Guardrails on the
+            session's model calls.
+        links:
+          - title: Claude Managed Agents for Amazon Bedrock (what differs, permission policy defaults)
+            url: https://platform.claude.com/docs/en/managed-agents/amazon-bedrock
+          - title: Claude Managed Agents preview availability and limitations
+            url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-limitations.html
+          - title: Security and IAM roles for Claude Managed Agents
+            url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html
+          - title: Claude Managed Agents examples (account-guardrail)
+            url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-examples.html
     riskNotes:
       - risk: riskAgenticDelegationConfusedDeputy
         note: >-
           Vaults and credentials are workspace-scoped: any API key with workspace access can reference any
           user's vault at session creation, so a session can act on a grant its caller does not own. The docs
-          recommend separate workspaces and environments per trust boundary for self-hosted sandboxes.
+          recommend separate workspaces and environments per trust boundary for self-hosted sandboxes. On Amazon
+          Bedrock (read 2026-12-17) there are no vaults and no per-user isolation inside a project: a session acts as its
+          IAM session role, not as an end user (on-behalf-of JWT identity is a private preview), anyone with the
+          project's actions can use every agent, session and memory store in it, and every session on a runtime shares
+          the tool runner role, so separate projects, session roles, runtimes and tool runner roles per trust boundary.
       - risk: riskPromptInjection
         note: >-
           Memory stores attach read_write by default and the docs warn a successful injection can write
           content later sessions read as trusted; use read_only for reference stores and limited networking
-          with allowed_hosts for production.
+          with allowed_hosts for production. On Amazon Bedrock the memory toolset defaults to always_allow, so an
+          injected instruction can write or delete memories without approval, and a command the model is steered into
+          can read the tool runner role's credentials and, in public network mode, send them to any host.
       - risk: riskRogueActions
         note: >-
           The built-in agent toolset defaults to always_allow, including bash with unrestricted egress on
           API-created environments; the vendor's guidance is limited networking, auto on bash, write, edit and
           web_fetch, and always_ask on tools whose changes cannot be undone, on bash where end-user text is
-          relayed, and on MCP tools that write.
+          relayed, and on MCP tools that write. On Amazon Bedrock the toolsets default to auto instead, so a call
+          the model check judges safe runs unreviewed (gateway tools added later included), and AWS's guidance is
+          always_ask for actions with effects outside the tool runner.
       - risk: riskToolSourceProvenance
         note: >-
           MCP servers are declared by URL with no workspace allowlist; in a limited environment with
@@ -212,7 +330,12 @@ tools:
           Anthropic issues and holds none of the credentials the server accepts; vault secrets are encrypted in the
           database with store.credentials_encryption_key or kept in your secret manager (secret_store); mcp_oauth is
           refused, so static_bearer tokens are rotated by you; the egress gateway's listener returns stored credential
-          values over plain HTTP and must be reachable only by the gateway.
+          values over plain HTTP and must be reachable only by the gateway. Amazon Bedrock variant (read 2026-12-17): no vaults and no API keys: callers
+          sign with IAM role credentials only (IAM user and root credentials get 403), tool credentials go in AWS Secrets
+          Manager for a tool to fetch short-lived tokens, or stay in an AgentCore Gateway's credential provider or a
+          Lambda target where no command sees them. The tool runner role's temporary credentials are open to every
+          command on an AgentCore Runtime and stay valid after the session is deleted until they expire; the self-hosted
+          attachment_token is shown once and must be kept out of the model's reach.
         verified: "2026-09-25"
         migration:
           from:
@@ -284,7 +407,12 @@ tools:
           agent_with_overrides replaces model, system, tools, mcp_servers and skills without creating a
           version, so a session can run a configuration the register never saw. Environments are not
           versioned. There is no approval state; ownership is metadata the organisation writes, and
-          reconciliation is its pipeline.
+          reconciliation is its pipeline. Amazon Bedrock variant (read 2026-12-17): agents, versions, sessions and memory stores are listed per
+          project and every create and update is a CloudTrail management event; IAM can name which inference profiles,
+          gateways and S3 skill folders an agent may be given, and Deny statements on the
+          bedrock:AnthropicAgentsOverride* condition keys refuse sessions that override the agent, so a session runs a
+          recorded version (an older one if it pins it). Still no approval state; list actions show every resource in
+          the project.
         verified: "2026-09-25"
         migration:
           from:
@@ -341,7 +469,9 @@ tools:
           saved. No evaluation gate sits in the promotion path: define_outcome grades one session's artifact,
           not a version. Environments are not versioned; agent_with_overrides and mid-session tools updates
           run configurations no version records; rolling the agent back rolls back neither environments,
-          vaults nor running sessions. Rated partial on the same rule as the other managed runtimes.
+          vaults nor running sessions. Rated partial on the same rule as the other managed runtimes. Amazon Bedrock variant (read 2026-12-17): the same
+          versions and pinning; there is no environments API, so the sandbox's version is the AgentCore Runtime's image
+          tag, and an override Deny keeps sessions on recorded versions. No alias, traffic split or evaluation gate.
         verified: "2026-09-25"
         migration:
           from:
@@ -426,7 +556,13 @@ tools:
           this pin (which servers, which tools, whose grant) is the organisation's MCP gateway on the tunnel
           path. Self-hosted deployment (read 2026-11-26): the server connects only to MCP hosts listed in
           mcp.allowed_hostnames (empty by default) and lets agents push only to the refs in git.allowed_push_refs,
-          without refusing force pushes; an admin can start a session with any user's vault.
+          without refusing force pushes; an admin can start a session with any user's vault. Amazon Bedrock variant (read 2026-12-17): MCP servers
+          are AgentCore Gateways only, named by ARN; giving an agent a gateway needs bedrock:CreateAnthropicAgent on its
+          ARN, the session role needs bedrock-agentcore:InvokeGateway on it, and the gateway's own authorization decides
+          what each call may do. A configs entry whose name is not the gateway's exact <target>___<tool> name raises no
+          error and leaves the tool on the toolset's policy. web_search and web_fetch do not exist; bash reaches whatever
+          the tool runner's network and role allow. On Bedrock, MCP toolsets default to auto, not always_ask, so set
+          always_ask explicitly.
         verified: "2026-09-25"
         migration:
           from:
@@ -507,7 +643,11 @@ tools:
           end's to guarantee; auto is not a human checkpoint ("the call runs before anyone sees it"); custom
           tools are never paused by policy and are the application's to gate; the policy is definition content
           that an update or a session override can loosen. On this drawing the organisation's gateway owns the
-          gate and this is the second, configured layer.
+          gate and this is the second, configured layer. Amazon Bedrock variant (read 2026-12-17): the toolsets default to auto (always_ask
+          where auto is unavailable) and the memory toolset to always_allow, so a person approves only where always_ask
+          is set on the toolset and on every configs entry naming another policy; a waiting call holds the session with no
+          time limit, and on AgentCore Runtime can outlast the container and its files. IAM can separate who may only
+          read a session's events from who may send confirmations (SendAnthropicSessionEvents).
         verified: "2026-09-25"
         migration:
           from:
@@ -542,6 +682,10 @@ tools:
             url: https://platform.claude.com/docs/en/managed-agents/permission-policies
           - title: "MCP connector (servers declared by URL on the agent)"
             url: https://platform.claude.com/docs/en/managed-agents/mcp-connector
+          - title: "Claude Managed Agents examples on Amazon Bedrock (account-guardrail: an enforced guardrail on a session's model calls)"
+            url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-examples.html
+          - title: "Amazon Bedrock Guardrails enforcements (account- and organisation-level)"
+            url: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-enforcements.html
         note: >-
           External on the rule applied to every vendor (as on toolGrokBot): nothing in Managed Agents
           classifies content before it enters context, and there is no hook to attach a classifier. Inference
@@ -552,7 +696,10 @@ tools:
           and bash output from allowed hosts reach the model unscreened, so disable the web tools and keep
           networking limited. auto reads tool results without taking instructions from them; that is action
           policy, not screening, and containment (limited networking, read_only memory, always_ask) is
-          credited on those rows.
+          credited on those rows. Amazon Bedrock variant (read 2026-12-17): an Amazon Bedrock guardrail enforced on every model call in the
+          account or organisation also applies to the session's model calls (AWS's account-guardrail example shows it
+          blocking a message or a reply); neither page says how it treats tool results inside the conversation, so the
+          word stays external, with the enforced guardrail as the integration point.
         verified: "2026-09-25"
         migration:
           from:
@@ -597,7 +744,11 @@ tools:
           until the session is deleted; workspace CMEK covers agent configurations, environments, sessions and
           events, memory stores and dreams but not vault credential values; MCP tunnels are an as-is research
           preview carried by Cloudflare; inference can be pinned with inference_geo "us". The configuration
-          the API reads back is input for posture checks the organisation writes, not an assessment.
+          the API reads back is input for posture checks the organisation writes, not an assessment. Amazon Bedrock variant (read 2026-12-17): AWS
+          operates it as a preview "Beta Service" under the AWS Service Terms, with customer audit rights not applying
+          until general availability; it is Third-Party Content provided by Anthropic under the terms for Anthropic models
+          on Amazon Bedrock; session data is kept in an AWS service account and not shared with Anthropic; no
+          Bedrock-specific attestation for it was found.
         verified: "2026-09-25"
         migration:
           from:
@@ -667,7 +818,11 @@ tools:
           history, so tamper resistance is the organisation's archive. Detection runs in the consumer.
           Self-hosted deployment (read 2026-11-26): no webhooks; the event stream and event list remain, the server
           writes its log to standard error and records traces and metrics only when the OpenTelemetry environment
-          variables are set, and retention is your log pipeline's.
+          variables are set, and retention is your log pipeline's. Amazon Bedrock variant (read 2026-12-17): no webhooks; project traces (a
+          CloudWatch Logs delivery, log type BedrockProjectTraces, to X-Ray) give each turn, model request and tool call
+          as spans once turned on; CloudTrail records most API calls as management events, with the role that made it;
+          reads and writes of session events and memories are data events not yet available, and the event list
+          goes with a deleted session.
         verified: "2026-09-25"
         migration:
           from:
@@ -740,7 +895,12 @@ tools:
           injection can plant content later sessions read as trusted. Separation between users is the
           application's attachment choice, since any workspace key can attach any store. On self-hosted
           sandboxes read_only protects the store from upload, not the local copy, which bash, custom tools and
-          sandbox MCP servers can still change. Sandbox state lasts 30 days from creation.
+          sandbox MCP servers can still change. Sandbox state lasts 30 days from creation. Amazon Bedrock variant (read 2026-12-17): stores are
+          not mounted: the agent uses memory_toolset_20261030, which defaults to always_allow (auto is refused), so it
+          writes and deletes memories without approval unless always_ask is set; read_only attachments offer only reading
+          tools, writes and deletes are refused for a memory the thread has not read, every change is a version naming
+          the session or IAM role, and the bedrock:AnthropicMemoryStoreAccess condition key can hold a caller to
+          ReadOnly attachments. Stores are retained until deleted.
         verified: "2026-09-25"
         migration:
           from:
@@ -808,7 +968,13 @@ tools:
           running", and a running session can be neither archived nor deleted until it applies (delay not
           documented). Archiving the agent leaves existing sessions running. Vault revocation reaches running
           sessions at a periodic re-resolution whose interval is not documented. There is no single per-agent
-          stop: it is a loop over the agent's sessions, which any holder of a workspace key can run.
+          stop: it is a loop over the agent's sessions, which any holder of a workspace key can run. Amazon Bedrock variant (read 2026-12-17): 
+          user.interrupt, then DELETE /sessions/{id}, which stops the AgentCore container (a running session cannot be
+          deleted; no delay is documented), and archiving the agent stops new sessions. Credentials the container held
+          stay valid until they expire; revoking the tool runner role's active sessions stops them at once but affects
+          every session on the runtime. A self-hosted tool runner keeps running until you stop it. Disabling the project's
+          customer managed key refuses content requests at once and stops running turns within about 5 minutes. Still
+          partial.
         verified: "2026-09-25"
         migration:
           from:
@@ -866,7 +1032,12 @@ tools:
           isolated from each other inside it. Self-hosted deployment (read 2026-11-26): the worker does not isolate the
           bash tool, so isolation is whatever the worker runs in; the Docker Compose stack and the cma-sandboxes chart
           start each session's worker in a container or pod of its own, the chart on gVisor or another sandboxed
-          RuntimeClass.
+          RuntimeClass. Amazon Bedrock variant (read 2026-12-17): tools run in the customer's account: AgentCore Runtime starts a fresh
+          container per session (replaceable after the idle timeout, at most 8 hours), but the tool runner runs each
+          command as its own user with no sandbox around it, so the container and the tool runner role are the boundary;
+          all sessions on a runtime share that role, and anyone else granted bedrock-agentcore:InvokeAgentRuntime can
+          reach a session's sandbox by its session ID. A self-hosted tool runner has whatever its OS user can reach (on
+          EC2, require IMDSv2 with hop limit 1).
         verified: "2026-09-25"
         migration:
           from:
@@ -939,7 +1110,11 @@ tools:
           network of the container or VM they run in; the cma-sandboxes chart's egress.mode is closed by default
           (servers and dispatcher only), and in gateway mode the egress gateway connects only to egress.allowed_hostnames;
           the server itself connects only to a documented list (provider, database, allowed MCP and Git hosts, collector,
-          identity providers, secret manager).
+          identity providers, secret manager). Amazon Bedrock variant (read 2026-12-17): there is no environment networking; the tool runner's
+          egress is the AgentCore Runtime's network mode (public in the setup guide, which lets a command reach any
+          host) or VPC mode through your route tables, security groups and a firewall allow list, with the service's
+          endpoint reachable on 443; self-hosted, the machine's network. The web tools do not exist, and MCP calls go
+          from the service to your gateway. The control is yours in AWS networking, not the agent's settings.
         verified: "2026-09-25"
         migration:
           from:
@@ -1003,7 +1178,11 @@ tools:
           deterministic decision point: it reads user.message content as intent, so relayed end-user input can
           get a call allowed. Any workspace key can loosen a policy for one session with agent_with_overrides,
           or for an idle running session with a tools update; agent updates reach only sessions created
-          afterwards. Custom tools return to the application unevaluated.
+          afterwards. Custom tools return to the application unevaluated. Amazon Bedrock variant (read 2026-12-17): the toolsets default to
+          auto, a model check billed to your account, rather than always_allow; IAM Deny statements on the
+          bedrock:AnthropicAgentsOverrideTools and AnthropicAgentsOverrideMcpServers keys are a floor a session cannot
+          lower by overriding, though it can pin an older agent version, and an agent update still can; an update that
+          leaves out a configs entry can re-enable a tool.
         verified: "2026-09-25"
         migration:
           from:
@@ -1088,7 +1267,10 @@ tools:
           whose definition declares the matching server; the first matching vault wins; with no match the
           connection is attempted unauthenticated; an environment_variable credential set to unrestricted is
           substituted for any host, and that type is not supported on self-hosted sandboxes. The tunnel
-          carries traffic without authenticating to the upstream.
+          carries traffic without authenticating to the upstream. Amazon Bedrock variant (read 2026-12-17): vaults are refused; the service
+          calls AgentCore Gateways as the session role and the gateway holds the downstream credentials, so no command
+          sees them, while anything the tool runner role can reach is presented to whatever a command contacts. A
+          session acts as its session role, not as an end user (JWT on-behalf-of identity is a private preview).
         verified: "2026-09-25"
         migration:
           from:
@@ -1163,7 +1345,12 @@ tools:
           Admin in every workspace. Which end user a session acts for is the application's to authorise.
           Self-hosted deployment (read 2026-11-26): workspaces do not apply; the server API key reaches every
           environment, single sign-on (auth.issuers) maps identity-provider groups to admin, developer or user (developer
-          and user see only what they created), and each tenant or trust level needs its own deployment.
+          and user see only what they created), and each tenant or trust level needs its own deployment. Amazon Bedrock variant (read 2026-12-17): 
+          IAM replaces workspaces: an action per route (bedrock:<Verb>Anthropic<Noun>) on project, agent, session and
+          memory store ARNs, iam:PassRole for the session role, override condition keys and AWS tags (tag changes take up
+          to 15 minutes, and list actions are not filtered). The project is the smallest isolation unit: no per-user
+          isolation, so anyone with a project's actions can see, change and delete every resource in it, and wildcard
+          grants such as bedrock:*Anthropic* also grant the tool runner's connect action.
         verified: "2026-10-30"
       - mitigation: AML.M0036
         coverage: native
@@ -1193,7 +1380,10 @@ tools:
           model requests, so each thread can overshoot by one request and the tool calls it returns; it compares
           list price, not contracted price; a session at its budget pauses idle rather than terminating. No turn
           count or wall-clock limit is documented apart from the cost of session hours. Spend limits cannot be
-          set on the Default Workspace.
+          set on the Default Workspace. Amazon Bedrock variant (read 2026-12-17): budget is refused, so nothing in the service caps a session's
+          spend: the application totals span.model_request_end usage and sends user.interrupt, AWS Budgets alerts at
+          account level, and a bash command stops after 2 minutes unless the model sets timeout_ms (never past 8
+          hours). Native holds for the hosted service only.
         verified: "2026-10-30"
     # The security-relevant settings, each with the baseline value (data/tooling/BASELINE.md).
     # Organisation and workspace settings live in the Claude Console (or claude.ai Organization settings
@@ -1660,6 +1850,201 @@ tools:
         requires: Self-hosted Claude Managed Agents (by request)
         url: https://platform.claude.com/docs/en/managed-agents/self-hosted-data-and-access#where-the-log-traces-and-metrics-go
         verified: "2026-12-08"
+      - id: brExecutionIdentity
+        name: execution_identity (session role)
+        where: "Agent create or update › execution_identity {type aws_role, role_arn}; the role in IAM, tagged ManagedAgentsExecutionRole = enabled (the Amazon Bedrock console's Permission section calls it the execution role)"
+        setVia: [apiCli, adminConsole, cloudPolicy]
+        area: identity
+        default: "None: Amazon Bedrock requires a role on every agent; the console's Create default role makes one"
+        recommended: "One session role per project, tagged ManagedAgentsExecutionRole enabled, allowed only that project's inference profiles, AgentCore Runtimes and gateways, with iam:TagRole and iam:UntagRole held by the few who choose which roles the service may use"
+        value: "One tagged, least-privilege role per project"
+        why: "The service calls the model, your gateways and runtimes as this role, so it bounds every session that names no other role (that needs iam:PassRole); it can't change later."
+        mitigations: [D3-APA, AML.M0028]
+        requires: Claude Managed Agents for Amazon Bedrock (preview)
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-the-session-role
+        verified: "2026-12-17"
+      - id: brCallerPolicy
+        name: Caller policy (bedrock:<Verb>Anthropic<Noun> actions)
+        where: "IAM › the role your application calls as › its policy (the setup guide's ClaudeManagedAgentsCaller)"
+        setVia: [cloudPolicy]
+        area: identity
+        default: "None; the setup guide's ClaudeManagedAgentsCaller grants bedrock:*Anthropic* on project/* with runtime/*, gateway/* and inference-profile/* wildcards"
+        recommended: "Explicit actions on one project (project/<id> and project/<id>/*), named runtimes, gateways and inference profiles, the Deny on bedrock:CreateAnthropicSessionConnection kept, and no bedrock:*Anthropic*, bedrock:Get*, bedrock:List* or bedrock:Create* wildcard on roles that should not hold every action"
+        value: "Explicit actions, one project, named resources"
+        why: "Anyone with a project's actions can see, use, change and delete every agent, session and memory store in it, and a role that can connect a tool runner receives a session's tool calls."
+        mitigations: [D3-APA, AML.M0028]
+        requires: Claude Managed Agents for Amazon Bedrock (preview)
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-the-caller-s-permissions
+        verified: "2026-12-17"
+      - id: brOverrideDeny
+        name: "bedrock:AnthropicAgentsOverrideTools, …OverrideMcpServers, …OverrideModel, …OverrideSystem, …OverrideSkills"
+        where: "IAM › caller policy › Deny on bedrock:CreateAnthropicSession and bedrock:UpdateAnthropicSession for the agent's ARN, one statement per condition key"
+        setVia: [cloudPolicy]
+        area: tools
+        default: "Not set: a caller with the session actions can override the agent's model, system prompt, skills, tools and mcp_servers for one session"
+        recommended: "A Deny for each of the five keys on every production agent's ARN, leaving overrides to callers in a test project"
+        value: "Deny every override in production"
+        why: "A session then runs only a configuration an agent version records and cannot loosen a permission policy or add a gateway for itself; it can still pin an older version."
+        mitigations: [cap-agent-tool-registry, cap-agent-action-policy-enforcement, cap-staged-rollout-gate]
+        requires: Claude Managed Agents for Amazon Bedrock (preview)
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-limit-session-overrides
+        verified: "2026-12-17"
+      - id: brToolsetPermissionPolicy
+        name: permission_policy (agent and MCP toolsets on Amazon Bedrock)
+        where: "Agent › tools › agent_toolset_20260401 and each mcp_toolset › default_config.permission_policy and configs[].permission_policy (gateway tools named <target>___<tool>)"
+        setVia: [apiCli, adminConsole]
+        area: tools
+        default: "auto (always_ask where auto isn't available); the Amazon Bedrock console sets its own values"
+        recommended: "Set on every toolset, never left to the default: always_ask on each MCP toolset's default_config and on every configs entry naming another policy, and on bash where the agent reads content you don't control; read default_config.permission_policy back after each create or update"
+        value: "Explicit; always_ask on gateway tools"
+        why: "Under auto a call the model check judges safe runs before anyone sees it, a gateway's later tools included, and a configs name that matches no gateway tool raises no error."
+        mitigations: [AML.M0029, cap-agent-action-policy-enforcement]
+        requires: Claude Managed Agents for Amazon Bedrock (preview)
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://platform.claude.com/docs/en/managed-agents/amazon-bedrock#permission-policy-defaults
+        verified: "2026-12-17"
+      - id: brMemoryToolsetPolicy
+        name: permission_policy (memory_toolset_20261030)
+        where: "Agent › tools › memory_toolset_20261030 › default_config.permission_policy"
+        setVia: [apiCli]
+        area: data
+        default: "always_allow (auto is refused)"
+        recommended: "always_ask on agents whose sessions attach a store read_write and read content you don't control, with every other store attached read_only"
+        value: "always_ask where a store is read_write"
+        why: "By default the agent writes and deletes memories without approval, so an injected instruction can plant or erase what later sessions read as trusted."
+        mitigations: [AML.M0031, AML.M0029]
+        requires: Claude Managed Agents for Amazon Bedrock (preview)
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://platform.claude.com/docs/en/managed-agents/amazon-bedrock#permission-policy-defaults
+        verified: "2026-12-17"
+      - id: brMemoryAccessCondition
+        name: bedrock:AnthropicMemoryStoreAccess (condition key)
+        where: "IAM › caller policy › bedrock:CreateAnthropicSession on the memory store's ARN"
+        setVia: [cloudPolicy]
+        area: data
+        default: "Not set: an absent or null access attaches the store ReadWrite"
+        recommended: "A Deny on bedrock:CreateAnthropicSession for each shared or reference store unless bedrock:AnthropicMemoryStoreAccess is ReadOnly, on every caller role that should not write it"
+        value: "ReadOnly for shared stores"
+        why: "A read-only attachment becomes a policy the caller cannot skip, rather than a field each session create has to remember."
+        mitigations: [AML.M0031]
+        requires: Claude Managed Agents for Amazon Bedrock (preview)
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-the-caller-s-permissions
+        verified: "2026-12-17"
+      - id: brToolRunnerRole
+        name: Tool runner role (CmaToolRunnerRuntimeRole, CmaSelfHostedToolRunnerRole)
+        where: "IAM › the AgentCore Runtime's execution role, or the role a self-hosted tool runner signs its connection with"
+        setVia: [cloudPolicy]
+        area: data
+        default: "The setup guide's runtime role: ECR pull, CloudWatch Logs, workload access tokens and bedrock:CreateAnthropicSessionConnection on project/*/anthropic-session/*"
+        recommended: "bedrock:CreateAnthropicSessionConnection as its only action of this API, plus what the agents' commands need: no IAM, network or firewall write, no permission to invoke a runtime, and a separate runtime and role for each trust level"
+        value: "Connect only, plus what commands need"
+        why: "Every command the model runs can read this role's credentials from the runtime's metadata service and use them until they expire, also after the session is deleted."
+        mitigations: [D3-CTS, D3-EI]
+        requires: Claude Managed Agents for Amazon Bedrock (preview)
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-protect-the-tool-runner
+        verified: "2026-12-17"
+      - id: brRuntimeNetworkMode
+        name: Network configuration (AgentCore Runtime networkMode)
+        where: "Amazon Bedrock AgentCore console › Agents › the tool runner's runtime › Network configuration (PUBLIC or VPC)"
+        setVia: [adminConsole, apiCli]
+        area: network
+        default: "Public in the Claude Managed Agents setup guide and its CloudFormation template"
+        recommended: "VPC, in private subnets whose only routes reach bedrock.<region>.amazonaws.com on 443 (an interface endpoint with private DNS, or NAT through a firewall with a domain allow list) and the hosts the agents need, plus ECR, Logs and S3 endpoints where subnets have no internet route"
+        value: "VPC, egress through an allow list"
+        why: "In public mode a command can send what it reads, the role's credentials and the session's files included, to any host on the internet."
+        mitigations: [cap-agent-egress-control]
+        requires: Claude Managed Agents for Amazon Bedrock (preview), sessions on an AgentCore Runtime
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html#claude-managed-agents-bedrock-security-keep-the-limits-outside
+        verified: "2026-12-17"
+      - id: brS3SessionFolders
+        name: Per-session S3 folder policy (${aws:AgentCoreRuntimeSourceSid})
+        where: "IAM › tool runner role › inline policy (s3-session-folders when the CloudFormation template is deployed with S3Bucket)"
+        setVia: [cloudPolicy]
+        area: data
+        default: "No S3 access (S3Bucket empty)"
+        recommended: "Each session's folder scoped with ${aws:AgentCoreRuntimeSourceSid} on a platform version V2 runtime, skills folders read-only, and buckets with versioning on"
+        value: "One folder per session, skills read-only"
+        why: "Every session on a runtime runs as the same role and its commands can call S3 directly, so IAM, not the mount, keeps one session out of another's files."
+        mitigations: [D3-EI]
+        requires: Claude Managed Agents for Amazon Bedrock (preview), S3 folders and files on an AgentCore Runtime
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-s3-folders-and-files.html#claude-managed-agents-bedrock-s3-folders-and-files-keep-each-session-to-its-own-folder
+        verified: "2026-12-17"
+      - id: brProjectTraces
+        name: Enable tracing (Configure traces)
+        where: "Amazon Bedrock console › Projects › project › Actions › Configure traces › Tracing › Edit › Enable tracing (a CloudWatch Logs delivery of log type BedrockProjectTraces to X-Ray)"
+        setVia: [adminConsole, apiCli]
+        area: audit
+        default: "Off; CloudTrail management events are recorded by default"
+        recommended: "On for every project, with CloudWatch Transaction Search on in each Region where sessions run, and CloudTrail management events kept in your trail"
+        value: "On"
+        why: "Each turn, model request and tool call reaches CloudWatch as spans; CloudTrail does not record session events (data events are not yet available), and a deleted session takes its event list with it."
+        mitigations: [cap-agent-tracing]
+        requires: Claude Managed Agents for Amazon Bedrock (preview)
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-observability.html
+        verified: "2026-12-17"
+      - id: brEncryptionConfiguration
+        name: Encryption configuration (kmsKeyArn, roleArn)
+        where: "PUT /bedrock/encryption_configuration, with the project in the anthropic-workspace-id header"
+        setVia: [apiCli, cloudPolicy]
+        area: data
+        default: "An AWS owned key"
+        recommended: "A customer managed symmetric KMS key in the project's Region and a key role tagged ManagedAgentsKeyRole, with key-policy statements limited by kms:ViaService and kms:EncryptionContext:aws:bedrock:arn"
+        value: "Customer managed key"
+        why: "Agent versions, session conversations and memory stores are readable only while your key policy allows the caller and the key role; disabling the key refuses content requests at once."
+        mitigations: []
+        requires: Claude Managed Agents for Amazon Bedrock (preview)
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-encryption.html
+        verified: "2026-12-17"
+      - id: brModelPrefix
+        name: model (inference profile ID)
+        where: "Agent create › model (Amazon Bedrock console › Agent details › Model)"
+        setVia: [apiCli, adminConsole]
+        area: data
+        default: "None: Claude model names, IDs without a geography, inference profile ARNs and inference_geo are refused"
+        recommended: "An inference profile ID whose prefix is a geography your data-handling policy approves (us., eu. and so on), not global., with the session role and caller policy naming only those inference profiles"
+        value: "An approved geography, not global."
+        why: "The prefix decides which Regions serve the conversation's model calls; a global. ID can be served in any commercial Region."
+        mitigations: []
+        requires: Claude Managed Agents for Amazon Bedrock (preview)
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-account-setup.html#claude-managed-agents-bedrock-account-setup-select-a-model
+        verified: "2026-12-17"
+      - id: brEnforcedGuardrail
+        name: Account-level enforcement configurations (Amazon Bedrock Guardrails)
+        where: "Amazon Bedrock console › Guardrails › Account-level enforcement configurations › Add (PutEnforcedGuardrailConfiguration), or an AWS Organizations Amazon Bedrock policy"
+        setVia: [adminConsole, apiCli, cloudPolicy]
+        area: data
+        default: "None"
+        recommended: "A numbered guardrail version enforced in every Region where sessions run, with the system and messages controls left Comprehensive, no automated reasoning policy, and no model enforcement list that excludes the agents' Claude models"
+        value: "Enforced guardrail, Comprehensive"
+        why: "The session's model calls are screened on input and output without the agent definition asking for it (AWS's account-guardrail example for Claude Managed Agents); it applies to every Amazon Bedrock call in the account."
+        mitigations: [cap-input-guardrails]
+        requires: Claude Managed Agents for Amazon Bedrock (preview); applies account-wide
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-enforcements.html
+        verified: "2026-12-17"
+      - id: brSessionUsageLimit
+        name: Session usage limit (your application)
+        where: "Your application: the usage on each span.model_request_end event, and user.interrupt; AWS Budgets for the account"
+        setVia: [code]
+        area: tools
+        recommended: "Total each session's span.model_request_end usage in your application and send user.interrupt when it reaches your limit."
+        why: "budget is refused on Amazon Bedrock, so nothing in the service stops a looping or hijacked session's spend."
+        mitigations: [AML.M0036]
+        requires: Claude Managed Agents for Amazon Bedrock (preview)
+        product: Claude Managed Agents for Amazon Bedrock
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-limitations.html#claude-managed-agents-bedrock-limitations-compared-with-anthropic-s-api
+        verified: "2026-12-17"
+        practice: true
     sources:
       - title: Claude Managed Agents overview
         url: https://platform.claude.com/docs/en/managed-agents/overview
@@ -1723,3 +2108,27 @@ tools:
         url: https://platform.claude.com/docs/en/managed-agents/self-hosted/kubernetes
       - title: Claude Platform release notes (2026-11-12, self-hosted launch)
         url: https://platform.claude.com/docs/en/release-notes/overview
+      - title: Claude Managed Agents for Amazon Bedrock (Anthropic)
+        url: https://platform.claude.com/docs/en/managed-agents/amazon-bedrock
+      - title: Claude Managed Agents for Amazon Bedrock is now available in preview (AWS What's New, 2026-12-01)
+        url: https://aws.amazon.com/about-aws/whats-new/2026/12/claude-managed-agents-amazon-bedrock-preview/
+      - title: Claude Managed Agents for Amazon Bedrock (preview), Amazon Bedrock User Guide
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock.html
+      - title: Set up permissions and prerequisites for Claude Managed Agents (Amazon Bedrock)
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-account-setup.html
+      - title: Security and IAM roles for Claude Managed Agents (Amazon Bedrock)
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-security.html
+      - title: Add tools and skills (Amazon Bedrock)
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-tools.html
+      - title: Encryption at rest (Amazon Bedrock)
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-encryption.html
+      - title: Monitor agents with Amazon CloudWatch and AWS CloudTrail (Amazon Bedrock)
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-observability.html
+      - title: Run the tool runner in a self-hosted environment (Amazon Bedrock)
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-self-hosted.html
+      - title: Use S3 folders and files (Amazon Bedrock)
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-s3-folders-and-files.html
+      - title: Claude Managed Agents preview availability and limitations (Amazon Bedrock)
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/claude-managed-agents-bedrock-limitations.html
+      - title: Apply cross-account safeguards with Amazon Bedrock Guardrails enforcements
+        url: https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-enforcements.html

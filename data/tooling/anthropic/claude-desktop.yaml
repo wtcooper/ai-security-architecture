@@ -43,6 +43,17 @@
 # claude.com/docs/third-party/claude-desktop/configuration (.md, read that day) and the Cowork changelog.
 # 2026-12-15 (daily feed): toolClaudeDesktop gained iosSimulatorEnabled (Claude Desktop on 3P 19.9903.0), from
 # claude.com/docs/third-party/claude-desktop/configuration and its configuration changelog (.md, read that day).
+# 2026-12-17 (approved settings change, MCP tunnels GA): toolClaudeWeb D3-CH rewritten from the research-preview tunnel
+# (Tunnels API key, tunnel.tokenVersion, archive) to the GA stack: Owner-created connect and setup tokens at Organization
+# settings > Tunnels, an organisation-held CA, access turned on by Anthropic through the account team, not for HIPAA-ready
+# organisations; research-preview tunnels keep working but do not move over. Read that day: claude.com/changelog/
+# mcp-tunnels-is-generally-available (200, dated 16 Dec 2026) and platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/
+# claude-enterprise/{overview,limits,security,setup,replace-a-connect-token,maintain,migration,repairs}.md and
+# mcp-tunnels/overview.md (all 200). claude.com/docs/connectors/mcp-tunnels/setup now redirects to .../mcp-tunnels/overview,
+# a stub saying the docs moved to platform.claude.com, so its two citations were replaced. support.claude.com article
+# 15537633 now lands on its -auto-connect-your-organization-s-apps-to-claude slug (200; that row's citation updated; its
+# other citations in this file still use the old slug, which redirects). compliance-api-access.md (200) re-read for the
+# key step. Tunnels on Claude Platform (Messages API, Managed Agents) are still a research preview (mcp-tunnels/overview).
 vendor: anthropic
 family: Claude
 tools:
@@ -623,39 +634,57 @@ tools:
         coverage: partial
         mechanism: >-
           Connector OAuth tokens encrypted in Anthropic's backend and never shown to the model, their lifetime
-          set by the source or, under managed authorisation, the IdP; MCP tunnels (Enterprise research preview)
-          with a tunnel token rotated by re-running setup and revoked by archiving; Compliance Access Keys scoped
-          at creation and deleted at Organization settings > API
+          set by the source or, under managed authorisation, the IdP; MCP tunnels (generally available on
+          Enterprise since 16 December 2026, turned on for each organisation by Anthropic on request through the
+          account team, not available to HIPAA-ready organisations) with Owner-created connect tokens (90, 180
+          or 365 days) and setup tokens (1 or 7 days) at Organization settings > Tunnels and a CA the
+          organisation holds; Compliance Access Keys scoped at creation and deleted at Organization settings > API
         steps:
-          - title: Rotate and revoke the tunnel credentials
+          - title: Revoke the tunnel setup token after setup
             body:
               - >-
-                Revoke the Tunnels API key at Organization settings > Tunnels > Tunnels API after every setup
-                run, rotate the tunnel token by incrementing tunnel.tokenVersion (Helm) or --token-version
-                (Compose) and re-running setup, and archive a tunnel to invalidate it.
-            url: https://claude.com/docs/connectors/mcp-tunnels/setup
-          - title: Scope and rotate compliance keys
+                Have an Owner revoke the setup token under Setup tokens on the tunnel's page at Organization
+                settings > Tunnels as soon as setup passes, then compare the tunnel's Certificates with the CA
+                each install serves and revoke any CA nobody can account for.
+            url: >-
+              https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/claude-enterprise/setup#revoke-the-setup-token
+          - title: Replace connect tokens before they expire or when someone leaves
             body:
               - >-
-                Create separate read and delete Compliance Access Keys at Organization settings > API and rotate
-                them yourself; they never expire and a deleted key fails on the next request.
+                An Owner creates a new token under Connect tokens on the tunnel's page, each install switches to
+                it, and the Owner then selects Revoke in the old token's menu; replace any token a departed
+                person handled.
+            url: >-
+              https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/claude-enterprise/replace-a-connect-token
+          - title: Scope compliance keys and delete them to revoke
+            body:
+              - >-
+                Create separate read and delete Compliance Access Keys at Organization settings > API; scopes
+                are fixed at creation, the keys do not expire on their own, and a deleted key fails on the next
+                request.
             url: https://platform.claude.com/docs/en/manage-claude/compliance-api-access
           - title: Issue connector credentials through the IdP
             body:
               - >-
-                Set up IdP-managed Auto-connect on supported connectors so the IdP and the connector's
-                authorisation server set token lifetime and deprovisioning revokes access.
+                Set up IdP-managed auto-connect on supported connectors so the IdP and the connector's
+                authorisation server set token lifetime and deprovisioning revokes access; it does not work for
+                a server reached through an MCP tunnel, where each member signs in (MCP tunnel limits, https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/claude-enterprise/limits).
             url: >-
-              https://support.claude.com/en/articles/15537633-authorize-mcp-connectors-for-your-entire-organization
+              https://support.claude.com/en/articles/15537633-auto-connect-your-organization-s-apps-to-claude
         note: >-
-          Partial by the rule: a vendor tunnel exists and its credentials are scoped and revocable, but rotating
-          the tunnel token means re-running setup and restarting cloudflared (a redeploy of the tunnel stack),
-          the token and TLS private keys are stored in your environment (Helm release Secrets are not encrypted
-          at rest by default), and the preview carries no uptime or support commitment. Compliance Access Keys do
-          not expire, and individually authorised connector tokens live as long as the source allows. Credentials
-          held on the device by Claude Desktop (its sign-in, desktop extension settings, local MCP server
-          configuration) are toolClaudeDesktop.
-        verified: "2026-10-30"
+          Partial by the rule: a vendor tunnel exists and its credentials are scoped, expiring and revocable
+          (connect token 90, 180 or 365 days; setup token 1 or 7 days; CA 5 years; server certificate 90 days, its
+          renewal scheduled by the Helm chart or, on Docker Compose, by you), but the connect token, setup token and TLS private keys are held and replaced in
+          your environment under your own secrets management, a token stays valid when the person who handled it
+          leaves, a CA stays trusted after the token that added it is revoked until an Owner revokes it, and an
+          Owner's claude.ai session alone can create both tokens. The tunnel doesn't authenticate callers, so
+          require authentication on each MCP server. Research-preview tunnels keep working but do not move over
+          automatically: research-preview access does not carry over, and a Tunnels API key used to install one
+          should be revoked (Manage keys under Tunnels API). Compliance Access Keys do not expire, and
+          individually authorised connector tokens live as long as the source allows. Credentials held on the
+          device by Claude Desktop (its sign-in, desktop extension settings, local MCP server configuration) are
+          toolClaudeDesktop.
+        verified: "2026-12-17"
         migration:
           from:
             - capabilitySecretsManagement
@@ -1425,6 +1454,10 @@ tools:
           https://support.claude.com/en/articles/13200993-restrict-access-to-claude-with-ip-allowlisting
       - title: Inference hooks
         url: https://platform.claude.com/docs/en/manage-claude/inference-hooks
+      - title: MCP tunnels in Claude Enterprise (generally available 16 December 2026)
+        url: https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/claude-enterprise/overview
+      - title: MCP tunnel security model in Claude Enterprise
+        url: https://platform.claude.com/docs/en/agents-and-tools/mcp-tunnels/claude-enterprise/security
       - title: Retrieve session transcripts (Compliance API)
         url: https://platform.claude.com/docs/en/manage-claude/compliance-sessions
 
