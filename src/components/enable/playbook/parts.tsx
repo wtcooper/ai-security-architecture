@@ -13,8 +13,8 @@ import type { Implementation } from "@/lib/types";
 import { CodeBlock, SettingLine } from "../ControlLine";
 import { fetchImplementations, ownerOf } from "../implement";
 import { Step, StepCount } from "../Step";
-import type { BuildCode, BuildStep } from "./content";
-import { allRows, type Playbook, type PlaybookComponent, type SetRow } from "./model";
+import type { BuildCode, BuildStep, EnterpriseStep, StepKind } from "./content";
+import { allRows, wovenRows, type Playbook, type PlaybookComponent, type SetRow } from "./model";
 
 // --- Step 1: where it is deployed ----------------------------------------------------------------
 
@@ -111,7 +111,13 @@ function runbookMarkdown(pattern: string, p: Playbook, impl: (r: SetRow) => Impl
   });
   lines.push("## Set the enterprise controls", "");
   for (const e of p.enterprise) {
-    lines.push(`### ${e.section.title}`, "", ...e.rows.map((r) => settingMarkdown(r, impl(r))), ...e.practices.map((pr) => `- Do: ${pr.do}`), "");
+    lines.push(`### ${e.title}`, "");
+    e.steps.forEach((st, j) => {
+      const use = recommendedUse(st, p.platform.id);
+      lines.push(`${j + 1}. **${KIND_WORD[st.kind]}:** ${st.text}${use ? ` Use: ${use}.` : ""}${st.standard ? ` Follows: [${st.standard.name}](${st.standard.url}).` : ""}`);
+    });
+    if (e.rows.length) lines.push("", "Settings:", "", ...e.rows.map((r) => settingMarkdown(r, impl(r))));
+    lines.push(...e.practices.map((pr) => `- Do: ${pr.do}`), "");
   }
   return lines.join("\n");
 }
@@ -272,7 +278,7 @@ export function Quickstarts({ playbook }: { playbook: Playbook }) {
 }
 
 /** The counts beside a component's title. */
-export const countWords = (c: PlaybookComponent) =>
+export const countWords = (c: Pick<PlaybookComponent, "steps" | "rows">) =>
   [c.steps.length ? `${c.steps.length} steps` : null, c.rows.length ? `${c.rows.length} ${c.rows.length === 1 ? "setting" : "settings"}` : null].filter(Boolean).join(" · ");
 
 /** A folding row, as Enable's components fold. */
@@ -310,18 +316,91 @@ export function useToggleSet(initial: string[] = []) {
   return [set, toggle] as const;
 }
 
-/** Step 3, the same in every layout: each shared service and Processes, folded, with its settings. */
+export const KIND_WORD: Record<StepKind, string> = { people: "People", process: "Process", technology: "Technology" };
+
+/** What a technology step recommends on the platform chosen. */
+export const recommendedUse = (st: EnterpriseStep, platform: string) => st.use?.[platform] ?? st.use?.["*"];
+
+/** A step's text, with its kind, what to use and the standard it follows, in one quiet line under it. */
+function StepText({ step, platform }: { step: BuildStep | EnterpriseStep; platform: string }) {
+  const kind = "kind" in step ? step.kind : undefined;
+  const e = kind ? (step as EnterpriseStep) : undefined;
+  const use = e ? recommendedUse(e, platform) : undefined;
+  return (
+    <span className="min-w-0">
+      {kind && <span className="mr-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-ink-3" data-step-kind={kind}>{KIND_WORD[kind]}</span>}
+      {step.text}
+      {(use || e?.standard) && (
+        <span className="mt-0.5 block text-[12px] leading-snug text-ink-3">
+          {use && (
+            <>
+              Use: <span className="font-semibold text-ink-2">{use}</span>
+            </>
+          )}
+          {use && e?.standard && <span aria-hidden> · </span>}
+          {e?.standard && (
+            <>
+              Follows{" "}
+              <a href={e.standard.url} target="_blank" rel="noreferrer" className="font-semibold text-introduced hover:underline">
+                {e.standard.name} ↗
+              </a>
+            </>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Steps as one numbered list, each with the settings it puts in place under it, then any left. */
+export function Woven({ steps, rows, practices, code = [], platform }: { steps: (BuildStep | EnterpriseStep)[]; rows: SetRow[]; practices: { id: string; do: string }[]; code?: BuildCode[]; platform: string }) {
+  const { at, rest } = wovenRows({ steps, rows });
+  const extra = rest.length > 0 || practices.length > 0;
+  return (
+    <div className="space-y-3">
+      <ol className="space-y-2.5" data-woven-steps>
+        {steps.map((s, i) => (
+          <li key={i} className="space-y-1.5">
+            <p className="flex gap-2.5 text-[13px] leading-snug text-ink">
+              <StepNum n={i + 1} />
+              <StepText step={s} platform={platform} />
+            </p>
+            {at.get(i) && (
+              <div className="pl-[30px]">
+                <SetRows rows={at.get(i)!} />
+              </div>
+            )}
+          </li>
+        ))}
+        {extra && (
+          <li className="space-y-1.5">
+            <p className="flex gap-2.5 text-[13px] leading-snug text-ink">
+              <StepNum n={steps.length + 1} />
+              <span className="min-w-0">{steps.length ? "Then set:" : "Set:"}</span>
+            </p>
+            <div className="space-y-1.5 pl-[30px]">
+              <SetRows rows={rest} />
+              <Practices items={practices} />
+            </div>
+          </li>
+        )}
+      </ol>
+      <CodeFold code={code} />
+    </div>
+  );
+}
+
+/** Step 3, the same in every layout: each shared service as steps (people, process, technology), with its settings in them. */
 export function EnterpriseStep({ playbook, open, onToggle, n = 3 }: { playbook: Playbook; open: boolean; onToggle: () => void; n?: number }) {
   const [unfolded, toggle] = useToggleSet();
   if (!playbook.enterprise.length) return null;
-  const total = playbook.enterprise.reduce((t, e) => t + e.rows.length, 0);
+  const total = playbook.enterprise.reduce((t, e) => t + e.steps.length, 0);
   return (
-    <Step n={n} id="playbook-enterprise" title="Set the enterprise controls" aside={<StepCount>{total} settings across {playbook.enterprise.length} shared services and processes</StepCount>} lead="The shared services the organisation runs once, for every deployment: identity, secrets, supply chain, observability." expanded={open} onToggle={onToggle}>
-      <ul className="divide-y divide-line rounded-xl border border-line bg-paper">
-        {playbook.enterprise.map((e) => (
-          <Fold key={e.section.id} title={e.section.title} sub={e.section.fill?.text} aside={`${e.rows.length} ${e.rows.length === 1 ? "setting" : "settings"}`} open={unfolded.has(e.section.id)} onToggle={() => toggle(e.section.id)}>
-            <SetRows rows={e.rows} />
-            <Practices items={e.practices} />
+    <Step n={n} id="playbook-enterprise" title="Set up the enterprise controls" aside={<StepCount>{total} steps across {playbook.enterprise.length} shared services</StepCount>} lead="What the organisation runs once, for every deployment: the people, processes and technology behind it." expanded={open} onToggle={onToggle}>
+      <ul className="divide-y divide-line rounded-xl border border-line bg-paper" data-enterprise-steps>
+        {playbook.enterprise.map((e, i) => (
+          <Fold key={e.id} n={i + 1} title={e.title} sub={e.line ?? e.fill} aside={countWords(e)} open={unfolded.has(e.id)} onToggle={() => toggle(e.id)}>
+            <Woven steps={e.steps} rows={e.rows} practices={e.practices} platform={playbook.platform.id} />
           </Fold>
         ))}
       </ul>
