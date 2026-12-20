@@ -19,7 +19,8 @@ import { CloudSwitch } from "@/components/cloud/CloudSwitch";
 import { boxProduct, cloudProductFor, cloudProductsFor, drawnOn, hostedAs, hostingInEffect, packsFor, platformWords, stackChosen, stackedAs, stackKey, NO_STACK, type CloudProduct, type Stack } from "@/components/cloud/model";
 import { cloudById, componentChoiceFor, fillsOn, incidents, productsForArchetype, threatModelFor, toolById } from "@/lib/data";
 import { placesOn, walkOn } from "@/lib/shape";
-import { PATTERN_TABS, type PatternTab } from "@/lib/routes";
+import { PATTERN_TABS, PLAYBOOK_PATTERN, type PatternTab } from "@/lib/routes";
+import { PlaybookTab } from "@/components/enable/playbook/PlaybookTabs";
 import type { Archetype, Scenario } from "@/lib/types";
 import { ArchetypeDetail } from "./ArchetypeDetail";
 import type { BlockService, Highlight } from "@/components/drawing/types";
@@ -187,6 +188,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
     if (tool && cloudById.has(tool)) onPickTool(id);
   };
 
+  const onHostOrNoop = useCallback((id: string | null) => onHost?.(id), [onHost]);
   const go = (next: Tab) => {
     onTab(next);
     if (next !== "flows") onWalk(null);
@@ -232,6 +234,14 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
     { id: "enable", label: "Enable", count: archetype.mitigations.length },
     { id: "flows", label: "Data flows", count: walks.length },
     { id: "incidents", label: "Incidents", count: incidents.filter((i) => i.archetype === archetype.id).length },
+    // PROTOTYPE: three playbook layouts of Enable, on one pattern only.
+    ...(archetype.id === PLAYBOOK_PATTERN
+      ? ([
+          { id: "playbook-a", label: "Enable A (test)" },
+          { id: "playbook-b", label: "Enable B (test)" },
+          { id: "playbook-c", label: "Enable C (test)" },
+        ] as { id: Tab; label: string }[])
+      : []),
   ];
 
   return (
@@ -413,6 +423,10 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
               <CrossingsRegister archetype={drawn} onPickMitigation={pickChip} />
             </div>
           </section>
+        )}
+
+        {archetype.id === PLAYBOOK_PATTERN && (tab === "playbook-a" || tab === "playbook-b" || tab === "playbook-c") && (
+          <PlaybookTab key={`${tab}:${cloud}`} archetype={archetype} option={tab.slice(-1) as "a" | "b" | "c"} cloud={cloud} host={host} onCloud={switchCloud} onHost={onHostOrNoop} />
         )}
 
         {tab === "enable" && (

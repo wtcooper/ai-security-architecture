@@ -12,8 +12,11 @@ import { archetypeById, incidentPatternById, toolById } from "@/lib/data";
  * left out of the address; the threat model follows it, then Enable, where the pattern is put in
  * place. Risks are a section of How it works.
  */
-export type PatternTab = "overview" | "threats" | "enable" | "flows" | "incidents";
-export const PATTERN_TABS: PatternTab[] = ["overview", "threats", "enable", "flows", "incidents"];
+export type PatternTab = "overview" | "threats" | "enable" | "flows" | "incidents" | "playbook-a" | "playbook-b" | "playbook-c";
+export const PATTERN_TABS: PatternTab[] = ["overview", "threats", "enable", "flows", "incidents", "playbook-a", "playbook-b", "playbook-c"];
+
+/** PROTOTYPE: the pattern the three playbook test tabs are shown on, and only there. */
+export const PLAYBOOK_PATTERN = "archSelfHostedInference";
 
 export const ROUTES = {
   home: "/",
