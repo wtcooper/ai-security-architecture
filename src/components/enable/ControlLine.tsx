@@ -235,13 +235,13 @@ function Field({ label, children, data }: { label: string; children: ReactNode; 
 }
 
 /** A block of code with what it is, its reference page and a copy button. */
-function CodeBlock({ label, url, text, lang }: { label: string; url: string; text: string; lang: string }) {
+export function CodeBlock({ label, url, text, lang }: { label: string; url?: string; text: string; lang: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="min-w-0 overflow-hidden rounded-md border border-line" data-code={lang}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-line bg-mist/60 px-2.5 py-1 text-[11.5px]">
         <span className="font-semibold text-ink-2">{label}</span>
-        <DocsLink href={url} label="Reference" />
+        {url && <DocsLink href={url} label="Reference" />}
         <button
           type="button"
           onClick={() => {
