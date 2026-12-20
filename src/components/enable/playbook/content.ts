@@ -504,7 +504,7 @@ const STD = {
   zeroTrust: { name: "NIST SP 800-207 (zero trust)", url: "https://csrc.nist.gov/pubs/sp/800/207/final" },
   ssdfAi: { name: "NIST SP 800-218A (secure development for AI)", url: "https://csrc.nist.gov/pubs/sp/800/218/a/final" },
   modelSigning: { name: "OpenSSF Model Signing", url: "https://github.com/sigstore/model-transparency" },
-  mlBom: { name: "CycloneDX ML-BOM", url: "https://cyclonedx.org/capabilities/mlbom/" },
+  mlBom: { name: "CycloneDX ML-BOM", url: "https://cyclonedx.org/specification/overview/" },
   incident: { name: "NIST SP 800-61r3 (incident response)", url: "https://csrc.nist.gov/pubs/sp/800/61/r3/final" },
   owaspLlm: { name: "OWASP Top 10 for LLM applications", url: "https://genai.owasp.org/llm-top-10/" },
 } satisfies Record<string, Standard>;
