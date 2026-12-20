@@ -14,8 +14,8 @@ import { useEffect, useMemo, useState } from "react";
 import { cloudProductsFor, type CloudProduct } from "@/components/cloud/model";
 import type { Archetype } from "@/lib/types";
 import { Step, StepCount } from "../Step";
-import { BuildSteps, CodeFold, countWords, DeployChooser, DownloadBuild, EnterpriseStep, Fold, Practices, PrototypeNote, Quickstarts, SetRows, StepNum, useToggleSet } from "./parts";
-import { playbookFor, wovenRows, type Playbook, type PlaybookComponent } from "./model";
+import { BuildSteps, CodeFold, countWords, DeployChooser, DownloadBuild, EnterpriseStep, Fold, Practices, PrototypeNote, Quickstarts, SetRows, useToggleSet, Woven } from "./parts";
+import { playbookFor, type Playbook, type PlaybookComponent } from "./model";
 
 export type PlaybookOption = "a" | "b" | "c";
 
@@ -126,41 +126,8 @@ const Label = ({ children }: { children: string }) => <p className="mb-1.5 text-
 // --- B: settings in the steps ---------------------------------------------------------------------
 
 /** A component as one numbered list: each step, and under it the settings it puts in place. */
-function WovenSteps({ c }: { c: PlaybookComponent }) {
-  const { at, rest } = wovenRows(c);
-  const extra = rest.length > 0 || c.practices.length > 0;
-  return (
-    <div className="space-y-3">
-      <ol className="space-y-2.5" data-woven-steps>
-        {c.steps.map((s, i) => (
-          <li key={i} className="space-y-1.5">
-            <p className="flex gap-2.5 text-[13px] leading-snug text-ink">
-              <StepNum n={i + 1} />
-              <span className="min-w-0">{s.text}</span>
-            </p>
-            {at.get(i) && (
-              <div className="pl-[30px]">
-                <SetRows rows={at.get(i)!} />
-              </div>
-            )}
-          </li>
-        ))}
-        {extra && (
-          <li className="space-y-1.5">
-            <p className="flex gap-2.5 text-[13px] leading-snug text-ink">
-              <StepNum n={c.steps.length + 1} />
-              <span className="min-w-0">{c.steps.length ? "Then set:" : "Set:"}</span>
-            </p>
-            <div className="space-y-1.5 pl-[30px]">
-              <SetRows rows={rest} />
-              <Practices items={c.practices} />
-            </div>
-          </li>
-        )}
-      </ol>
-      <CodeFold code={c.code} />
-    </div>
-  );
+function WovenSteps({ c, platform }: { c: PlaybookComponent; platform: string }) {
+  return <Woven steps={c.steps} rows={c.rows} practices={c.practices} code={c.code} platform={platform} />;
 }
 
 function OptionB({ playbook }: { playbook: Playbook }) {
@@ -169,7 +136,7 @@ function OptionB({ playbook }: { playbook: Playbook }) {
     <ul className="divide-y divide-line rounded-xl border border-line bg-paper" data-option-b>
       {playbook.components.map((c, i) => (
         <Fold key={c.block} n={i + 1} title={c.title} sub={c.fill} aside={countWords(c)} open={open.has(c.block)} onToggle={() => toggle(c.block)}>
-          <WovenSteps c={c} />
+          <WovenSteps c={c} platform={playbook.platform.id} />
         </Fold>
       ))}
     </ul>
@@ -229,7 +196,7 @@ function OptionC({ playbook }: { playbook: Playbook }) {
           <h4 className="text-[15px] font-bold text-ink">{c.title}</h4>
           {c.fill && <span className="text-[12px] text-ink-3">{c.fill}</span>}
         </div>
-        <WovenSteps c={c} />
+        <WovenSteps c={c} platform={playbook.platform.id} />
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
           <button type="button" className={btn} disabled={at === 0} onClick={() => setAt(at - 1)}>
             ← Back

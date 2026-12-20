@@ -466,3 +466,140 @@ gcloud container node-pools create gpu-tier1 \\
 };
 
 export const buildKey = (platform: string, host: string | null) => `${platform}:${host ?? "mapped"}`;
+
+// --- Step 3: the enterprise controls, as steps -------------------------------------------------------
+
+/** People, process or technology: what kind of work a step is. */
+export type StepKind = "people" | "process" | "technology";
+
+export interface Standard {
+  name: string;
+  url: string;
+}
+
+export interface EnterpriseStep {
+  kind: StepKind;
+  text: string;
+  /** For a technology step: what to use, per platform id, with "*" for any other. */
+  use?: Record<string, string>;
+  /** The standard or framework a process follows. */
+  standard?: Standard;
+  /** Setting ids, on any platform, this step puts in place: only those of the platform chosen show. */
+  sets?: string[];
+}
+
+export interface EnterpriseService {
+  /** The governance block id, PROCESSES, or an id of its own for a service the drawing has no box for. */
+  id: string;
+  title: string;
+  /** One line: what it is for. */
+  line: string;
+  steps: EnterpriseStep[];
+}
+
+const STD = {
+  aiRmf: { name: "NIST AI RMF 1.0", url: "https://www.nist.gov/itl/ai-risk-management-framework" },
+  genAiProfile: { name: "NIST AI 600-1 (generative AI profile)", url: "https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence" },
+  iso42001: { name: "ISO/IEC 42001", url: "https://www.iso.org/standard/42001" },
+  zeroTrust: { name: "NIST SP 800-207 (zero trust)", url: "https://csrc.nist.gov/pubs/sp/800/207/final" },
+  ssdfAi: { name: "NIST SP 800-218A (secure development for AI)", url: "https://csrc.nist.gov/pubs/sp/800/218/a/final" },
+  modelSigning: { name: "OpenSSF Model Signing", url: "https://github.com/sigstore/model-transparency" },
+  mlBom: { name: "CycloneDX ML-BOM", url: "https://cyclonedx.org/capabilities/mlbom/" },
+  incident: { name: "NIST SP 800-61r3 (incident response)", url: "https://csrc.nist.gov/pubs/sp/800/61/r3/final" },
+  owaspLlm: { name: "OWASP Top 10 for LLM applications", url: "https://genai.owasp.org/llm-top-10/" },
+} satisfies Record<string, Standard>;
+
+/**
+ * The shared services, in the order an organisation sets them up: who is accountable first, then
+ * identity and secrets, then what is let in, then seeing and responding, then releasing. Each step
+ * says whether it is people, process or technology; a technology step recommends what to use on
+ * the platform chosen, a process step the standard it follows.
+ */
+export const ENTERPRISE: EnterpriseService[] = [
+  {
+    id: "governance",
+    title: "AI governance",
+    line: "Who is accountable, what is approved, and how risk is judged.",
+    steps: [
+      { kind: "people", text: "Name an accountable owner for the deployment and an on-call team for the serving tier." },
+      { kind: "process", text: "Record the deployment in the AI inventory: model and version, the data it may see, its callers and its sensitivity tier.", standard: STD.iso42001 },
+      { kind: "process", text: "Approve each model before intake: publisher, licence and intended use.", standard: STD.iso42001 },
+      { kind: "process", text: "Assess the risks before go-live and for every new model, starting from this pattern’s threat model.", standard: STD.genAiProfile },
+      { kind: "process", text: "Publish an acceptable-use policy for the teams that call it, and review it every year.", standard: STD.aiRmf },
+    ],
+  },
+  {
+    id: "govIdentity",
+    title: "Identity",
+    line: "Every caller and workload has its own identity, checked at the gateway.",
+    steps: [
+      {
+        kind: "technology",
+        text: "Give each calling application its own workload identity; no shared keys.",
+        use: { cloudGcp: "Workload Identity Federation and one service account per app", cloudAws: "IAM roles per app (EKS Pod Identity on EKS)", cloudAzure: "Managed identities per app", cloudOnPrem: "Kubernetes service account tokens and Keycloak clients", "*": "your platform’s workload identity" },
+        standard: STD.zeroTrust,
+        sets: ["k8sServiceAccountTokens", "eksPodIdentity"],
+      },
+      { kind: "technology", text: "Have the gateway check every caller’s identity before it forwards a request.", sets: ["apigeeVerifyIam", "gatewayInboundJwt", "apimValidateToken", "litellmVirtualKeys"] },
+      { kind: "technology", text: "Let workloads reach other services through short-lived credentials only.", sets: ["vaultKubernetesAuth"] },
+      { kind: "process", text: "Review who may call each tier every quarter, and remove unused apps and keys." },
+    ],
+  },
+  {
+    id: "govSecrets",
+    title: "Secrets and keys",
+    line: "As few secrets as possible, each held centrally and rotated.",
+    steps: [
+      { kind: "technology", text: "Stop long-lived keys from being created at all.", use: { cloudGcp: "Organization Policy constraint on service account key creation", "*": "an organisation-wide policy" }, sets: ["disableSaKeyCreation", "vaultDynamicSecrets"] },
+      {
+        kind: "technology",
+        text: "Keep the secrets that remain (the intake job’s Hugging Face token, the gateway’s keys) in a secrets manager.",
+        use: { cloudGcp: "Secret Manager", cloudAws: "AWS Secrets Manager", cloudAzure: "Azure Key Vault", cloudOnPrem: "HashiCorp Vault or OpenBao", "*": "your secrets manager" },
+        sets: ["litellmMasterKey", "storageSharedKeyAccess"],
+      },
+      { kind: "process", text: "Rotate them on a schedule, and whenever someone leaves the owning team.", sets: ["secretsRotation", "litellmKeyRotation"] },
+    ],
+  },
+  {
+    id: "govSupplyChain",
+    title: "Model and software supply chain",
+    line: "Only scanned, signed, recorded models and images reach serving.",
+    steps: [
+      { kind: "process", text: "Gate intake: safetensors only, from approved publishers, scanned before promotion.", standard: STD.ssdfAi, sets: ["modelFormatScan", "modelScanFiles", "guardDutyS3Malware", "defenderMalwareScanning"] },
+      { kind: "technology", text: "Sign each release, and verify its signature and digest when it loads.", standard: STD.modelSigning, sets: ["modelSignatureVerify", "modelSigningVerify", "releaseDigestCheck", "modelLoadVerification"] },
+      { kind: "technology", text: "Record every version with its source, licence and scan result: the model’s bill of materials.", standard: STD.mlBom, sets: ["modelVersionAliases", "mlflowModelRegistryStages", "smModelApproval", "servingModelRecord"] },
+      {
+        kind: "technology",
+        text: "Scan serving images continuously and send findings to the image’s owner.",
+        use: { cloudGcp: "Artifact Registry scanning", cloudAws: "Amazon ECR enhanced scanning (Inspector)", cloudAzure: "Defender for Containers", cloudOnPrem: "Harbor with Trivy", "*": "your registry’s scanner" },
+        sets: ["containerScanning", "ecrEnhancedScanning", "inspectorCodeSecurity", "defenderContainerVa", "harborVulnerabilityGate", "trivyScanPipeline"],
+      },
+    ],
+  },
+  {
+    id: "govObservability",
+    title: "Monitoring and response",
+    line: "See every call, alert on abuse, and know who pulls the plug.",
+    steps: [
+      {
+        kind: "technology",
+        text: "Log every call at the gateway with app, user, tenant and model, with personal data redacted.",
+        use: { cloudGcp: "Cloud Logging", cloudAws: "CloudWatch Logs and CloudTrail", cloudAzure: "Azure Monitor", cloudOnPrem: "OpenTelemetry Collector, Loki and Langfuse", "*": "your log platform" },
+        sets: ["apigeeMessageLogging", "litellmLoggingCallbacks", "gatewayResponseInterceptor", "cloudTrailDataEvents", "apimGatewayLogs"],
+      },
+      { kind: "technology", text: "Send the logs to your SIEM and alert on quota spikes, guardrail blocks and unusual callers." },
+      { kind: "process", text: "Add AI incidents to the incident response plan: who may pull a model or cut a tenant off, and how fast.", standard: STD.incident },
+      { kind: "people", text: "Run a tabletop exercise on a poisoned model release once a year." },
+    ],
+  },
+  {
+    id: "processes",
+    title: "Release and rollback",
+    line: "New versions are tested, rolled out in steps, and can be taken back.",
+    steps: [
+      { kind: "process", text: "Evaluate each new version for quality and with red-team prompts before it serves.", standard: STD.owaspLlm },
+      { kind: "technology", text: "Send a small share of traffic to the new version, then raise it.", sets: ["endpointTrafficSplit", "inferencePoolRollout", "gatewayWeightedRoute", "apimWeightedPool", "litellmFallbacksRouting", "smDeploymentGuardrails", "amlEndpointTraffic", "cloudRunTrafficSplit"] },
+      { kind: "process", text: "Roll back by moving the approved alias back; keep the previous version deployed until it is retired.", sets: ["modelVersionAliases", "mlflowModelRegistryStages"] },
+    ],
+  },
+];

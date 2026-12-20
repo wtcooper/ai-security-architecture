@@ -6,7 +6,7 @@
 import { cloudProductFor, hostedAs, hostingOptionsFor, NO_STACK, type CloudProduct } from "@/components/cloud/model";
 import type { Archetype } from "@/lib/types";
 import { componentModel, componentSections, enterpriseSections, fillFor, recommendedRows, type LineControl, type Section, type ShownSetting } from "../component-model";
-import { BUILDS, buildKey, DEPLOY_TARGETS, type BuildCode, type BuildStep, type DeployTarget } from "./content";
+import { BUILDS, buildKey, DEPLOY_TARGETS, ENTERPRISE, type BuildCode, type BuildStep, type DeployTarget, type EnterpriseStep } from "./content";
 
 /** The order components are built in when a path has no authored build: what is depended on first. */
 const BUILD_ORDER = ["sources", "storage", "registry", "runtime", "api", "gateway", "consumers"];
@@ -30,6 +30,18 @@ export interface PlaybookComponent {
   practices: LineControl[];
 }
 
+/** A shared service or Processes in step 3: its steps, and the settings that deliver its controls. */
+export interface EnterpriseItem {
+  id: string;
+  title: string;
+  line?: string;
+  /** What fills it on the platform, where the mapping says. */
+  fill?: string;
+  steps: EnterpriseStep[];
+  rows: SetRow[];
+  practices: LineControl[];
+}
+
 export interface Playbook {
   platform: CloudProduct;
   targets: DeployTarget[];
@@ -40,7 +52,7 @@ export interface Playbook {
   authored: boolean;
   quickstart: { title: string; url: string }[];
   components: PlaybookComponent[];
-  enterprise: { section: Section; rows: SetRow[]; practices: LineControl[] }[];
+  enterprise: EnterpriseItem[];
 }
 
 /** The settings of some controls, once each, each with every control here it delivers. */
@@ -105,12 +117,27 @@ export function playbookFor(archetype: Archetype, cloudId: string | null, host: 
     };
   });
 
-  const enterprise = enterpriseSections(sections)
-    .map((section) => {
-      const { rows, practices } = rowsOf(section.controls);
-      return { section, rows: rows.filter((r) => !claimed.has(r.row.setting.id)), practices };
-    })
-    .filter((e) => e.rows.length || e.practices.length);
+  // Step 3: the authored services in their order, each with the settings its steps put in place
+  // (from wherever Enable lists them) and the rest of its own; then any service left unauthored.
+  const shown = new Set<string>(claimed);
+  const services = enterpriseSections(sections);
+  const ownRows = (id: string) => rowsOf(services.find((x) => x.id === id)?.controls ?? []);
+  const enterprise: EnterpriseItem[] = ENTERPRISE.map((svc) => {
+    const named = svc.steps.flatMap((st) => st.sets ?? []).filter((id) => everyRow.has(id) && !shown.has(id));
+    named.forEach((id) => shown.add(id));
+    const own = ownRows(svc.id);
+    const rest = own.rows.filter((r) => !shown.has(r.row.setting.id));
+    rest.forEach((r) => shown.add(r.row.setting.id));
+    const section = services.find((x) => x.id === svc.id);
+    return { id: svc.id, title: svc.title, line: svc.line, fill: section?.fill?.text, steps: svc.steps, rows: [...new Set(named)].map((id) => everyRow.get(id)!).concat(rest), practices: own.practices };
+  });
+  for (const section of services) {
+    if (ENTERPRISE.some((e) => e.id === section.id)) continue;
+    const { rows, practices } = rowsOf(section.controls);
+    const left = rows.filter((r) => !shown.has(r.row.setting.id));
+    left.forEach((r) => shown.add(r.row.setting.id));
+    if (left.length || practices.length) enterprise.push({ id: section.id, title: section.title, fill: section.fill?.text, steps: [], rows: left, practices });
+  }
   const quickstart = (option?.quickstart ?? platform.implementation.quickstart ?? []).map((q) => ({ title: q.title, url: q.url }));
   return { platform, targets, target, mapped, authored: Boolean(builds), quickstart, components, enterprise };
 }
@@ -119,7 +146,7 @@ export function playbookFor(archetype: Archetype, cloudId: string | null, host: 
 export const rowId = (r: SetRow) => r.row.setting.id;
 
 /** The rows a step puts in place, and the rows of a component no step names. */
-export function wovenRows(c: PlaybookComponent): { at: Map<number, SetRow[]>; rest: SetRow[] } {
+export function wovenRows(c: { steps: { sets?: string[] }[]; rows: SetRow[] }): { at: Map<number, SetRow[]>; rest: SetRow[] } {
   const at = new Map<number, SetRow[]>();
   const used = new Set<string>();
   c.steps.forEach((s, i) => {
