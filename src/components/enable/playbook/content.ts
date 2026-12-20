@@ -478,6 +478,7 @@ export interface Standard {
 }
 
 export interface EnterpriseStep {
+  /** What kind of work it is. Recorded for filtering and the runbook, not shown on every step. */
   kind: StepKind;
   text: string;
   /** For a technology step: what to use, per platform id, with "*" for any other. */

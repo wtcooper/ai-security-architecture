@@ -114,7 +114,7 @@ function runbookMarkdown(pattern: string, p: Playbook, impl: (r: SetRow) => Impl
     lines.push(`### ${e.title}`, "");
     e.steps.forEach((st, j) => {
       const use = recommendedUse(st, p.platform.id);
-      lines.push(`${j + 1}. **${KIND_WORD[st.kind]}:** ${st.text}${use ? ` Use: ${use}.` : ""}${st.standard ? ` Follows: [${st.standard.name}](${st.standard.url}).` : ""}`);
+      lines.push(`${j + 1}. ${st.text}${use ? ` Use: ${use}.` : ""}${st.standard ? ` Follows: [${st.standard.name}](${st.standard.url}).` : ""}`);
     });
     if (e.rows.length) lines.push("", "Settings:", "", ...e.rows.map((r) => settingMarkdown(r, impl(r))));
     lines.push(...e.practices.map((pr) => `- Do: ${pr.do}`), "");
@@ -323,12 +323,12 @@ export const recommendedUse = (st: EnterpriseStep, platform: string) => st.use?.
 
 /** A step's text, with its kind, what to use and the standard it follows, in one quiet line under it. */
 function StepText({ step, platform }: { step: BuildStep | EnterpriseStep; platform: string }) {
-  const kind = "kind" in step ? step.kind : undefined;
-  const e = kind ? (step as EnterpriseStep) : undefined;
+  // People, process or technology is not labelled on every step: what to use and the standard a
+  // step follows already say it where it matters, and a label on every line is noise.
+  const e = "kind" in step ? (step as EnterpriseStep) : undefined;
   const use = e ? recommendedUse(e, platform) : undefined;
   return (
     <span className="min-w-0">
-      {kind && <span className="mr-1.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-ink-3" data-step-kind={kind}>{KIND_WORD[kind]}</span>}
       {step.text}
       {(use || e?.standard) && (
         <span className="mt-0.5 block text-[12px] leading-snug text-ink-3">
@@ -396,7 +396,7 @@ export function EnterpriseStep({ playbook, open, onToggle, n = 3 }: { playbook: 
   if (!playbook.enterprise.length) return null;
   const total = playbook.enterprise.reduce((t, e) => t + e.steps.length, 0);
   return (
-    <Step n={n} id="playbook-enterprise" title="Set up the enterprise controls" aside={<StepCount>{total} steps across {playbook.enterprise.length} shared services</StepCount>} lead="What the organisation runs once, for every deployment: the people, processes and technology behind it." expanded={open} onToggle={onToggle}>
+    <Step n={n} id="playbook-enterprise" title="Set up the enterprise controls" aside={<StepCount>{total} steps across {playbook.enterprise.length} shared services</StepCount>} lead="What the organisation runs once, for every deployment: who owns it, the processes it follows and the services behind them." expanded={open} onToggle={onToggle}>
       <ul className="divide-y divide-line rounded-xl border border-line bg-paper" data-enterprise-steps>
         {playbook.enterprise.map((e, i) => (
           <Fold key={e.id} n={i + 1} title={e.title} sub={e.line ?? e.fill} aside={countWords(e)} open={unfolded.has(e.id)} onToggle={() => toggle(e.id)}>
