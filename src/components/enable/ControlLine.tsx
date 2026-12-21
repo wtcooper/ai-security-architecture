@@ -71,7 +71,7 @@ function DocsLink({ href, label = "Docs" }: { href: string; label?: string }) {
  * (SettingDetail), its implementation fetched then. A row set out under an earlier control says so
  * and does not open again.
  */
-export function SettingLine({ row, sameAs, defaultOpen = false, location = locationOf(row.setting) }: { row: ShownSetting; sameAs?: string; defaultOpen?: boolean; location?: SettingLocation }) {
+export function SettingLine({ row, sameAs, defaultOpen = false, location = locationOf(row.setting), aside }: { row: ShownSetting; sameAs?: string; defaultOpen?: boolean; location?: SettingLocation; /** Beside the value: the organisation's status for the row, say. */ aside?: ReactNode }) {
   const { setting: s } = row;
   const [open, setOpen] = useState(defaultOpen);
   const { loading, byOwner } = useImplementations([ownerOf(row.product, s)], open);
@@ -101,6 +101,7 @@ export function SettingLine({ row, sameAs, defaultOpen = false, location = locat
   ) : (
     <span data-setting-value title={value ? s.recommended : undefined}>
       <SetValue value={value} how={how} />
+      {aside && <span className="ml-1.5 inline-block align-baseline">{aside}</span>}
     </span>
   );
   const grid = "grid w-full grid-cols-[12px_minmax(0,1fr)] items-baseline gap-x-2 gap-y-0.5 px-3 py-2 text-left sm:grid-cols-[12px_minmax(0,17rem)_minmax(0,1fr)] sm:gap-x-4";

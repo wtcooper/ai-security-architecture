@@ -14,7 +14,9 @@ import { useEffect, useMemo, useState } from "react";
 import { cloudProductsFor, type CloudProduct } from "@/components/cloud/model";
 import type { Archetype } from "@/lib/types";
 import { Step, StepCount } from "../Step";
-import { BuildSteps, CodeFold, countWords, DeployChooser, DownloadBuild, EnterpriseStep, Fold, Practices, PrototypeNote, Quickstarts, SetRows, useToggleSet, Woven } from "./parts";
+import { BuildSteps, CodeFold, countWords, DeployChooser, DownloadBuild, EnterpriseStep, Fold, FoldAside, Practices, PrototypeNote, Quickstarts, SetRows, useToggleSet, Woven } from "./parts";
+import { Coverage, OverlayProvider, Secures } from "./security";
+import type { EnableLight } from "../ControlLine";
 import { playbookFor, type Playbook, type PlaybookComponent } from "./model";
 
 export type PlaybookOption = "a" | "b" | "c";
@@ -27,6 +29,10 @@ interface Props {
   host: string | null;
   onCloud: (id: string | null) => void;
   onHost: (id: string | null) => void;
+  /** Lighting the drawing, and the control kept lit. */
+  onLight: (light: EnableLight | null) => void;
+  open: string | null;
+  onOpen: (id: string | null) => void;
 }
 
 const WHAT: Record<PlaybookOption, string> = {
@@ -35,7 +41,8 @@ const WHAT: Record<PlaybookOption, string> = {
   c: "one component at a time, ticked off as built.",
 };
 
-export function PlaybookTab({ archetype, option, cloud, host, onCloud, onHost }: Props) {
+export function PlaybookTab({ archetype, option, cloud, host, onCloud, onHost, onLight, open, onOpen }: Props) {
+  const [sample, setSample] = useState(true);
   const platforms = cloudProductsFor(archetype.id) as CloudProduct[];
   // The path chosen here; until one is, the platform's best practice. (Remounted per platform.)
   const [picked, setPicked] = useState<string | null | undefined>(host ?? undefined);
@@ -55,8 +62,10 @@ export function PlaybookTab({ archetype, option, cloud, host, onCloud, onHost }:
   const [steps, toggleStep] = useToggleSet(["choose", "build"]);
 
   return (
+    <OverlayProvider sample={sample} onLight={onLight} open={open} onOpen={onOpen}>
     <div className="space-y-2.5" data-playbook={option}>
       <PrototypeNote option={option.toUpperCase()} what={WHAT[option]} />
+      <Coverage archetype={archetype} playbook={playbook} sample={sample} onSample={setSample} />
       <DownloadBuild pattern={archetype.title} playbook={playbook} />
       <Step
         n={1}
@@ -83,13 +92,14 @@ export function PlaybookTab({ archetype, option, cloud, host, onCloud, onHost }:
             <Quickstarts playbook={playbook} />
             {!playbook.mapped && <p className="mb-2 text-[12.5px] leading-snug text-ink-3">The catalogue lists this managed service but doesn’t map its settings yet, so only the build is shown.</p>}
             {option === "a" && <OptionA playbook={playbook} />}
-            {option === "b" && <OptionB playbook={playbook} />}
+            {option === "b" && <OptionB playbook={playbook} archetype={archetype} />}
             {option === "c" && <OptionC key={`${playbook.platform.id}:${playbook.target.host}`} playbook={playbook} />}
           </Step>
-          <EnterpriseStep playbook={playbook} open={steps.has("enterprise")} onToggle={() => toggleStep("enterprise")} />
+          <EnterpriseStep archetype={archetype} playbook={playbook} open={steps.has("enterprise")} onToggle={() => toggleStep("enterprise")} />
         </>
       )}
     </div>
+    </OverlayProvider>
   );
 }
 
@@ -130,12 +140,13 @@ function WovenSteps({ c, platform }: { c: PlaybookComponent; platform: string })
   return <Woven steps={c.steps} rows={c.rows} practices={c.practices} code={c.code} platform={platform} />;
 }
 
-function OptionB({ playbook }: { playbook: Playbook }) {
+function OptionB({ playbook, archetype }: { playbook: Playbook; archetype: Archetype }) {
   const [open, toggle] = useToggleSet();
   return (
     <ul className="divide-y divide-line rounded-xl border border-line bg-paper" data-option-b>
       {playbook.components.map((c, i) => (
-        <Fold key={c.block} n={i + 1} title={c.title} sub={c.fill} aside={countWords(c)} open={open.has(c.block)} onToggle={() => toggle(c.block)}>
+        <Fold key={c.block} n={i + 1} title={c.title} sub={c.fill} aside={<FoldAside c={c} />} open={open.has(c.block)} onToggle={() => toggle(c.block)}>
+          <Secures archetype={archetype} controls={c.controls} />
           <WovenSteps c={c} platform={playbook.platform.id} />
         </Fold>
       ))}

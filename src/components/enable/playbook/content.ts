@@ -604,3 +604,55 @@ export const ENTERPRISE: EnterpriseService[] = [
     ],
   },
 ];
+
+// --- Sample organisation status, for the preview only ------------------------------------------------
+
+/**
+ * An invented organisation's status, so the prototype can show what the overlay looks like:
+ * data/org/ ships empty. Only the prototype's "Sample status" switch reads it; nothing else does.
+ */
+export const SAMPLE_STATUS: {
+  controls: Record<string, "enabled" | "inProgress" | "gap">;
+  settings: Record<string, "enabled" | "testing" | "notEnabled">;
+} = {
+  controls: {
+    "AML.M0014": "inProgress",
+    "AML.M0023": "enabled",
+    "AML.M0024": "enabled",
+    "D3-FA": "enabled",
+    "cap-staged-rollout-gate": "inProgress",
+    "D3-AA": "enabled",
+    "AML.M0004": "enabled",
+    "cap-output-guardrails": "gap",
+    "D3-HBPI": "inProgress",
+    "D3-AVE": "enabled",
+    "AML.M0005": "enabled",
+    "D3-ACH": "gap",
+    "D3-NI": "inProgress",
+    "D3-CH": "enabled",
+  },
+  settings: {
+    gcsUniformAccess: "enabled",
+    endpointPscPrivate: "enabled",
+    endpointDedicatedResources: "testing",
+    endpointAccessLogging: "enabled",
+    endpointServiceAccount: "enabled",
+    vllmServingConfig: "notEnabled",
+    endpointPredictGatewayOnly: "notEnabled",
+    apigeeSpikeArrest: "enabled",
+    apigeeSanitizeModelResponse: "notEnabled",
+    apigeeVerifyIam: "enabled",
+    disableSaKeyCreation: "enabled",
+    modelFormatScan: "enabled",
+    modelSignatureVerify: "testing",
+    modelVersionAliases: "enabled",
+    containerScanning: "enabled",
+    apigeeMessageLogging: "enabled",
+    endpointTrafficSplit: "testing",
+    gkeNetworkPolicy: "testing",
+    servingPrivateNodes: "enabled",
+    confidentialGpuNodes: "notEnabled",
+    modelArmorInferenceGateway: "notEnabled",
+    inferencePoolRollout: "testing",
+  },
+};
