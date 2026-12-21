@@ -22,6 +22,8 @@ import { standIn } from "../src/components/drawing/crossings";
 import { checkSettings, loadClouds, loadProductStatus } from "./lib/products";
 import { loadImplementations, writeImplementations } from "./lib/implement";
 import { writeClientData } from "./lib/client-data";
+import { loadPlaybooks } from "./lib/playbook";
+import { isOnPattern } from "../src/lib/data-split";
 import { loadSpecializations } from "./lib/specializations";
 import { loadThreatModels } from "./lib/threat-models";
 import { loadFeed, publicFeed } from "./lib/feed";
@@ -355,6 +357,8 @@ async function main() {
   // How to implement each setting row: data/implement/, checked against the rows, served from public/data/implement/.
   const rowsOf = new Map<string, ProductSetting[]>([...tools.map((t) => [t.id, t.settings ?? []] as const), ...clouds.map((c) => [c.id, c.settings] as const)]);
   const implementations = await loadImplementations(ROOT, { rows: (id) => rowsOf.get(id), fail });
+  // Enable as a playbook: data/playbook/, checked against the patterns, platforms, products and settings it names.
+  const { playbooks, enterprise: playbookEnterprise } = await loadPlaybooks(ROOT, { archetypes, clouds, tools, onPattern: isOnPattern, fail });
   // A product that is a service of one platform: that platform exists and hosts the pattern.
   for (const t of tools.filter((x) => x.platform)) {
     const cloud = clouds.find((c) => c.id === t.platform);
@@ -604,6 +608,8 @@ async function main() {
     threatModels,
     atlasTechniques,
     implemented: implementations.map((p) => p.product),
+    playbooks,
+    playbookEnterprise,
   };
 
   await mkdir(OUT_DIR, { recursive: true });

@@ -382,7 +382,7 @@ function HowSteps({ places }: { places: Placement[] }) {
 }
 
 /** What the open control holds besides its rows: what to do where it is pinned, your own controls, and the copy for an agent. */
-function ControlDetail({ control: c, section, pattern, places, rows, onChoose }: { control: LineControl; section: string; pattern: string; places: Placement[]; rows: ShownSetting[]; onChoose?: () => void }) {
+export function ControlDetail({ control: c, section, pattern, places, rows, onChoose }: { control: LineControl; section: string; pattern: string; places: Placement[]; rows: ShownSetting[]; onChoose?: () => void }) {
   const own = rows.filter((r) => !r.same);
   const owners = own.map((r) => ownerOf(r.product, r.setting));
   const { byOwner } = useImplementations(owners, true);

@@ -1,0 +1,81 @@
+# Step 3 of Enable, on every pattern: the shared services an organisation sets up once, in the
+# order it sets them up. Each pattern's file (data/playbook/<pattern>.yaml) adds its own steps to
+# these under `enterprise:`; the catalogue's settings for each service's controls sit under the
+# step that names them in `sets`, and any left over under "Then set".
+#
+# Steps here hold for every kind of AI deployment, so they name no product. A technology step may
+# say what to use per platform or product id (`use`, "*" for any other); a process step may name the
+# standard it follows. `kind` (people, process, technology) is recorded, not shown.
+standards:
+  aiRmf: { name: "NIST AI RMF 1.0", url: "https://www.nist.gov/itl/ai-risk-management-framework" }
+  genAiProfile: { name: "NIST AI 600-1 (generative AI profile)", url: "https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence" }
+  iso42001: { name: "ISO/IEC 42001", url: "https://www.iso.org/standard/42001" }
+  zeroTrust: { name: "NIST SP 800-207 (zero trust)", url: "https://csrc.nist.gov/pubs/sp/800/207/final" }
+  ssdfAi: { name: "NIST SP 800-218A (secure development for AI)", url: "https://csrc.nist.gov/pubs/sp/800/218/a/final" }
+  modelSigning: { name: "OpenSSF Model Signing", url: "https://github.com/sigstore/model-transparency" }
+  mlBom: { name: "CycloneDX ML-BOM", url: "https://cyclonedx.org/specification/overview/" }
+  incident: { name: "NIST SP 800-61r3 (incident response)", url: "https://csrc.nist.gov/pubs/sp/800/61/r3/final" }
+  owaspLlm: { name: "OWASP Top 10 for LLM applications", url: "https://genai.owasp.org/llm-top-10/" }
+  owaspAgentic: { name: "OWASP Top 10 for agentic applications", url: "https://genai.owasp.org/initiatives/agentic-security-initiative/" }
+  saasSecurity: { name: "CSA Cloud Controls Matrix", url: "https://cloudsecurityalliance.org/research/cloud-controls-matrix" }
+
+services:
+  - id: governance
+    title: AI governance
+    line: Who is accountable, what is approved, and how risk is judged.
+    steps:
+      - { kind: people, text: "Name an accountable owner for the deployment and the team that responds when it misbehaves." }
+      - { kind: process, standard: iso42001, text: "Record it in the AI inventory: what it is, the data it may reach, who uses it and its sensitivity tier." }
+      - { kind: process, standard: iso42001, text: "Approve each model, product and tool before it is used: who makes it, its terms and what it is for." }
+      - { kind: process, standard: genAiProfile, text: "Assess the risks before go-live and at each significant change, starting from this pattern's threat model." }
+      - { kind: process, standard: aiRmf, text: "Publish an acceptable-use policy for the people who use it, and review it every year." }
+  - id: govIdentity
+    title: Identity
+    line: Every person, agent and workload has its own identity, checked on every call.
+    steps:
+      - kind: technology
+        text: "Sign people in through the organisation's identity provider with single sign-on and phishing-resistant MFA."
+        standard: zeroTrust
+      - kind: technology
+        text: "Give every agent and workload its own identity; no shared keys or service accounts."
+        use: { cloudGcp: "Workload Identity Federation and one service account per workload", cloudAws: "IAM roles per workload", cloudAzure: "Managed identities per workload", cloudOnPrem: "Kubernetes service account tokens and your identity provider's clients", "*": "your platform's workload identity" }
+      - { kind: process, text: "Review who and what has access every quarter, and remove what is unused." }
+  - id: govSecrets
+    title: Secrets and keys
+    line: As few secrets as possible, each held centrally and rotated.
+    steps:
+      - { kind: technology, text: "Prefer short-lived, federated credentials, and stop long-lived keys from being created where the platform allows." }
+      - kind: technology
+        text: "Keep the secrets that remain in a secrets manager, never in code, prompts or agent memory."
+        use: { cloudGcp: "Secret Manager", cloudAws: "AWS Secrets Manager", cloudAzure: "Azure Key Vault", cloudOnPrem: "HashiCorp Vault or OpenBao", "*": "your secrets manager" }
+      - { kind: process, text: "Rotate them on a schedule, and whenever someone leaves the owning team." }
+  - id: govPolicy
+    title: Policy and authorisation
+    line: What each identity may do, decided in one place and enforced at the call.
+    steps:
+      - { kind: process, text: "Write down what each role, agent and tool may do, least privilege first." }
+      - { kind: technology, text: "Enforce it where the call is made: the gateway, the tool, or the platform's policy engine, not the prompt." }
+  - id: govSupplyChain
+    title: Supply chain
+    line: Only approved, scanned and recorded models, tools and packages are let in.
+    steps:
+      - { kind: process, standard: ssdfAi, text: "Allow models, plugins, MCP servers and packages from an approved list only, and scan them before use." }
+      - { kind: technology, standard: mlBom, text: "Record every version in use, where it came from and what checked it: the deployment's bill of materials." }
+      - { kind: technology, text: "Scan what runs continuously and send findings to its owner." }
+  - id: govObservability
+    title: Monitoring and response
+    line: See what it does, alert on abuse, and know who pulls the plug.
+    steps:
+      - kind: technology
+        text: "Log every model call and tool call with who made it, with personal data redacted."
+        use: { cloudGcp: "Cloud Logging", cloudAws: "CloudWatch Logs and CloudTrail", cloudAzure: "Azure Monitor", cloudOnPrem: "OpenTelemetry Collector and your log store", "*": "your log platform" }
+      - { kind: technology, text: "Send the logs to your SIEM and alert on unusual volume, blocked requests and new callers or tools." }
+      - { kind: process, standard: incident, text: "Add AI incidents to the incident response plan: who can switch it off or cut off a user, and how fast." }
+      - { kind: people, text: "Rehearse one AI incident a year as a tabletop exercise." }
+  - id: processes
+    title: Change and release
+    line: Changes are tested, rolled out in steps, and can be taken back.
+    steps:
+      - { kind: process, standard: owaspLlm, text: "Test each new model, prompt or tool for quality and with adversarial prompts before it reaches users." }
+      - { kind: technology, text: "Roll changes out to a small group first, then widen." }
+      - { kind: process, text: "Keep the previous version ready, and roll back when a change misbehaves." }

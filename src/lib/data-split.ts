@@ -19,7 +19,7 @@
  * The server, the build scripts and the tests read dataset.json whole, so for them nothing is ever
  * missing. Nothing here reads the dataset: the build and the tests pass it in.
  */
-import type { Archetype, CloudImplementation, CloudPlatform, Dataset, ProductSetting, TechPack, ThreatModel, Tool } from "./types";
+import type { Archetype, CloudImplementation, CloudPlatform, Dataset, PatternPlaybook, ProductSetting, TechPack, ThreatModel, Tool } from "./types";
 
 /** The fields of a tool only its pattern page shows (Enable and the tool's record). */
 export const TOOL_DETAIL = ["summary", "facts", "items", "riskNotes", "controls", "settings", "advisories", "sources"] as const;
@@ -47,6 +47,8 @@ export interface DataPatch {
   archetypes?: ({ id: string } & Partial<Archetype>)[];
   /** Threat models in full. */
   threatModels?: ThreatModel[];
+  /** The pattern's playbook in full (Enable). */
+  playbooks?: PatternPlaybook[];
 }
 
 /** Where a patch is served, under the base path (fileHref): "pattern/archChatAgent" -> /data/pattern/archChatAgent.json. */
@@ -99,6 +101,8 @@ export function lightDataset(full: Dataset): Dataset {
     archetypes: full.archetypes.map((a) => omit(a, [...ARCHETYPE_DETAIL, ...ARCHETYPE_UNREAD])),
     // Search finds a threat by its title and says how it is rated.
     threatModels: full.threatModels.map((m) => ({ pattern: m.pattern, threats: m.threats.map((t) => pick(t, ["id", "title", "rating"])) }) as ThreatModel),
+    // Only Enable reads a playbook, and its pattern page loads it.
+    playbooks: (full.playbooks ?? []).map((p) => ({ pattern: p.pattern })),
   };
 }
 
@@ -116,6 +120,7 @@ export function patternPatch(full: Dataset, archetypeId: string): DataPatch {
     }),
     archetypes: archetype ? [{ id: archetypeId, ...pick(archetype, ARCHETYPE_DETAIL) }] : [],
     threatModels: full.threatModels.filter((m) => m.pattern === archetypeId),
+    playbooks: (full.playbooks ?? []).filter((p) => p.pattern === archetypeId),
   };
 }
 
@@ -192,6 +197,11 @@ export function applyPatch(dataset: Dataset, patch: DataPatch) {
   for (const m of patch.threatModels ?? []) {
     const own = models.get(m.pattern);
     if (own) Object.assign(own, m);
+  }
+  const playbooks = new Map((dataset.playbooks ?? []).map((p) => [p.pattern, p]));
+  for (const p of patch.playbooks ?? []) {
+    const own = playbooks.get(p.pattern);
+    if (own) Object.assign(own, p);
   }
 }
 
