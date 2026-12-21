@@ -132,7 +132,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
   // threat's places are, with its controls' chips lit; one chip; or one risk's tags.
   const [enableLight, setEnableLight] = useState<EnableLight | null>(null);
   const enableProducts = useMemo(() => productsForArchetype(archetype.id), [archetype.id]);
-  const lit = tab === "enable" ? enableLight : null;
+  const lit = tab === "enable" || tab.startsWith("playbook-") ? enableLight : null;
   const places = openThreat ? placesOn(drawn, openThreat.at) : lit?.boxes.length ? placesOn(drawn, lit.boxes) : null;
   const tagged = showRisks || highlight?.kind === "risk" || Boolean(lit?.risk);
   const litChips = Boolean(lit?.controls.length && (lit.hover || !highlight) && !tagged);
@@ -193,7 +193,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
     onTab(next);
     if (next !== "flows") onWalk(null);
     else if (walkIndex === null) onWalk(0);
-    if (next !== "enable" && next !== "overview") onHighlight(null);
+    if (next !== "enable" && next !== "overview" && !next.startsWith("playbook-")) onHighlight(null);
     // The page stays where the reader is: a tab changes the panel, never the scroll position.
   };
 
@@ -426,7 +426,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
         )}
 
         {archetype.id === PLAYBOOK_PATTERN && (tab === "playbook-a" || tab === "playbook-b" || tab === "playbook-c") && (
-          <PlaybookTab key={`${tab}:${cloud}`} archetype={archetype} option={tab.slice(-1) as "a" | "b" | "c"} cloud={cloud} host={host} onCloud={switchCloud} onHost={onHostOrNoop} />
+          <PlaybookTab key={`${tab}:${cloud}`} archetype={archetype} option={tab.slice(-1) as "a" | "b" | "c"} cloud={cloud} host={host} onCloud={switchCloud} onHost={onHostOrNoop} onLight={setEnableLight} open={open} onOpen={(id) => onHighlight(id ? { kind: "mitigation", id } : null)} />
         )}
 
         {tab === "enable" && (

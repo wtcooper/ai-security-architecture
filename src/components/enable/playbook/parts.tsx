@@ -15,6 +15,9 @@ import { fetchImplementations, ownerOf } from "../implement";
 import { Step, StepCount } from "../Step";
 import type { BuildCode, BuildStep, EnterpriseStep, StepKind } from "./content";
 import { allRows, wovenRows, type Playbook, type PlaybookComponent, type SetRow } from "./model";
+import { Secures, SettingStatus, StatusDots, StepChips } from "./security";
+import type { LineControl } from "../component-model";
+import type { Archetype } from "@/lib/types";
 
 // --- Step 1: where it is deployed ----------------------------------------------------------------
 
@@ -199,7 +202,7 @@ export function SetRows({ rows }: { rows: SetRow[] }) {
   return (
     <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-paper" data-set-rows>
       {rows.map((r) => (
-        <SettingLine key={`${r.row.product.id}:${r.row.setting.id}`} row={r.row} />
+        <SettingLine key={`${r.row.product.id}:${r.row.setting.id}`} row={r.row} aside={<SettingStatus productId={r.row.product.id} settingId={r.row.setting.id} />} />
       ))}
     </ul>
   );
@@ -281,6 +284,16 @@ export function Quickstarts({ playbook }: { playbook: Playbook }) {
 export const countWords = (c: Pick<PlaybookComponent, "steps" | "rows">) =>
   [c.steps.length ? `${c.steps.length} steps` : null, c.rows.length ? `${c.rows.length} ${c.rows.length === 1 ? "setting" : "settings"}` : null].filter(Boolean).join(" · ");
 
+/** A folded component's right-hand side: its controls' status as dots, then how many steps. */
+export function FoldAside({ c }: { c: { steps: unknown[]; controls: LineControl[] } }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <StatusDots controls={c.controls} />
+      {c.steps.length > 0 && <span>{c.steps.length} steps</span>}
+    </span>
+  );
+}
+
 /** A folding row, as Enable's components fold. */
 export function Fold({ title, aside, sub, open, onToggle, children, n }: { title: string; aside?: ReactNode; sub?: string; open: boolean; onToggle: () => void; children: ReactNode; n?: number }) {
   return (
@@ -352,6 +365,9 @@ function StepText({ step, platform }: { step: BuildStep | EnterpriseStep; platfo
   );
 }
 
+/** The controls some settings deliver, once each, in chip order. */
+const chipsOf = (rows: SetRow[]): LineControl[] => [...new Map(rows.flatMap((r) => r.controls).map((c) => [c.id, c])).values()].sort((a, b) => a.n - b.n);
+
 /** Steps as one numbered list, each with the settings it puts in place under it, then any left. */
 export function Woven({ steps, rows, practices, code = [], platform }: { steps: (BuildStep | EnterpriseStep)[]; rows: SetRow[]; practices: { id: string; do: string }[]; code?: BuildCode[]; platform: string }) {
   const { at, rest } = wovenRows({ steps, rows });
@@ -363,7 +379,10 @@ export function Woven({ steps, rows, practices, code = [], platform }: { steps: 
           <li key={i} className="space-y-1.5">
             <p className="flex gap-2.5 text-[13px] leading-snug text-ink">
               <StepNum n={i + 1} />
-              <StepText step={s} platform={platform} />
+              <span className="min-w-0">
+                <StepText step={s} platform={platform} />
+                <StepChips controls={chipsOf(at.get(i) ?? [])} />
+              </span>
             </p>
             {at.get(i) && (
               <div className="pl-[30px]">
@@ -391,7 +410,7 @@ export function Woven({ steps, rows, practices, code = [], platform }: { steps: 
 }
 
 /** Step 3, the same in every layout: each shared service as steps (people, process, technology), with its settings in them. */
-export function EnterpriseStep({ playbook, open, onToggle, n = 3 }: { playbook: Playbook; open: boolean; onToggle: () => void; n?: number }) {
+export function EnterpriseStep({ archetype, playbook, open, onToggle, n = 3 }: { archetype: Archetype; playbook: Playbook; open: boolean; onToggle: () => void; n?: number }) {
   const [unfolded, toggle] = useToggleSet();
   if (!playbook.enterprise.length) return null;
   const total = playbook.enterprise.reduce((t, e) => t + e.steps.length, 0);
@@ -399,7 +418,8 @@ export function EnterpriseStep({ playbook, open, onToggle, n = 3 }: { playbook: 
     <Step n={n} id="playbook-enterprise" title="Set up the enterprise controls" aside={<StepCount>{total} steps across {playbook.enterprise.length} shared services</StepCount>} lead="What the organisation runs once, for every deployment: who owns it, the processes it follows and the services behind them." expanded={open} onToggle={onToggle}>
       <ul className="divide-y divide-line rounded-xl border border-line bg-paper" data-enterprise-steps>
         {playbook.enterprise.map((e, i) => (
-          <Fold key={e.id} n={i + 1} title={e.title} sub={e.line ?? e.fill} aside={countWords(e)} open={unfolded.has(e.id)} onToggle={() => toggle(e.id)}>
+          <Fold key={e.id} n={i + 1} title={e.title} sub={e.line ?? e.fill} aside={<FoldAside c={e} />} open={unfolded.has(e.id)} onToggle={() => toggle(e.id)}>
+            <Secures archetype={archetype} controls={e.controls} />
             <Woven steps={e.steps} rows={e.rows} practices={e.practices} platform={playbook.platform.id} />
           </Fold>
         ))}

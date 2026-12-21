@@ -28,6 +28,8 @@ export interface PlaybookComponent {
   rows: SetRow[];
   /** Controls here that no setting delivers on this path: a practice, said as what to do. */
   practices: LineControl[];
+  /** Every control this component puts in place: its own, and those its settings deliver. */
+  controls: LineControl[];
 }
 
 /** A shared service or Processes in step 3: its steps, and the settings that deliver its controls. */
@@ -40,6 +42,7 @@ export interface EnterpriseItem {
   steps: EnterpriseStep[];
   rows: SetRow[];
   practices: LineControl[];
+  controls: LineControl[];
 }
 
 export interface Playbook {
@@ -114,6 +117,7 @@ export function playbookFor(archetype: Archetype, cloudId: string | null, host: 
       code: build?.code ?? [],
       rows,
       practices: own.practices,
+      controls: controlsOf(section?.controls ?? [], rows),
     };
   });
 
@@ -129,17 +133,25 @@ export function playbookFor(archetype: Archetype, cloudId: string | null, host: 
     const rest = own.rows.filter((r) => !shown.has(r.row.setting.id));
     rest.forEach((r) => shown.add(r.row.setting.id));
     const section = services.find((x) => x.id === svc.id);
-    return { id: svc.id, title: svc.title, line: svc.line, fill: section?.fill?.text, steps: svc.steps, rows: [...new Set(named)].map((id) => everyRow.get(id)!).concat(rest), practices: own.practices };
+    const rows = [...new Set(named)].map((id) => everyRow.get(id)!).concat(rest);
+    return { id: svc.id, title: svc.title, line: svc.line, fill: section?.fill?.text, steps: svc.steps, rows, practices: own.practices, controls: controlsOf(section?.controls ?? [], rows) };
   });
   for (const section of services) {
     if (ENTERPRISE.some((e) => e.id === section.id)) continue;
     const { rows, practices } = rowsOf(section.controls);
     const left = rows.filter((r) => !shown.has(r.row.setting.id));
     left.forEach((r) => shown.add(r.row.setting.id));
-    if (left.length || practices.length) enterprise.push({ id: section.id, title: section.title, fill: section.fill?.text, steps: [], rows: left, practices });
+    if (left.length || practices.length) enterprise.push({ id: section.id, title: section.title, fill: section.fill?.text, steps: [], rows: left, practices, controls: controlsOf(section.controls, left) });
   }
   const quickstart = (option?.quickstart ?? platform.implementation.quickstart ?? []).map((q) => ({ title: q.title, url: q.url }));
   return { platform, targets, target, mapped, authored: Boolean(builds), quickstart, components, enterprise };
+}
+
+/** The controls of a section and of its settings, once each, in chip order. */
+export function controlsOf(own: LineControl[], rows: SetRow[]): LineControl[] {
+  const byId = new Map<string, LineControl>();
+  for (const c of [...own, ...rows.flatMap((r) => r.controls)]) if (!byId.has(c.id)) byId.set(c.id, c);
+  return [...byId.values()].sort((a, b) => a.n - b.n);
 }
 
 /** A setting's id, for the steps that name it. */
