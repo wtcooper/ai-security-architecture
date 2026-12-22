@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { EnableSteps } from "@/components/enable/EnableSteps";
+import { EnablePlaybook } from "@/components/enable/playbook/EnablePlaybook";
 import type { EnableLight } from "@/components/enable/ControlLine";
 import { DrawingLegend, PatternDrawing } from "@/components/drawing/PatternDrawing";
 import { CrossingsRegister } from "@/components/drawing/CrossingsRegister";
@@ -19,8 +19,7 @@ import { CloudSwitch } from "@/components/cloud/CloudSwitch";
 import { boxProduct, cloudProductFor, cloudProductsFor, drawnOn, hostedAs, hostingInEffect, packsFor, platformWords, stackChosen, stackedAs, stackKey, NO_STACK, type CloudProduct, type Stack } from "@/components/cloud/model";
 import { cloudById, componentChoiceFor, fillsOn, incidents, productsForArchetype, threatModelFor, toolById } from "@/lib/data";
 import { placesOn, walkOn } from "@/lib/shape";
-import { PATTERN_TABS, PLAYBOOK_PATTERN, type PatternTab } from "@/lib/routes";
-import { PlaybookTab } from "@/components/enable/playbook/PlaybookTabs";
+import { PATTERN_TABS, type PatternTab } from "@/lib/routes";
 import type { Archetype, Scenario } from "@/lib/types";
 import { ArchetypeDetail } from "./ArchetypeDetail";
 import type { BlockService, Highlight } from "@/components/drawing/types";
@@ -132,7 +131,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
   // threat's places are, with its controls' chips lit; one chip; or one risk's tags.
   const [enableLight, setEnableLight] = useState<EnableLight | null>(null);
   const enableProducts = useMemo(() => productsForArchetype(archetype.id), [archetype.id]);
-  const lit = tab === "enable" || tab.startsWith("playbook-") ? enableLight : null;
+  const lit = tab === "enable" ? enableLight : null;
   const places = openThreat ? placesOn(drawn, openThreat.at) : lit?.boxes.length ? placesOn(drawn, lit.boxes) : null;
   const tagged = showRisks || highlight?.kind === "risk" || Boolean(lit?.risk);
   const litChips = Boolean(lit?.controls.length && (lit.hover || !highlight) && !tagged);
@@ -193,7 +192,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
     onTab(next);
     if (next !== "flows") onWalk(null);
     else if (walkIndex === null) onWalk(0);
-    if (next !== "enable" && next !== "overview" && !next.startsWith("playbook-")) onHighlight(null);
+    if (next !== "enable" && next !== "overview") onHighlight(null);
     // The page stays where the reader is: a tab changes the panel, never the scroll position.
   };
 
@@ -234,14 +233,6 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
     { id: "enable", label: "Enable", count: archetype.mitigations.length },
     { id: "flows", label: "Data flows", count: walks.length },
     { id: "incidents", label: "Incidents", count: incidents.filter((i) => i.archetype === archetype.id).length },
-    // PROTOTYPE: three playbook layouts of Enable, on one pattern only.
-    ...(archetype.id === PLAYBOOK_PATTERN
-      ? ([
-          { id: "playbook-a", label: "Enable A (test)" },
-          { id: "playbook-b", label: "Enable B (test)" },
-          { id: "playbook-c", label: "Enable C (test)" },
-        ] as { id: Tab; label: string }[])
-      : []),
   ];
 
   return (
@@ -261,7 +252,7 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
       )}
       {cloudProducts.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-          <CloudSwitch products={cloudProducts} cloud={cloudProduct?.id ?? null} onCloud={switchCloud} />
+          <CloudSwitch products={cloudProducts} cloud={cloud} onCloud={switchCloud} />
           <p className="text-[12.5px] leading-snug text-ink-3" data-cloud-caption>
             {cloudProduct ? (
               <>
@@ -425,21 +416,18 @@ export function ArchetypeView({ archetype, tab, onTab, walks, walkIndex, onWalk,
           </section>
         )}
 
-        {archetype.id === PLAYBOOK_PATTERN && (tab === "playbook-a" || tab === "playbook-b" || tab === "playbook-c") && (
-          <PlaybookTab key={`${tab}:${cloud}`} archetype={archetype} option={tab.slice(-1) as "a" | "b" | "c"} cloud={cloud} host={host} onCloud={switchCloud} onHost={onHostOrNoop} onLight={setEnableLight} open={open} onOpen={(id) => onHighlight(id ? { kind: "mitigation", id } : null)} />
-        )}
-
         {tab === "enable" && (
           <div className="space-y-4" id="enable-views">
-            <EnableSteps
+            <EnablePlaybook
               archetype={archetype}
               products={enableProducts}
               tool={tool}
               onPickTool={pickProduct}
               onDropFramework={() => onPickTool(cloudProduct?.id ?? null)}
-              cloud={cloudProduct}
+              cloud={cloud}
+              onCloud={switchCloud}
               host={host}
-              onHost={onHost}
+              onHost={onHostOrNoop}
               stack={stack}
               onStack={onStack}
               open={open}

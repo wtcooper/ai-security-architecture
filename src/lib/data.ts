@@ -28,6 +28,8 @@ import type {
   CloudPlatform,
   ProductSetting,
   ThreatModel,
+  PatternPlaybook,
+  PlaybookService,
 } from "./types";
 
 export const dataset = raw as unknown as Dataset;
@@ -245,6 +247,12 @@ export const archetypeById = index(archetypes);
 /** A pattern's threat model, where one has been written (data/reference/threat-models/). */
 const threatModelByPattern = new Map(threatModels.map((m) => [m.pattern, m]));
 export const threatModelFor = (archetypeId: string): ThreatModel | undefined => threatModelByPattern.get(archetypeId);
+
+/** A pattern's playbook, where one has been written (data/playbook/); on the page, once its patch has loaded. */
+const playbookByPattern = new Map((dataset.playbooks ?? []).map((p) => [p.pattern, p]));
+export const playbookDataFor = (archetypeId: string): PatternPlaybook | undefined => playbookByPattern.get(archetypeId);
+/** The shared services of Enable's step 3 (data/playbook/enterprise.yaml). */
+export const playbookServices: PlaybookService[] = dataset.playbookEnterprise ?? [];
 
 /**
  * Stable short codes for the risk tags on the diagrams, F5's LLM01 treatment applied to CoSAI:

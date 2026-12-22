@@ -1,8 +1,9 @@
 /**
- * Enable, on every pattern, in three steps: (1) choose what you are enabling, one
- * line per choice with "Compare options" folded under them; (2) the components in data-flow order;
- * (3) one expander per shared service, then Processes. Every step, component and control starts
- * folded. A control folds to what to set or do, with its docs, and opens to how to put it in place:
+ * Enable, on every pattern, as a playbook in three steps: (1) choose where you deploy (one best
+ * practice, fall-backs if it isn't available) or the device and product; (2) the components in the
+ * order you build them, each setting under the step that puts it in place; (3) the shared services
+ * and Processes, as steps too. Steps 1 and 2 start open, every component and service folded.
+ * A control folds to what to set or do, with its docs, and opens to how to put it in place:
  * what to do where it is pinned, each setting in full with its implementation, and a copy for an AI
  * agent. Identity, secrets, observability and supply-chain controls sit under their shared service;
  * a setting that delivers several controls is set out once.
@@ -17,7 +18,8 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 
 import { PatternPage } from "../src/components/patterns/PatternPage";
-import { EnableSteps } from "../src/components/enable/EnableSteps";
+import { EnablePlaybook } from "../src/components/enable/playbook/EnablePlaybook";
+import { homeOf, playbookFor } from "../src/components/enable/playbook/model";
 import { ChoiceLines, CompareOptions, firstSentence } from "../src/components/enable/ChooseLines";
 import { ControlLine, controlMarkdown, SettingLine, shortPath, type Lighter } from "../src/components/enable/ControlLine";
 import { locationOf, placeName, viaWords } from "../src/components/enable/setting-location";
@@ -84,20 +86,22 @@ const onprem = cloudProductsFor(chat.id).find((p) => p.cloud.selfManaged)!;
 const asShown = (p: CloudProduct, stack: Stack = NO_STACK, host: string | null = null) => stackedAs(chat, hostedAs(p, host), stack).product;
 const light: Lighter = () => ({ onMouseEnter: noop, onMouseLeave: noop, onFocus: noop, onBlur: noop });
 
-/** Enable by component as a page renders it for one choice. */
-function steps(arch: Archetype, opts: { cloud?: CloudProduct | null; tool?: string | null; stack?: Stack; open?: string | null; section?: string } = {}) {
+/** Enable as a page renders it for one choice. */
+function steps(arch: Archetype, opts: { cloud?: CloudProduct | null; tool?: string | null; stack?: Stack; open?: string | null } = {}) {
   return renderToStaticMarkup(
-    <EnableSteps
+    <EnablePlaybook
       archetype={arch}
       products={productsForArchetype(arch.id)}
       tool={opts.tool ?? opts.cloud?.id ?? null}
       onPickTool={noop}
-      cloud={opts.cloud ?? null}
+      cloud={opts.cloud?.id ?? null}
+      onCloud={noop}
+      host={null}
+      onHost={noop}
       stack={opts.stack ?? NO_STACK}
       open={opts.open ?? null}
       onOpen={noop}
       onLight={noop}
-      section={opts.section}
     />,
   );
 }
@@ -129,31 +133,53 @@ test("every pattern's Enable is the three steps, with no other layout to switch 
   }
 });
 
-test("every step, component and control starts folded, so the steps lead", () => {
+test("steps 1 and 2 start open and step 3 folded; every component and service starts folded", () => {
   for (const arch of dataset.archetypes) {
     const cloud = cloudProductsFor(arch.id)[0];
-    for (const html of [steps(arch), ...(cloud ? [steps(arch, { cloud: asShown(cloud) })] : [])]) {
+    for (const html of [steps(arch), ...(cloud ? [steps(arch, { cloud })] : [])]) {
       const titles = [...html.matchAll(/<section id="(enable-[a-z]+)"/g)].map((m) => m[1]);
-      assert.deepEqual(titles.slice(0, 2), ["enable-choose", "enable-components"], `${arch.id}: steps 1 and 2`);
-      assert.doesNotMatch(html, /data-step-body=/, `${arch.id}: every step folded`);
-      assert.doesNotMatch(html, /data-section-lines=|data-control-detail=|data-setting-detail=|data-compare-body/, `${arch.id}: nothing open inside`);
-      assert.deepEqual(attrs(html, "aria-expanded"), titles.map(() => "false"), `${arch.id}: every fold says it is closed`);
+      assert.equal(titles[0], "enable-choose", `${arch.id}: step 1`);
+      assert.match(html, /data-step-body="choose"/, `${arch.id}: step 1 open`);
+      if (titles.includes("enable-components")) assert.match(html, /data-step-body="components"/, `${arch.id}: step 2 open`);
+      assert.doesNotMatch(html, /id="enable-enterprise-body"/, `${arch.id}: step 3 folded`);
+      assert.doesNotMatch(html, /data-fold="[^"]+" data-open|data-open="true" data-fold|data-control-detail=|data-setting-detail=|data-compare-body/, `${arch.id}: nothing open inside`);
     }
   }
 });
 
-test("a chip picked on the drawing opens its step, the place it is first listed, and the control", () => {
+test("every pattern has a playbook on every choice: components in order, then the enterprise steps", () => {
+  for (const arch of dataset.archetypes) {
+    const products = productsForArchetype(arch.id);
+    const platforms = cloudProductsFor(arch.id);
+    const books = platforms.length
+      ? platforms.map((p) => playbookFor(arch, { kind: "cloud", platform: p, host: null }))
+      : products.map((p) => playbookFor(arch, { kind: "product", product: p }));
+    assert.ok(books.length > 0, `${arch.id}: something to enable`);
+    for (const b of books) {
+      assert.ok(b.components.length + b.enterprise.length > 0, `${arch.id} ${b.words}: something to do`);
+      // Every control the pattern lists on this path is put in place somewhere, once as its home.
+      const home = homeOf(b);
+      const listed = new Set([...b.components.flatMap((c) => c.controls), ...b.enterprise.flatMap((e) => e.controls)].map((c) => c.id));
+      assert.deepEqual([...home.keys()].sort(), [...listed].sort(), `${arch.id} ${b.words}: every control has a home`);
+      // A setting is set once on the whole path; where another part needs it too, it is named as the same.
+      const rows = [...b.components.flatMap((c) => c.rows), ...b.enterprise.flatMap((e) => e.rows)];
+      const set = rows.filter((r) => !r.sameAs).map((r) => `${r.row.product.id}:${r.row.setting.id}`);
+      assert.equal(new Set(set).size, set.length, `${arch.id} ${b.words}: each setting set once`);
+      for (const r of rows.filter((x) => x.sameAs)) assert.ok(set.includes(`${r.row.product.id}:${r.row.setting.id}`), `${arch.id}: ${r.row.setting.id} is set somewhere`);
+    }
+  }
+});
+
+test("a chip picked on the drawing opens its step, the part that puts it in place, and lands on it", () => {
   for (const arch of [chat, coding, saas]) {
-    const sections = modelFor(arch, arch === chat ? { cloud: asShown(aws) } : {});
-    for (const s of sections) {
-      const c = s.controls[0];
-      if (sections.find((x) => x.controls.some((y) => y.id === c.id))!.id !== s.id) continue;
-      const html = steps(arch, { open: c.id, ...(arch === chat ? { cloud: asShown(aws) } : {}) });
-      const body = s.kind === "component" ? "components" : "enterprise";
-      assert.match(html, new RegExp(`data-step-body="${body}"`), `${arch.id} ${c.id}: its step is open`);
-      assert.match(html, new RegExp(`data-section-lines="${s.id}"`), `${arch.id} ${c.id}: ${s.id} is open`);
-      assert.match(html, new RegExp(`data-control-detail="${re(c.id)}"`), `${arch.id} ${c.id}: the control is open`);
-      assert.equal([...html.matchAll(/data-control-detail=/g)].length, 1, "only that control");
+    const opts = arch === chat ? { cloud: aws } : {};
+    const book = arch === chat ? playbookFor(arch, { kind: "cloud", platform: aws, host: null }) : playbookFor(arch, { kind: "product", product: productsForArchetype(arch.id)[0] });
+    for (const [id, at] of homeOf(book)) {
+      const html = steps(arch, { ...opts, open: id });
+      const body = at.startsWith("svc:") ? "enable-enterprise-body" : "enable-components-body";
+      assert.match(html, new RegExp(`id="${body}"`), `${arch.id} ${id}: its step is open`);
+      assert.match(html, new RegExp(`data-open="true" data-fold="${re(at)}"`), `${arch.id} ${id}: ${at} is open`);
+      assert.equal([...html.matchAll(new RegExp(`id="control-${re(id)}"`, "g"))].length, 1, `${arch.id} ${id}: one place to land`);
     }
   }
 });
@@ -200,9 +226,12 @@ test("identity, secrets, observability and supply-chain controls sit under their
 
 test("risks under a control are its risks this pattern pins, by name", () => {
   for (const arch of [chat, coding, saas]) for (const s of componentModel(arch)) for (const c of s.controls) assert.deepEqual(c.risks, risksHere(arch, c.id));
-  const html = steps(chat, { cloud: asShown(aws), section: "gateway" });
-  for (const line of attrs(html, "data-risk-chip")) assert.match(html, new RegExp(`data-risk-chip="${line}"[^>]*>${re(riskTitle(line))}<`));
-  assert.doesNotMatch(html, /data-risk-chip="[^"]+"[^>]*>R\d\d</);
+  const book = playbookFor(chat, { kind: "cloud", platform: aws, host: null });
+  const c = book.components.find((x) => x.controls.some((y) => risksHere(chat, y.id).length))!;
+  const control = c.controls.find((y) => risksHere(chat, y.id).length)!;
+  const html = steps(chat, { cloud: aws, open: control.id });
+  const line = element(html, `data-secures-control="${control.id}"`, "li");
+  assert.ok(text(line).includes(text(esc(`Stops ${risksHere(chat, control.id).map(riskTitle).join(" · ")}`))), "the risks it stops, by name");
 });
 
 test("a setting that delivers several controls is set out once; later controls say it is the same, and where", () => {
@@ -326,8 +355,12 @@ test("the path in a few words keeps its first part and drops asides", () => {
 
 // --- Step 1 -------------------------------------------------------------------------------------------
 
-test("step 1 is the choice lines, recommended in bold, with Compare options folded under them", () => {
-  const html = steps(chat, { cloud: asShown(onprem) }).replace(/^/, "");
+test("step 1 is the platform's best practice with its fall-backs, the stack and framework folded under it", () => {
+  const html = steps(chat, { cloud: onprem });
+  assert.match(html, /data-deploy-target/);
+  assert.match(html, />Best practice</);
+  assert.match(html, /data-more-choices/);
+  assert.doesNotMatch(html, /data-choice-lines/, "the stack and framework are folded");
   const lines = renderToStaticMarkup(
     <ChoiceLines archetype={chat} products={productsForArchetype(chat.id)} platform={asShown(onprem)} framework={null} host={null} stack={NO_STACK} onStack={noop} onPlatform={noop} onHost={noop} onFramework={noop} />,
   );
@@ -438,16 +471,17 @@ test("data/implement: every entry is a row of its product, and the README's rule
 
 // --- Nothing else -------------------------------------------------------------------------------------
 
-test("no tick boxes, done counts or exports on Enable, and nothing wider than a phone", () => {
+test("no tick boxes or done counts on Enable, one download for the whole build, and nothing wider than a phone", () => {
   for (const arch of dataset.archetypes) {
     const html = page(arch.id, "tab=enable");
     assert.doesNotMatch(html, /type="checkbox"|data-tick|data-done|data-export|Export Markdown|\d+ \/ \d+ done/, `${arch.id}: no checklist`);
   }
   for (const arch of [chat, coding, saas]) {
     const sections = modelFor(arch, arch === chat ? { cloud: asShown(aws) } : {});
-    const html = steps(arch, { ...(arch === chat ? { cloud: asShown(aws) } : {}), open: sections[0].controls[0].id });
+    const html = steps(arch, { ...(arch === chat ? { cloud: aws } : {}), open: sections[0].controls[0].id });
+    assert.equal([...html.matchAll(/data-download-build/g)].length, 1, `${arch.id}: one download`);
     for (const m of html.matchAll(/(?:min-w|w)-\[(\d+)px\]/g)) assert.ok(Number(m[1]) <= 342, `${arch.id}: ${m[0]} fits a phone`);
     assert.doesNotMatch(html, /min-w-\[\d+rem\]|table-fixed/, `${arch.id}: nothing forces the width`);
-    assert.match(html, /<pre class="[^"]*overflow-auto|data-control-detail/, `${arch.id}: code scrolls inside its own box`);
+    for (const m of html.matchAll(/<pre class="([^"]*)"/g)) assert.match(m[1], /overflow-auto/, `${arch.id}: code scrolls inside its own box`);
   }
 });

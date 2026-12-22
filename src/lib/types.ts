@@ -1913,9 +1913,94 @@ export interface Dataset {
   atlasTechniques: Record<string, AtlasTechnique>;
   /** The tools and platforms with a file under data/implement/: public/data/implement/<id>.json is there to fetch. */
   implemented?: string[];
+  /** Enable as a playbook, per pattern (data/playbook/<pattern>.yaml); the light copy carries only which patterns have one. */
+  playbooks?: PatternPlaybook[];
+  /** The shared services step 3 sets up on every pattern (data/playbook/enterprise.yaml). */
+  playbookEnterprise?: PlaybookService[];
   /**
    * Set on the light copy the browser is given (src/lib/data-split.ts): the detail only one page
    * shows is left out, and that page loads it. Never set on dataset.json.
    */
   partial?: boolean;
+}
+
+// --- Enable as a playbook (data/playbook/) -------------------------------------------------------
+
+/** A standard or framework a process step follows. */
+export interface PlaybookStandard {
+  name: string;
+  url: string;
+}
+
+/** What kind of work a step is. Recorded, not shown on every step. */
+export type PlaybookStepKind = "people" | "process" | "technology";
+
+/** One step of a playbook: one action, the settings it puts in place, and for some, what to use and the standard it follows. */
+export interface PlaybookStep {
+  text: string;
+  /** Setting ids (rows of the products chosen) this step puts in place. Only those of the products chosen show. */
+  sets?: string[];
+  kind?: PlaybookStepKind;
+  /** What to use, per platform or product id, "*" for any other. */
+  use?: Record<string, string>;
+  standard?: PlaybookStandard;
+  /** On an endpoint pattern: the devices this step is for; on every device when left out. */
+  on?: string[];
+}
+
+export interface PlaybookCode {
+  lang: ImplementLang;
+  label: string;
+  url: string;
+  text: string;
+}
+
+/** How one component of the drawing is built on one path. */
+export interface PlaybookComponent {
+  block: string;
+  /** Its name in the build, where the drawing's would mislead. */
+  title?: string;
+  steps: PlaybookStep[];
+  code?: PlaybookCode[];
+}
+
+/** A way to deploy a pattern on one platform: a hosting option of its mapping, or the mapping itself (null). */
+export interface PlaybookTarget {
+  host: string | null;
+  label: string;
+  /** One line: who runs what. */
+  line: string;
+  /** For a fall-back: what you would be missing to land here. */
+  ifNot?: string;
+}
+
+/** A device an endpoint pattern runs on: an operating system or a machine. */
+export interface PlaybookDevice {
+  id: string;
+  label: string;
+  line?: string;
+}
+
+export interface PatternPlaybook {
+  pattern: string;
+  /** The day the steps were last checked against their vendors' pages. */
+  verified?: string;
+  /** Cloud patterns: per platform id, the best practice first, then the fall-backs. */
+  targets?: Record<string, PlaybookTarget[]>;
+  /** Endpoint patterns: the devices to choose from, the recommended first. */
+  devices?: PlaybookDevice[];
+  /** Endpoint and SaaS patterns: the product recommended as the best practice. */
+  recommended?: string;
+  /** How each path is built: "<platform>:<host or mapped>" on a cloud pattern, a product id otherwise. */
+  builds?: Record<string, PlaybookComponent[]>;
+  /** Steps this pattern adds to a shared service of step 3, by the service's id. */
+  enterprise?: Record<string, PlaybookStep[]>;
+}
+
+/** A shared service step 3 sets up: the governance box it belongs to, or one of its own. */
+export interface PlaybookService {
+  id: string;
+  title: string;
+  line: string;
+  steps: PlaybookStep[];
 }

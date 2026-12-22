@@ -173,7 +173,7 @@ test("a pattern opens on How it works, with a link to Enable; a tab link opens t
   const tool = toolsForArchetype(arch.id)[0];
   const linked = page(arch.id, `tool=${tool.id}`);
   assert.match(linked, /id="enable-steps"/);
-  assert.match(linked, new RegExp(`Choose what you’re enabling<span[^>]*>(built with )?${tool.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/'/g, "&#x27;")}<`), "step 1 names the product chosen");
+  assert.match(linked, new RegExp(`Choose (?:what you’re enabling|where you deploy)<span[^>]*>(built with )?${tool.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/'/g, "&#x27;")}<`), "step 1 names the product chosen");
 });
 
 test("a pattern page shows its summary and examples in the header; How it works is the overview, the description and three folds", () => {

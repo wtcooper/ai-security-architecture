@@ -115,19 +115,23 @@ function PickPlatform({ platform }: Pick<ChooseProps, "platform">) {
   );
 }
 
-export function ChoiceLines(props: ChooseProps) {
+/** The lines step 1 shows: all of them, or (under the playbook's deploy chooser) only the stack and the framework. */
+export function ChoiceLines({ only, ...props }: ChooseProps & { only?: "extras" }) {
   const { archetype, products, platform, framework, host, stack, onStack, onPlatform, onHost, onFramework } = props;
+  const extras = only === "extras";
   const hosting = platform ? hostingChoices(platform, host) : [];
   const stacks = platform ? stackChoices(archetype, platform, stack) : null;
   const frameworks = frameworkChoices(products, platform, framework);
   const preferred = frameworks.find((f) => f.recommended);
   return (
     <div className="space-y-2.5" data-choice-lines>
-      <Line label="Platform" name="platform">
-        <ProductPills products={platformsOf(products)} selected={platform?.id ?? ""} onPick={onPlatform} label="Where it runs" />
-      </Line>
-      <PickPlatform platform={platform} />
-      {platform && hosting.length > 1 && (
+      {!extras && (
+        <Line label="Platform" name="platform">
+          <ProductPills products={platformsOf(products)} selected={platform?.id ?? ""} onPick={onPlatform} label="Where it runs" />
+        </Line>
+      )}
+      {!extras && <PickPlatform platform={platform} />}
+      {!extras && platform && hosting.length > 1 && (
         <Line label="Hosting" name="hosting">
           {hosting
             .filter((o) => o.recommended)
