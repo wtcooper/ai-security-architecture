@@ -1,0 +1,150 @@
+# Enable as a playbook for the Remote MCP server. Rules: data/playbook/README.md.
+# Each build follows the platform's mapped path (data/clouds/) and the vendor pages it names.
+pattern: archRemoteMcpServer
+verified: "2026-12-23"
+builds:
+  cloudAws:mapped:
+    - block: toolDefs
+      title: Tool definitions
+      steps:
+        - text: Keep tool definitions in the repository, versioned with the release, and have the server load only the approved release by hash.
+          sets: [toolDefinitionPinning]
+    - block: service
+      title: MCP server on AgentCore Runtime
+      steps:
+        - text: Write the server as a stateless streamable-HTTP MCP server, taking the tenant from the validated token on every query and upstream call.
+          sets: [tenantIsolation]
+        - text: Deploy it to AgentCore Runtime with a JWT inbound authorizer and an allow list of request headers passed to it.
+          sets: [runtimeInboundJwt, runtimeRequestHeaderAllowlist]
+        - text: Read upstream secrets from Secrets Manager with rotation on.
+          sets: [secretsRotation]
+    - block: authServer
+      title: Authorization server
+      steps:
+        - text: Create a Cognito user pool federated to IAM Identity Center, with a resource server bound to this MCP server and short token lifetimes.
+          sets: [cognitoResourceBinding, cognitoTokenLifetime, idcAppAssignment]
+        - text: Give each machine caller its own app client with the client credentials grant.
+          sets: [cognitoM2mClients]
+        - text: Block private and metadata addresses when the auth service fetches client metadata documents.
+          sets: [metadataFetchSsrf]
+    - block: gateway
+      title: AI gateway (AgentCore Gateway)
+      steps:
+        - text: Create an AgentCore Gateway with a CUSTOM_JWT authorizer on the Cognito pool and pin the MCP protocol versions it accepts.
+          sets: [gatewayInboundJwt, gatewayMcpSupportedVersions]
+        - text: Add the server as an MCP target with a static tool schema from the reviewed release.
+          sets: [gatewayMcpToolSchema]
+        - text: Attach a policy engine with per-tool Cedar policies in ENFORCE, and a REQUEST interceptor for checks Cedar can't express.
+          sets: [policyEngineEnforce, gatewayRequestInterceptor]
+        - text: Set per-client rate limits on the gateway, and a WAF rate-based rule in front.
+          sets: [gatewayRateLimits, wafRateRule]
+  cloudAzure:mapped:
+    - block: toolDefs
+      title: Tool definitions
+      steps:
+        - text: Ship tool definitions with the release and have the loader check each against its hash.
+          sets: [toolDefinitionPinning]
+    - block: authServer
+      title: Authorization server (Microsoft Entra ID)
+      steps:
+        - text: Register the server app in Entra ID with an Application ID URI, the scopes it exposes and app roles, with assignment required.
+          sets: [entraApplicationIdUri, entraApiScopes, entraAppRoles, entraAssignmentRequired]
+        - text: Use certificate credentials for the app, and restrict user consent for client ID metadata document clients.
+          sets: [entraCertificateCredentials, entraCimdUserConsent]
+    - block: service
+      title: MCP server on App Service
+      steps:
+        - text: Deploy the server to App Service with built-in authentication for MCP, and key every handler by the token's tid and oid.
+          sets: [appServiceRequireAuth, tenantClaimValidation]
+        - text: Call downstream APIs with the on-behalf-of flow, and read secrets through Key Vault references.
+          sets: [entraObo, keyVaultReferences]
+        - text: Allow inbound only from API Management, and route all outbound traffic through the VNet.
+          sets: [appServiceAccessRestrictions, appServiceRouteAll]
+    - block: gateway
+      title: AI gateway (API Management)
+      steps:
+        - text: Expose the server as an MCP server in API Management with validate-azure-ad-token and a per-client rate-limit-by-key.
+          sets: [apimValidateToken, apimRateLimitByKey]
+        - text: Forward the caller's authorization to the server, or use credential manager for a separate backend credential.
+          sets: [apimForwardAuthorization, apimCredentialManager]
+        - text: Send gateway logs to Log Analytics.
+          sets: [apimGatewayLogs]
+  cloudGcp:mapped:
+    - block: toolDefs
+      title: Tool definitions
+      steps:
+        - text: Ship tool definitions with the release and have the loader check each against its hash.
+          sets: [toolDefinitionPinning]
+    - block: service
+      title: MCP server on Cloud Run
+      steps:
+        - text: Build the server so every handler takes the tenant from the verified token, and never passes the caller's token upstream.
+          sets: [tenantScoping, noTokenPassthrough]
+        - text: Deploy it as an MCP server on Cloud Run with its own service account, no unauthenticated access, and ingress from load balancers only.
+          sets: [cloudRunServiceIdentity, cloudRunIngress]
+        - text: Read secrets from Secret Manager, and route egress through Secure Web Proxy.
+          sets: [secretManagerSecrets, swpEgress]
+      code:
+        - lang: cli
+          label: Deploy the MCP server from source
+          url: https://docs.cloud.google.com/run/docs/tutorials/deploy-remote-mcp-server
+          text: |-
+            gcloud beta run deploy mcp-server \
+              --source . \
+              --functional-type=mcp-server \
+              --region=REGION \
+              --service-account=mcp-server@PROJECT.iam.gserviceaccount.com \
+              --no-allow-unauthenticated
+    - block: authServer
+      title: Authorization server
+      steps:
+        - text: Issue tokens from Apigee's OAuth 2.0 endpoints, with Identity Platform tenants for callers outside the organisation.
+          sets: [identityPlatformTenants]
+        - text: Publish protected resource metadata pointing to the authorization server.
+          sets: [mcpProtectedResourceMetadata]
+    - block: gateway
+      title: AI gateway (Apigee)
+      steps:
+        - text: Front the server with an Apigee MCP proxy that verifies the access token, and grant Cloud Run Invoker to Apigee's service account alone.
+          sets: [apigeeVerifyAccessToken, gatewayOnlyInvoker]
+        - text: Create an API product listing the tools each client may call, with manual key approval.
+          sets: [apigeeMcpToolAccess, apigeeKeyApproval]
+        - text: Add SpikeArrest per client app and turn on message logging.
+          sets: [apigeeSpikeArrest, apigeeMessageLogging]
+  cloudOnPrem:mapped:
+    - block: toolDefs
+      title: Tool definitions
+      steps:
+        - text: Release tool definitions as a bundle signed with cosign sign-blob, and verify it at server start-up.
+          sets: [mcpToolDefinitionDigest]
+        - text: Admit only signed server images with a Kyverno ImageValidatingPolicy.
+          sets: [kyvernoVerifyImages]
+    - block: service
+      title: MCP server on Kubernetes
+      steps:
+        - text: Resolve the tenant from the token in every handler with an OPA decision per call, and enforce it again with PostgreSQL row security.
+          sets: [mcpTenantScopedHandlers, postgresRowSecurity]
+        - text: Accept only requests carrying the gateway's short-lived signed JWT.
+          sets: [mcpGatewaySignedRequests]
+        - text: Get database credentials from Vault's database secrets engine, authenticating with Kubernetes auth.
+          sets: [vaultDynamicSecrets, vaultKubernetesAuth]
+    - block: authServer
+      title: Authorization server (Keycloak)
+      steps:
+        - text: Create a Keycloak client for the server with an audience mapper and the scopes it accepts, and short token lifetimes.
+          sets: [keycloakClientScopes, keycloakTokenLifetimes, keycloakGroupsAccess]
+        - text: Trust client ID metadata documents only from listed domains, and have confidential clients sign their JWTs.
+          sets: [keycloakCimdTrustedDomains, keycloakClientSignedJwt]
+        - text: Limit Keycloak's outbound fetches to named hosts with Cilium toFQDNs and Squid.
+          sets: [ciliumFqdnEgress, egressProxyAllowlist]
+    - block: gateway
+      title: AI gateway (Envoy Gateway and LiteLLM)
+      steps:
+        - text: Put Envoy Gateway in front with JWT validation and a global rate limit per caller.
+          sets: [envoyGatewayJwt, envoyGatewayRateLimit]
+        - text: Register the server in LiteLLM Proxy under mcp_servers with allowed_tools, and pin it once reviewed.
+          sets: [litellmMcpGateway, litellmMcpToolAllowlist, litellmMcpPinnedTools]
+        - text: Issue virtual keys with budgets, and exchange the caller's token for one scoped to the server.
+          sets: [litellmVirtualKeys, litellmBudgetsRateLimits, keycloakTokenExchange]
+        - text: Apply default-deny NetworkPolicy so only the gateway reaches the server.
+          sets: [k8sNetworkPolicyDefaultDeny]

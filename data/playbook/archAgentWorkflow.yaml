@@ -1,0 +1,166 @@
+# Enable as a playbook for the Multi-agent workflow. Rules: data/playbook/README.md.
+# Each build follows the platform's mapped path (data/clouds/) and the vendor pages it names.
+pattern: archAgentWorkflow
+verified: "2026-12-23"
+builds:
+  cloudAws:mapped:
+    - block: state
+      title: State and knowledge
+      steps:
+        - text: Create an AgentCore Memory resource with a 30-day raw-event expiry and a record expiry on every long-term strategy.
+          sets: [memoryEventExpiry]
+        - text: Mask PII with a Bedrock guardrail's sensitive-information filters before a step result is stored.
+          sets: [guardrailPiiMask]
+        - text: Create a Bedrock knowledge base, filter every Retrieve call on tenant and access group, and run the contextual grounding check on answers from it.
+          sets: [kbMetadataFilter, guardrailGrounding]
+        - text: Encrypt agent state with a customer-managed KMS key.
+          sets: [agentStateKmsKey]
+    - block: gateway
+      title: AI gateway (AgentCore Gateway)
+      steps:
+        - text: Create an AgentCore Gateway with a CUSTOM_JWT inbound authorizer listing the supervisor and each subagent as allowed clients.
+          sets: [gatewayInboundJwt]
+        - text: Add each tool server as a target with a static schema from its reviewed release.
+          sets: [gatewayMcpToolSchema]
+        - text: Attach a policy engine with per-agent, per-tool Cedar policies and the prompt-attack guardrail, proven in LOG_ONLY, then ENFORCE.
+          sets: [policyEngineEnforce, policyGuardrailPromptAttack]
+        - text: Set per-agent and per-tool rate limits.
+          sets: [gatewayRateLimits]
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Run model-written code in a custom AgentCore Code Interpreter in Sandbox mode, and keep Bedrock system tools out of every agent role.
+          sets: [codeInterpreterSandbox, bedrockDenySystemTools]
+        - text: Attach the functions to private subnets routed through Network Firewall with an allow list of hosts.
+          sets: [lambdaVpcConfig, networkFirewallDomains]
+        - text: Set a domain filter on any Web Search target.
+          sets: [webSearchDomainFilter]
+    - block: orchestration
+      title: Supervisor (Lambda durable functions)
+      steps:
+        - text: Write the supervisor as a Lambda durable function with the durable execution SDK, one durable step per subagent call.
+        - text: Set DurableConfig with an execution timeout, a 30-day retention and a customer-managed KMS key.
+          sets: [durableConfig]
+        - text: Wait on a durable callback before every consequential step, answerable only by the approval service.
+          sets: [durableCallbackApproval]
+        - text: Give each subagent its own workload identity and allow only the supervisor to invoke it.
+          sets: [agentWorkloadIdentity, lambdaInvokePolicy]
+    - block: events
+      title: Trigger
+      steps:
+        - text: Start each run from an EventBridge rule or schedule that invokes the supervisor.
+  cloudAzure:mapped:
+    - block: state
+      title: State and knowledge
+      steps:
+        - text: Create a Durable Task Scheduler and task hub, grant the Worker role to the app's identity only, and turn on 30-day autopurge.
+          sets: [dtsTaskHubRoles, dtsAutopurge]
+        - text: Keep conversation state in Cosmos DB with a 30-day time-to-live and a customer-managed key.
+          sets: [cosmosConversationTtl, cosmosCmk]
+        - text: Redact PII with Azure Language before a step result is stored.
+          sets: [piiRedaction]
+        - text: Index the documents agents cite in Foundry IQ with permission filters, and check groundedness on answers built from them.
+          sets: [searchDocumentAccess, groundednessDetection]
+    - block: gateway
+      title: AI gateway (API Management)
+      steps:
+        - text: Expose each tool server only as an MCP server in API Management, with validate-azure-ad-token checking the calling agent's identity and role.
+          sets: [apimMcpServers, apimValidateToken]
+        - text: Import the model deployment as a model API with llm-content-safety shield-prompt and an llm-token-limit per agent.
+          sets: [apimContentSafety, apimTokenLimit]
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Run model-written code in a dynamic sessions pool with egress disabled, and route the agents' subnet through Azure Firewall.
+          sets: [sessionPoolEgress, firewallEgress]
+    - block: orchestration
+      title: Supervisor (Agent Framework Durable Extension)
+      steps:
+        - text: Write the supervisor as a Microsoft Agent Framework workflow hosted with the Durable Extension on Container Apps.
+        - text: Give each agent an Entra agent identity, and call tools on the user's behalf with the on-behalf-of flow.
+          sets: [entraAgentIdentity, entraAgentObo, agentManagedIdentity, foundryDisableLocalAuth]
+        - text: Put a RequestPort in front of every consequential step so the run waits for a person's answer.
+          sets: [workflowRequestPort]
+        - text: Send traces to Application Insights through OpenTelemetry.
+          sets: [appInsightsOtel]
+    - block: events
+      title: Trigger
+      steps:
+        - text: Start each run from a Service Bus queue with local auth disabled, and grant Data Sender only to the systems that start runs.
+          sets: [serviceBusDisableLocalAuth, serviceBusSenderRole]
+  cloudGcp:mapped:
+    - block: state
+      title: State and knowledge
+      steps:
+        - text: Keep run sessions in Agent Platform Sessions with a 30-day TTL, and other state in Firestore with a TTL policy.
+          sets: [sessionsTtl, firestoreTtl]
+        - text: De-identify step results with Sensitive Data Protection before they are stored.
+          sets: [sdpDeidentify]
+        - text: Index the documents agents cite in Agent Search with access control, and call check grounding on answers built from them.
+          sets: [agentSearchAccessControl, checkGrounding]
+    - block: gateway
+      title: AI gateway (Apigee)
+      steps:
+        - text: Front each MCP server with an Apigee proxy, give each agent an API product listing only its tools, and grant Cloud Run Invoker to the gateway alone.
+          sets: [apigeeMcpDiscoveryProxy, apigeeMcpToolAccess, gatewayOnlyInvoker]
+        - text: Screen model calls with SanitizeUserPrompt and Model Armor floor settings, under an LLMTokenQuota per agent.
+          sets: [apigeeSanitizeUserPrompt, modelArmorFloorSettings, apigeeLlmTokenQuota]
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Run model-written code in an Agent Platform Code Execution sandbox, route egress through Secure Web Proxy, and restrict grounding by organisation policy.
+          sets: [codeExecutionSandbox, swpEgress, groundingSourcesConstraint]
+    - block: orchestration
+      title: Coordinator (ADK workflow on Cloud Run)
+      steps:
+        - text: Build the coordinator as an ADK workflow with resumability on, so a run picks up from its event history after a restart.
+        - text: Have the coordinator mint each subagent a short-lived token for that subagent's own service account.
+          sets: [subagentShortLivedTokens, cloudRunServiceIdentity]
+        - text: Call request_confirmation on high-value tool calls and answer it from an operator queue.
+          sets: [adkRemoteConfirmation]
+        - text: Deploy to Cloud Run with no unauthenticated access and export traces to Cloud Trace.
+          sets: [adkCloudTrace]
+    - block: events
+      title: Trigger
+      steps:
+        - text: Start each run from a Pub/Sub push subscription authenticated with an OIDC token.
+          sets: [pubsubPushAuth]
+  cloudOnPrem:mapped:
+    - block: state
+      title: State and knowledge
+      steps:
+        - text: Keep state in PostgreSQL with row security forced on every table, and in Valkey with one ACL user per service.
+          sets: [postgresRowSecurity, valkeyAclPerService]
+        - text: Call the gateway's apply_guardrail with Presidio masking before anything is stored.
+          sets: [litellmApplyGuardrail, litellmGuardrailsOutput]
+    - block: gateway
+      title: AI gateway (LiteLLM Proxy)
+      steps:
+        - text: Install LiteLLM Proxy with Helm and issue each agent a virtual key with its own budget and rate limits.
+          sets: [litellmVirtualKeys, litellmBudgetsRateLimits]
+        - text: Register every tool server under mcp_servers with allowed_tools, pin each once reviewed, and add a tool_permission guardrail per agent.
+          sets: [litellmMcpGateway, litellmMcpToolAllowlist, litellmMcpPinnedTools, litellmToolPermissionGuardrail]
+        - text: Turn on default guardrails in pre_call and post_mcp_call, and token exchange on tool servers that act as the user.
+          sets: [litellmGuardrailsInput, litellmMcpTokenExchange]
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Run code an agent wrote in its own agent-sandbox Sandbox under gVisor or Kata Containers, deleted at its time limit.
+          sets: [k8sRuntimeClassSandbox, agentSandboxShutdown]
+        - text: Apply default-deny NetworkPolicy and allow named egress with Cilium toFQDNs, with web traffic through Squid.
+          sets: [k8sNetworkPolicyDefaultDeny, ciliumFqdnEgress, egressProxyAllowlist]
+    - block: orchestration
+      title: Supervisor (Temporal)
+      steps:
+        - text: Deploy a self-hosted Temporal Service with an authorizer, and encrypt payloads with a codec.
+          sets: [temporalAuthorizer, temporalPayloadCodec]
+        - text: Write the supervisor as a Temporal workflow, each subagent call an activity, waiting on an approval Update before every consequential write.
+          sets: [temporalApprovalUpdate]
+        - text: Exchange the user's Keycloak token for one scoped to each subagent.
+          sets: [keycloakTokenExchange, keycloakK8sClientAuth]
+        - text: Trace every step to Langfuse and keep logs in Loki with retention and immutability.
+          sets: [langfuseTracing, lokiRetentionImmutability]
+    - block: events
+      title: Trigger
+      steps:
+        - text: Start each run with a Temporal schedule or a client that starts the workflow with its own Keycloak identity.

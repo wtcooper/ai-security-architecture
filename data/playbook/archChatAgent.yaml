@@ -1,0 +1,261 @@
+# Enable as a playbook for the Chat agent. Rules: data/playbook/README.md.
+# Each build follows the platform's mapped path (the catalogue's own bindings, data/clouds/) and
+# the vendor quickstart named in the mapping; every `sets` is a catalogue row checked on its page.
+pattern: archChatAgent
+verified: "2026-12-23"
+builds:
+  cloudAws:mapped:
+    - block: memory
+      title: Memory and knowledge
+      steps:
+        - text: Create an AgentCore Memory resource for the agent with a 30-day raw-event expiry and a record expiry on every long-term strategy.
+          sets: [memoryEventExpiry]
+        - text: Create a Bedrock knowledge base over the documents the agent may cite, with tenant and access-group metadata on each document.
+        - text: In the retrieval tool, pass a metadata filter on the asking user's tenant and groups with every Retrieve call.
+          sets: [kbMetadataFilter]
+        - text: Create a Bedrock guardrail with contextual grounding and relevance checks, and call it on every answer built from retrieval.
+          sets: [guardrailGrounding]
+    - block: gateway
+      title: AI gateway (AgentCore Gateway)
+      steps:
+        - text: Create an AgentCore Gateway with a CUSTOM_JWT inbound authorizer listing the agent's client, the gateway as audience and the allowed scopes.
+          sets: [gatewayInboundJwt]
+        - text: Add each tool server as an MCP target with the static tool schema from its reviewed release.
+          sets: [gatewayMcpToolSchema]
+        - text: Attach a policy engine with per-tool Cedar policies and the prompt-attack guardrail, proven in LOG_ONLY, then switched to ENFORCE.
+          sets: [policyEngineEnforce, policyGuardrailPromptAttack]
+        - text: Set tokens-per-minute and requests-per-minute limits per target and tool, keyed by agent and by user.
+          sets: [gatewayRateLimits]
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Create a custom AgentCore Code Interpreter in Sandbox network mode for any code the model writes.
+          sets: [codeInterpreterSandbox]
+        - text: Route the agent subnets' outbound traffic through AWS Network Firewall with an allow list of the hosts its tools need.
+          sets: [networkFirewallDomains]
+        - text: Leave Bedrock system tools out of the agent's role, and set a domain filter on any Web Search target.
+          sets: [bedrockDenySystemTools, webSearchDomainFilter]
+        - text: Mask PII with Bedrock Guardrails sensitive-information filters before a turn is written to memory.
+          sets: [guardrailPiiMask]
+    - block: agent
+      title: Agent on AgentCore Runtime
+      steps:
+        - text: Create the agent project with the AgentCore CLI, from the Strands template, and test it locally.
+        - text: Add an interrupt hook in front of every tool that writes to a system of record.
+          sets: [strandsInterrupts]
+        - text: Give the runtime its own execution role, VPC network mode on private subnets, and a JWT inbound authorizer for the front end's tokens.
+          sets: [runtimeExecutionRole, runtimeVpcMode, runtimeInboundJwt]
+        - text: Build and deploy with the AgentCore CLI, then invoke it once to check it answers.
+      code:
+        - lang: cli
+          label: Create, build, deploy and invoke (AgentCore CLI)
+          url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-get-started-cli.html
+          text: |-
+            agentcore create --name ChatAgent --template agent-python-strands
+            cd ChatAgent
+            agentcore dev
+            agentcore build
+            agentcore deploy
+            agentcore status
+            agentcore invoke --runtime agent --payload '{"prompt":"Hello"}'
+    - block: entry
+      title: Front end
+      steps:
+        - text: Put the web app behind an Application Load Balancer whose listener signs users in through a Cognito user pool federated to IAM Identity Center.
+          sets: [albAuthenticate, idcAppAssignment]
+        - text: Attach an AWS WAF web ACL with a rate-based rule per client.
+          sets: [wafRateRule]
+        - text: Render answers as text or sanitised markdown under a strict Content Security Policy.
+          sets: [outputSanitisation]
+  cloudAzure:mapped:
+    - block: memory
+      title: Memory and knowledge
+      steps:
+        - text: Create an Azure Cosmos DB container for conversations with a 30-day default time-to-live.
+          sets: [cosmosConversationTtl]
+        - text: Create a Foundry IQ (Azure AI Search) index over the documents the agent may cite, with permission filter fields, and query it with the user's token.
+          sets: [searchDocumentAccess]
+        - text: Call groundedness detection on every answer built from retrieval.
+          sets: [groundednessDetection]
+    - block: gateway
+      title: AI gateway (API Management)
+      steps:
+        - text: Import the Foundry model deployment into API Management as a model API, with the validate-azure-ad-token policy requiring the agent's identity and role.
+          sets: [apimValidateToken]
+        - text: Add the llm-content-safety policy with shield-prompt and an llm-token-limit per subscription.
+          sets: [apimContentSafety, apimTokenLimit]
+        - text: Expose each tool server only as an MCP server in API Management, one per policy boundary.
+          sets: [apimMcpServers]
+      code:
+        - lang: cli
+          label: Create the API Management instance
+          url: https://learn.microsoft.com/en-us/cli/azure/apim
+          text: |-
+            az apim create \
+              --name <apim-name> --resource-group <rg> \
+              --publisher-name "<org>" --publisher-email <email> \
+              --sku-name StandardV2
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Create a Container Apps dynamic sessions pool for code the model writes, with egress disabled.
+          sets: [sessionPoolEgress]
+        - text: Route the agent subnet's outbound traffic through Azure Firewall with application rules for the hosts its tools need.
+          sets: [firewallEgress]
+        - text: Call Azure Language PII detection on each turn and store only the redacted text.
+          sets: [piiRedaction]
+      code:
+        - lang: cli
+          label: Session pool with egress disabled
+          url: https://learn.microsoft.com/en-us/cli/azure/containerapp/sessionpool
+          text: |-
+            az containerapp sessionpool create \
+              --name <pool> --resource-group <rg> --location <region> \
+              --container-type PythonLTS \
+              --network-status EgressDisabled \
+              --max-sessions 100 --cooldown-period 300
+    - block: agent
+      title: Agent on Container Apps
+      steps:
+        - text: Build the agent with Microsoft Agent Framework, with approval required on every tool that writes to a system of record.
+          sets: [agentToolApproval]
+        - text: Deploy it to Azure Container Apps in a VNet-integrated environment with a managed identity and no keys.
+          sets: [agentManagedIdentity, foundryDisableLocalAuth]
+        - text: Send traces to Application Insights through OpenTelemetry.
+          sets: [appInsightsOtel]
+      code:
+        - lang: cli
+          label: Deploy from source with a system-assigned identity
+          url: https://learn.microsoft.com/en-us/cli/azure/containerapp
+          text: |-
+            az containerapp up \
+              --name chat-agent --resource-group <rg> \
+              --environment <env> --source . --ingress internal
+            az containerapp identity assign \
+              --name chat-agent --resource-group <rg> --system-assigned
+    - block: entry
+      title: Front end
+      steps:
+        - text: Host the web app on App Service with built-in authentication against Microsoft Entra ID, assignment required on the enterprise app.
+          sets: [appServiceRequireAuth, entraAssignmentRequired]
+        - text: Put Application Gateway WAF v2 in front with a per-client rate-limit rule.
+          sets: [wafRateLimit]
+        - text: Render answers as text or sanitised markdown under a strict Content Security Policy.
+          sets: [outputSanitisation]
+  cloudGcp:mapped:
+    - block: memory
+      title: Memory and knowledge
+      steps:
+        - text: Create a Firestore database for conversations with a 30-day TTL policy on the conversation collection group.
+          sets: [firestoreTtl]
+        - text: Create an Agent Search data store over the documents the agent may cite, with access control from your identity provider.
+          sets: [agentSearchAccessControl]
+        - text: Call the check grounding API on every answer built from retrieval.
+          sets: [checkGrounding]
+    - block: gateway
+      title: AI gateway (Apigee)
+      steps:
+        - text: Create an Apigee model proxy with SanitizeUserPrompt pointing at a Model Armor template, and LLMTokenQuota per agent app.
+          sets: [apigeeSanitizeUserPrompt, apigeeLlmTokenQuota]
+        - text: Set Model Armor floor settings to detect and block prompt injection and jailbreaks on Agent Platform.
+          sets: [modelArmorFloorSettings]
+        - text: Front each MCP server with an Apigee proxy, and give each agent an API product listing only its tools.
+          sets: [apigeeMcpDiscoveryProxy, apigeeMcpToolAccess]
+        - text: Grant Cloud Run Invoker on each tool service to the gateway's service account alone.
+          sets: [gatewayOnlyInvoker]
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Run model-written code in an Agent Platform Code Execution sandbox with a TTL no longer than the session.
+          sets: [codeExecutionSandbox]
+        - text: Route all the service's egress into the VPC and out through Secure Web Proxy with a URL list.
+          sets: [swpEgress]
+        - text: Enforce the organisation policies that disable or restrict grounding with Google Search.
+          sets: [groundingSourcesConstraint]
+        - text: De-identify each turn with Sensitive Data Protection before it is stored.
+          sets: [sdpDeidentify]
+    - block: agent
+      title: Agent on Cloud Run
+      steps:
+        - text: Build the agent with ADK, setting require_confirmation on every tool that writes to a system of record.
+          sets: [adkToolConfirmation]
+        - text: Create a dedicated service account for the service, then deploy from source with that identity and no unauthenticated access.
+          sets: [cloudRunServiceIdentity]
+        - text: Export ADK traces to Cloud Trace.
+          sets: [adkCloudTrace]
+      code:
+        - lang: cli
+          label: Deploy the agent from source
+          url: https://docs.cloud.google.com/sdk/gcloud/reference/run/deploy
+          text: |-
+            gcloud run deploy chat-agent \
+              --source . --region=REGION \
+              --service-account=chat-agent@PROJECT.iam.gserviceaccount.com \
+              --no-allow-unauthenticated \
+              --ingress=internal-and-cloud-load-balancing
+    - block: entry
+      title: Front end
+      steps:
+        - text: Serve the web app from Cloud Run behind a regional external Application Load Balancer, with the default URL disabled.
+          sets: [cloudRunIngress]
+        - text: Turn on IAP for staff, and attach a Cloud Armor policy with a per-client throttle rule.
+          sets: [iapCloudRun, cloudArmorRateLimit]
+        - text: Render answers as text or sanitised markdown under a strict Content Security Policy.
+          sets: [outputSanitisation]
+  cloudOnPrem:mapped:
+    - block: memory
+      title: Memory and knowledge
+      steps:
+        - text: Run PostgreSQL with pgvector, with row security enabled and forced on every table of memory, sessions and embeddings.
+          sets: [postgresRowSecurity]
+        - text: Run Valkey for sessions with one ACL user per service and the default user off.
+          sets: [valkeyAclPerService]
+        - text: Scan each chunk with LLM Guard in an ingestion job that alone writes the index.
+          sets: [ingestScanBeforeIndex]
+    - block: gateway
+      title: AI gateway (LiteLLM Proxy)
+      steps:
+        - text: Install LiteLLM Proxy with its Helm chart, with a database for keys, budgets and pinned tools.
+        - text: Issue a virtual key per agent and team with budgets and rate limits, and register the agent with session limits.
+          sets: [litellmVirtualKeys, litellmBudgetsRateLimits, litellmAgentSessionLimits]
+        - text: Register every tool server under mcp_servers with an allowed_tools list, pin each server once reviewed, and require MCP access on every key.
+          sets: [litellmMcpGateway, litellmMcpToolAllowlist, litellmMcpPinnedTools]
+        - text: Turn on default guardrails in pre_call and post_mcp_call, and an OPA check in pre_mcp_call.
+          sets: [litellmGuardrailsInput, litellmMcpPolicyGuardrail]
+        - text: Set auth_type oauth2_token_exchange on tool servers that act as the user, against Keycloak's token exchange.
+          sets: [litellmMcpTokenExchange, keycloakTokenExchange]
+      code:
+        - lang: cli
+          label: Install LiteLLM Proxy with Helm
+          url: https://docs.litellm.ai/docs/proxy/deploy/helm
+          text: |-
+            helm upgrade --install litellm oci://ghcr.io/berriai/litellm/chart/litellm \
+              --namespace litellm --create-namespace --values values.yaml \
+              --wait --timeout 30m
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Install agent-sandbox and a RuntimeClass for gVisor or Kata Containers, and run each task in its own Sandbox that is deleted at its time limit.
+          sets: [k8sRuntimeClassSandbox, agentSandboxShutdown]
+        - text: Apply a default-deny NetworkPolicy in every namespace, then allow each workload's named egress with Cilium toFQDNs.
+          sets: [k8sNetworkPolicyDefaultDeny, ciliumFqdnEgress]
+        - text: Send web egress through a Squid proxy with one allow list per calling workload.
+          sets: [egressProxyAllowlist]
+        - text: Mask personal data with Presidio before each memory write, and on model output at the gateway.
+          sets: [presidioMaskBeforeStore, litellmGuardrailsOutput]
+    - block: agent
+      title: Agent on Kubernetes
+      steps:
+        - text: Deploy the agent as a Kubernetes Deployment, with its approval waits held in a Temporal workflow.
+          sets: [temporalApprovalSignal]
+        - text: Trace every turn to Langfuse, and send the gateway's logs to the same place.
+          sets: [langfuseTracing, litellmLoggingCallbacks]
+    - block: entry
+      title: Front end
+      steps:
+        - text: Put Envoy Gateway in front with OIDC sign-in against Keycloak, granting access by group.
+          sets: [keycloakGroupsAccess, keycloakTokenLifetimes]
+        - text: Add a global rate limit on each route keyed on the signed-in user.
+          sets: [envoyGatewayRateLimit]
+        - text: Render answers as text or sanitised markdown under a strict Content Security Policy.
+          sets: [frontEndSanitiseOutput]

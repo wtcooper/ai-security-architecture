@@ -1,0 +1,156 @@
+# Enable as a playbook for the Cloud-managed agent service. Rules: data/playbook/README.md.
+# Each build follows the platform's own service (data/clouds/) and the vendor pages it names.
+pattern: archCloudManagedAgent
+verified: "2026-12-23"
+builds:
+  cloudAws:mapped:
+    - block: agentDef
+      title: Guardrails before the first agent
+      steps:
+        - text: Add SCPs that deny harness create and update outside the pipeline role, AgentCore outside approved Regions, and inference on unapproved models.
+          sets: [harnessAdminScp, regionDenyScp, bedrockModelAllowlistScp]
+        - text: Add SCPs that require a KMS key on memory and gateways, a JWT or IAM authorizer on runtimes, and ENFORCE on policy engines.
+          sets: [memoryKmsKeyFloor, runtimeAuthorizerTypeFloor, policyEngineModeFloor]
+        - text: Restrict runtimes to approved subnets and security groups, and MCP targets to approved types.
+          sets: [subnetFloor, mcpTargetType]
+    - block: memory
+      title: Memory and knowledge
+      steps:
+        - text: Configure the harness's AgentCore Memory, and bind each memory record to its actor with a Cedar policy on the memory target.
+          sets: [harnessMemory, memoryActorBinding]
+        - text: Turn on ACL awareness on Managed Knowledge Base data sources and pass the user's context on every query.
+          sets: [kbAclAwareness, kbConnectorUserContext, kbMetadataFilter]
+    - block: aiGateway
+      title: AI gateway (AgentCore Gateway)
+      steps:
+        - text: Create an AgentCore Gateway with an IAM inbound authorizer and a resource policy, rate limits per caller, and a policy engine in ENFORCE.
+          sets: [gatewayIamInboundPolicy, gatewayRateLimits, policyEngineMode]
+        - text: Add prompt-attack, content and sensitive-information guardrails in policies.
+          sets: [guardrailsInPolicies]
+        - text: Register MCP targets in DEFAULT listing mode with synchronised tool lists.
+          sets: [listingMode]
+    - block: managedRuntime
+      title: Agent on AgentCore harness
+      steps:
+        - text: Create the harness from the pipeline with only the gateway's tools, a named allowedTools list, and limits on iterations, time and tokens.
+          sets: [harnessGatewayToolsOnly, allowedTools, harnessLimits]
+        - text: Add a beforeToolCall hook that fails closed, and answer inline function tools from the application after approval.
+          sets: [beforeToolCallHook, inlineFunctionApproval]
+        - text: Set idle and maximum session lifetimes, and grant InvokeAgentRuntimeCommand to no caller.
+          sets: [lifecycleConfiguration, invokeAgentRuntimeCommand]
+        - text: Let the calling application override only the model, skills and tools you allow.
+          sets: [invokeOverrides]
+    - block: nativeTools
+      title: Native tools and egress
+      steps:
+        - text: Put the harness and Code Interpreter in VPC network mode, with instances unprivileged.
+          sets: [harnessNetworkMode, codeInterpreterNetwork, instancePrivilegeMode, runtimeVpcMode]
+        - text: Route outbound through Network Firewall with an allow list, and set a domain filter on any Web Search target.
+          sets: [networkFirewallDomains, webSearchDomainFilter]
+    - block: entry
+      title: Front end and network
+      steps:
+        - text: Create interface VPC endpoints for AgentCore with endpoint policies, and a perimeter SCP on source VPC and endpoint.
+          sets: [agentCoreInterfaceEndpoints, agentCoreNetworkPerimeterScp, resourcePolicySourceVpce]
+        - text: Serve your app behind an ALB that signs users in, on its own IAM role.
+          sets: [albAuthenticate]
+        - text: Turn on the Security Hub CSPM controls for AgentCore.
+          sets: [securityHubAgentCoreControls]
+  cloudAzure:mapped:
+    - block: agentDef
+      title: Guardrails before the first agent
+      steps:
+        - text: Assign Azure Policy so Foundry deploys only approved models in allowed locations, with key access off and a customer-managed key.
+          sets: [approvedModelsPolicy, modelEligibilityPolicy, policyAllowedLocations, policyAiServicesKeyAccess, policyAiServicesCmk]
+        - text: Assign the policies that let agents and toolboxes use only approved tools and never denied ones.
+          sets: [policyFoundryApprovedTools, approvedToolsPolicy, deniedToolsPolicy]
+    - block: entry
+      title: Network
+      steps:
+        - text: Create the Foundry resource with public network access off and a private endpoint, trusting your private CA.
+          sets: [publicNetworkAccess, foundryPrivateEndpoint, privateCaTrust, policyAiServicesNetworkAccess]
+        - text: Inject the agent into your virtual network on a delegated subnet, with private endpoints on the stores.
+          sets: [agentVirtualNetwork, storePrivateEndpoints]
+        - text: Deploy API Management in internal virtual network mode.
+          sets: [apimInternalVnet]
+    - block: memory
+      title: Memory and knowledge
+      steps:
+        - text: Use the standard agent setup with your own Cosmos DB, Storage and Foundry IQ, and grant the project identity only the runtime roles.
+          sets: [standardAgentSetup, foundryStandardSetup, storeDataPlaneRoles]
+        - text: Scope memory search to the user, and set a 30-day default TTL on the memory store.
+          sets: [memoryScope, memoryDefaultTtl]
+        - text: Pass the user's token to Foundry IQ so permission filters apply.
+          sets: [foundryIqSourceAuthorization, searchDocumentAccess]
+    - block: aiGateway
+      title: AI gateway and guardrails
+      steps:
+        - text: Expose tool servers only as MCP servers in API Management with validate-azure-ad-token.
+          sets: [apimMcpServers, apimValidateToken]
+        - text: Require approval on MCP and toolbox tools that write, and assign a guardrail with prompt and indirect attack controls.
+          sets: [mcpRequireApproval, toolboxRequireApproval, agentGuardrail, toolboxGuardrail, hostedAgentRaiConfig]
+    - block: managedRuntime
+      title: Agent on Foundry Agent Service
+      steps:
+        - text: Set project tool controls to deny by default, and list allowed_tools on every MCP tool.
+          sets: [projectToolControls, mcpAllowedTools, harnessTools]
+        - text: Deploy agent versions from the pipeline, promote a toolbox version to default only after review, and set a session idle timeout.
+          sets: [toolboxDefaultVersion, sessionIdleTimeout]
+        - text: Set cost control to block usage past the budget.
+          sets: [costControl]
+    - block: nativeTools
+      title: Native tools and egress
+      steps:
+        - text: Create a network egress guardrail with deny by default and allowed hosts, and enforce it by Azure Policy.
+          sets: [egressPolicy, egressPolicyFloor, harnessEgressPolicy]
+        - text: Route the agent subnet through Azure Firewall, and block web search by subscription feature where it isn't needed.
+          sets: [firewallEgress, webSearchSubscriptionBlock]
+        - text: Isolate sessions by Entra identity, and set PYTHONNOUSERSITE on hosted agents.
+          sets: [isolationKeySource, pythonNoUserSite]
+  cloudGcp:mapped:
+    - block: agentDef
+      title: Guardrails before the first agent
+      steps:
+        - text: Set organisation policies for CMEK, resource locations, allowed models and grounding sources.
+          sets: [restrictNonCmekServices, resourceLocationsEndpointUsage, allowedModelsConstraint, groundingSourcesConstraint]
+        - text: Block service account API keys, and add constraints on Model Armor floor settings and template residency.
+          sets: [saApiKeyBindings, modelArmorFloorConstraint, modelArmorResidencyConstraint]
+    - block: entry
+      title: Network
+      steps:
+        - text: Put the projects in a VPC Service Controls perimeter, with a Private Service Connect endpoint for Google APIs.
+          sets: [vpcScAgentPerimeterRules, pscGoogleApisEndpoint]
+        - text: Create the network attachment subnet with a Cloud NGFW policy, and keep tool services on internal ingress.
+          sets: [attachmentSubnetFirewall, toolServiceInternalIngress]
+        - text: Restrict Agent Runtime egress to approved Agent Gateways and connectivity templates by custom constraint.
+          sets: [agentGatewayBindingConstraint, reasoningEngineCustomConstraints, agentConnectivityTemplate]
+    - block: memory
+      title: Memory and knowledge
+      steps:
+        - text: Set a 30-day TTL on Sessions and Memory Bank, and bind memory and session roles with IAM conditions on scope and user.
+          sets: [sessionsTtl, memoryTtl, memoryIamConditions, sessionIamConditions]
+        - text: Turn on data store access control in Agent Search and row-level security on BigQuery tables the tools query.
+          sets: [agentSearchAccessControl, bigQueryRowLevelSecurity]
+    - block: aiGateway
+      title: Agent Gateway and Model Armor
+      steps:
+        - text: Attach Model Armor templates to Agent Gateway, with floor settings inspecting and blocking.
+          sets: [modelArmorGateway, modelArmorFloor]
+        - text: Set require_confirmation on every tool that writes.
+          sets: [toolConfirmation]
+    - block: managedRuntime
+      title: Agent on Agent Runtime
+      steps:
+        - text: Deploy each agent with an agent identity, bound to an approved Agent Gateway, with max instances sized to load.
+          sets: [agentIdentity, agentGatewayBinding, approvedGatewaysConstraint, maxInstances]
+        - text: Grant query on the agent through a custom invoker role, and bound agent identities with deny policies and a Principal Access Boundary.
+          sets: [agentInvokerRole, agentDenyPolicy, principalAccessBoundary, unifiedAccessPolicies]
+        - text: Turn on Access Authorization on the gateway in audit-only, then enforce.
+          sets: [gatewayAccessAuthorization]
+    - block: nativeTools
+      title: Native tools and egress
+      steps:
+        - text: Create sandboxes with a TTL no longer than the session and an egress control config.
+          sets: [sandboxTtl, sandboxEgressControl]
+        - text: Send internet egress through Secure Web Proxy over a PSC interface, and set the network allowlist on Managed Agents.
+          sets: [swpAgentRuntimeEgress, pscInterface, managedAgentsNetwork]
