@@ -5,7 +5,7 @@ builds:
     - block: employee
       title: Sign-in, provisioning and roles
       steps:
-        - text: In claude.ai Organization settings › Organization and access, turn on Require SSO, connect SCIM from the IdP group that grants Claude, restrict organisation creation, and migrate the personal accounts on your domain once reviewed.
+        - text: Verify your domain, test SSO with a pilot group, then in claude.ai Organization settings › Organization and access turn on Require SSO, connect SCIM from the IdP group that grants Claude, restrict organisation creation, and migrate the personal accounts on your domain once reviewed.
           sets: [requireSso, userProvisioning, restrictOrgCreation, migrateAccounts]
         - text: Grant the Chat capability only on the custom roles of the groups rolling out, set a 7-day session length, and keep Projects (beta) off until reviewed.
           sets: [chatCapability, shortenedSessionLength, projectsBeta]
@@ -38,14 +38,14 @@ builds:
       steps:
         - text: Turn on Require SSO in claude.ai, and in Entra set Assignment required on the add-in's app for the rollout groups.
           sets: [requireSso, entraAssignmentRequired, entraEnabledForSignIn]
-        - text: In the Microsoft 365 admin center › Integrated apps, deploy the add-in to those groups, and turn off users' access to the Office Store.
+        - text: Deploy the add-in from AppSource through Microsoft 365 admin center › Integrated apps to those groups, then turn off Office Store access and remove the My Custom Apps role so manifests can't be sideloaded.
           sets: [deployAddinAssignment, officeStoreAccess, outlookAddinUserRoles]
         - text: For Outlook, have a Global Administrator grant the Microsoft Graph consent once Outlook is in scope.
           sets: [graphAdminConsent]
     - block: vendor
       title: Manifest and connector policy
       steps:
-        - text: In the custom manifest, set gateway_auth_source to entra, disable dangerously_always_allow, and add an access_policies deny on labelled files.
+        - text: Only where you deploy on a third-party platform with a custom manifest, set gateway_auth_source to entra, disable dangerously_always_allow, and add an access_policies deny on labelled files. A third-party manifest hides Log in, so don't use one for claude.ai sign-in.
           sets: [gatewayAuthSource, disabledFeatures, accessPolicies]
         - text: Set write and send tools to Always ask, and keep Let Claude work across apps off until a workflow needs it.
           sets: [connectorToolPolicy, letClaudeWorkAcrossApps]
@@ -56,30 +56,32 @@ builds:
           sets: [tenantRestrictions, inferenceHooks, otlpEndpoint]
   toolClaudeTag:
     - block: employee
-      title: Admins and Slack approval
+      title: Prerequisites and pairing
       steps:
-        - text: In Slack, require approved apps and approve Claude only for your workspace. In claude.ai, give Claude Tag Admin to a named few.
-          sets: [slackRequireApprovedApps, claudeTagAdmin]
-        - text: Restrict access to your verified domains and to roles with Claude Tag access.
-          sets: [restrictToVerifiedDomains, restrictToRoles]
+        - text: Turn on Routines (Admin settings › Capabilities › Remote sessions), which Claude Tag needs, and give the Claude Tag Admin permission to a named few. Setup itself needs an Owner.
+          sets: [claudeTagAdmin]
+        - text: In Slack, require approved apps and approve Claude for your workspace. A Slack admin installs it and sends @Claude connect, and an Owner pastes the pairing code at claude.ai/admin-settings/claude-tag within 15 minutes.
+          sets: [slackRequireApprovedApps]
+        - text: Launch with only the pilot's public channel selected, a custom monthly spend limit, and member notifications off. Claude answers nothing before launch.
+          sets: [enableClaudeTagInSlack]
     - block: vendor
-      title: Channels, connectors and repositories
+      title: Restrict, then give access
       steps:
-        - text: Restrict guest channels, block your confidential channel patterns, and let Claude search public channels only.
-          sets: [guestChannels, blockedChannelPatterns, channelsClaudeCanSearch]
-        - text: Give each connector only its API hosts with GET and a path prefix, never all hosts, and grant named repositories instead of every repository.
+        - text: Right after launch, on the Slack page under Claude's access, restrict access to your verified domains and to roles with Claude Tag access, restrict guest channels, block your confidential channel patterns, and search public channels only.
+          sets: [restrictToVerifiedDomains, restrictToRoles, guestChannels, blockedChannelPatterns, channelsClaudeCanSearch]
+        - text: Give Claude its own email account and read-only accounts in each tool. A connector is on in every workspace and channel as soon as you save it, so set where it applies before saving.
+          sets: [federatedAgentAccess]
+        - text: Give each connector only its API hosts, with GET and a path prefix, never all hosts, and grant named repositories instead of every repository.
           sets: [allowedWebsites, restrictByPathOrMethod, allowAllHosts, githubEveryRepository]
         - text: Add no auto mode allow rules, and require two approving reviews on the branches Claude opens pull requests against.
           sets: [autoModeAllowRules, githubTwoApprovals]
-        - text: Set federated agent access for every cloud and gateway Claude calls.
-          sets: [federatedAgentAccess]
     - block: browser
       title: Review of sensitive content
       steps:
-        - text: Add your sensitive markers as additional topics, and connect Inference hooks.
-          sets: [requireHumanReview, additionalTopics, inferenceHooks]
-        - text: Then turn on Enable Claude Tag in Slack, with the restrictions above already in place, and pull the Activity Feed into your SIEM.
-          sets: [enableClaudeTagInSlack, activityFeed]
+        - text: On Enterprise, add your sensitive markers as additional topics under Personal connectors, connect Inference hooks, and pull the Activity Feed into your SIEM.
+          sets: [requireHumanReview, additionalTopics, inferenceHooks, activityFeed]
+        - text: Check Claude responds in the pilot channel, and that each tool's request shows in its audit log under Claude's account.
+          kind: process
   toolChatgptWeb:
     - block: employee
       title: Identity and roles
@@ -125,17 +127,19 @@ builds:
           sets: [structuredLogs, platformAuditLogs, deleteTunnel]
   toolCopilotChatGithub:
     - block: employee
-      title: Identity and licences
+      title: Policies first, then licences
       steps:
-        - text: Require SAML, assign Copilot licences to enterprise teams from the IdP, and require approval for fine-grained tokens with a 90-day lifetime.
-          sets: [requireSaml, copilotLicences, fineGrainedPatApproval, patMaxLifetime]
-        - text: Enable Copilot in the cloud for selected organisations, restrict OAuth apps, and turn on enterprise access restrictions at your proxy.
-          sets: [copilotInTheCloud, oauthAppAccessRestrictions, enterpriseAccessRestrictions]
+        - text: Require SAML, require approval for fine-grained tokens with a 90-day lifetime, restrict OAuth apps, and turn on enterprise access restrictions at your proxy.
+          sets: [requireSaml, fineGrainedPatApproval, patMaxLifetime, oauthAppAccessRestrictions, enterpriseAccessRestrictions]
+        - text: Set the Copilot policies (Copilot in the cloud for selected organisations, MCP with allowedMcpServers) and budgets before assigning seats, as GitHub advises.
+          sets: [copilotInTheCloud, mcpServersInCopilot, allowedMcpServers]
+        - text: Then assign Copilot licences to enterprise teams synced from the IdP.
+          sets: [copilotLicences]
     - block: vendor
-      title: Repositories and MCP
+      title: Repositories
       steps:
-        - text: Set base permissions to none, require a pull request on the default branch, and enable MCP with allowedMcpServers.
-          sets: [baseRepositoryPermissions, requirePullRequest, mcpServersInCopilot, allowedMcpServers]
+        - text: Set base permissions to none and require a pull request on the default branch.
+          sets: [baseRepositoryPermissions, requirePullRequest]
     - block: orgData
       title: Classification and exclusions
       steps:
