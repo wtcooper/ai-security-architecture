@@ -1,0 +1,137 @@
+# Enable as a playbook for Agent federation (A2A). Rules: data/playbook/README.md.
+# Each build follows the platform's mapped path (data/clouds/) and the vendor pages it names.
+pattern: archAgentFederation
+verified: "2026-12-23"
+builds:
+  cloudAws:mapped:
+    - block: authServer
+      title: Authorization server
+      steps:
+        - text: Create a Cognito user pool with a resource server for the agent, and one app client per peer agent with the client credentials grant.
+          sets: [cognitoResourceBinding, cognitoM2mClients]
+        - text: Federate staff sign-in through IAM Identity Center, assigned by group.
+          sets: [idcAppAssignment]
+    - block: harness
+      title: Your agent on AgentCore Runtime
+      steps:
+        - text: Deploy the agent to AgentCore Runtime with its own execution role and a JWT inbound authorizer on the Cognito pool.
+          sets: [runtimeExecutionRole, runtimeInboundJwt]
+        - text: Get outbound tokens for peers from AgentCore Identity with the client credentials flow.
+          sets: [identityClientCredentials]
+    - block: localTools
+      title: Native tools and memory
+      steps:
+        - text: Keep task context in AgentCore Memory with a 30-day raw-event expiry.
+          sets: [memoryEventExpiry]
+    - block: gateway
+      title: AI gateway (AgentCore Gateway)
+      steps:
+        - text: Create an AgentCore Gateway with a CUSTOM_JWT authorizer, and add each peer agent as an HTTP passthrough target.
+          sets: [gatewayInboundJwt]
+        - text: In a gateway interceptor, verify each peer's Agent Card signature against its pinned key and hash.
+          sets: [a2aCardVerification]
+        - text: Attach a policy engine in ENFORCE with prompt-attack, content and sensitive-information guardrails on every peer exchange.
+          sets: [policyEngineEnforce, policyGuardrailPromptAttack, policyGuardrailOutput]
+        - text: Set rate limits per peer.
+          sets: [gatewayRateLimits]
+        - text: Exchange the user's token on-behalf-of for each peer call.
+          sets: [gatewayOboExchange]
+  cloudAzure:mapped:
+    - block: authServer
+      title: Authorization server (Microsoft Entra ID)
+      steps:
+        - text: Give the agent an Entra agent identity with certificate credentials, and app roles that each peer is assigned.
+          sets: [entraAgentIdentity, entraCertificateCredentials, entraAppRoles, entraAssignmentRequired]
+    - block: harness
+      title: Your agent on Container Apps
+      steps:
+        - text: Host the agent with Microsoft Agent Framework's A2A server on Container Apps, keyless to Foundry.
+          sets: [foundryDisableLocalAuth, appServiceRequireAuth]
+        - text: Build each peer client only from the card held in your registry, and call peers on-behalf-of the user.
+          sets: [agentCardPinning, entraAgentObo]
+        - text: Send traces to Application Insights through OpenTelemetry.
+          sets: [appInsightsOtel]
+    - block: localTools
+      title: Native tools and memory
+      steps:
+        - text: Keep task context in Cosmos DB with a 30-day time-to-live.
+          sets: [cosmosConversationTtl]
+    - block: gateway
+      title: AI gateway (API Management)
+      steps:
+        - text: Add each agent as an A2A agent API in API Management with validate-azure-ad-token checking the peer's identity and role.
+          sets: [apimA2aApis, apimValidateToken]
+        - text: Redact PII on A2A payloads, add llm-content-safety shield-prompt, and a quota-by-key per peer.
+          sets: [a2aPayloadRedaction, apimContentSafety, apimQuotaByKey]
+        - text: Use credential manager for outbound credentials to partner agents.
+          sets: [apimCredentialManager]
+  cloudGcp:mapped:
+    - block: harness
+      title: Your agent on Cloud Run
+      steps:
+        - text: Deploy the agent to Cloud Run as an A2A agent with an agent identity and no unauthenticated access.
+          sets: [cloudRunServiceIdentity]
+        - text: Call peers with ID tokens for your service account, never forwarding the caller's token.
+          sets: [serviceAccountIdTokens, noTokenPassthrough]
+        - text: Verify each peer's signed Agent Card against its pinned key before sending a task.
+          sets: [agentCardSignatures]
+        - text: Export ADK traces to Cloud Trace.
+          sets: [adkCloudTrace]
+      code:
+        - lang: cli
+          label: Deploy the A2A agent
+          url: https://docs.cloud.google.com/run/docs/deploy-a2a-agents
+          text: |-
+            gcloud beta run deploy a2a-agent \
+              --port=8080 --source="." \
+              --no-allow-unauthenticated \
+              --region=REGION --project=PROJECT_ID \
+              --functional-type=agent \
+              --identity-type=agent-identity
+    - block: localTools
+      title: Native tools and memory
+      steps:
+        - text: Keep task context in Agent Platform Sessions with a 30-day TTL.
+          sets: [sessionsTtl]
+    - block: gateway
+      title: AI gateway (Apigee)
+      steps:
+        - text: Front the agent with an Apigee A2A proxy, granting Cloud Run Invoker to the proxy alone.
+          sets: [gatewayOnlyInvoker]
+        - text: Authorise each request per skill, and set a quota per peer app.
+          sets: [a2aSkillAuthorization, apigeeQuota]
+        - text: Screen prompts and responses with Model Armor, with floor settings on.
+          sets: [modelArmorSanitizeApi, modelArmorFloorSettings]
+  cloudOnPrem:mapped:
+    - block: authServer
+      title: Authorization server (Keycloak)
+      steps:
+        - text: Create a Keycloak client per peer with signed-JWT client authentication, audience and scopes, and short token lifetimes.
+          sets: [keycloakClientScopes, keycloakClientSignedJwt, keycloakTokenLifetimes, keycloakGroupsAccess]
+        - text: Exchange the user's token for one scoped to each peer.
+          sets: [keycloakTokenExchange]
+    - block: harness
+      title: Your agent on Kubernetes
+      steps:
+        - text: Sign your own Agent Card with a key held in Vault transit, and verify every peer's card signature and pinned hash on every task.
+          sets: [vaultTransitKeys, a2aCardSignaturePin]
+        - text: Cap stream time, artefact size, retries and sub-tasks per peer task.
+          sets: [a2aTaskLimits]
+    - block: localTools
+      title: Native tools and memory
+      steps:
+        - text: Screen artefacts with the gateway's apply_guardrail before they are stored or sent.
+          sets: [litellmApplyGuardrail]
+        - text: Keep task state in PostgreSQL with row security, and in Valkey with one ACL user per service.
+          sets: [postgresRowSecurity, valkeyAclPerService]
+    - block: gateway
+      title: AI gateway (LiteLLM Agent Gateway)
+      steps:
+        - text: Register each peer agent in LiteLLM's agent registry, default-deny agent access, and allow each key only its agents.
+          sets: [litellmAgentRegistry, litellmAgentAccess, litellmVirtualKeys]
+        - text: Set session limits and budgets per agent.
+          sets: [litellmAgentSessionLimits, litellmBudgetsRateLimits]
+        - text: Turn on guardrails in pre_call and Presidio masking on output.
+          sets: [litellmGuardrailsInput, litellmGuardrailsOutput]
+        - text: Propagate a trace id across agents and send traces to Langfuse.
+          sets: [litellmAgentTraceId, langfuseTracing]

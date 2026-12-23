@@ -1,0 +1,138 @@
+# Enable as a playbook for the Agent sandbox (RL environments and evals). Rules: data/playbook/README.md.
+# Each build follows the platform's mapped path (data/clouds/) and the vendor pages it names.
+pattern: archAgentSandbox
+verified: "2026-12-23"
+builds:
+  cloudAws:mapped:
+    - block: registry
+      title: Private package registry
+      steps:
+        - text: Create a CodeArtifact repository with an upstream to the public registries, and grant read to the sandbox role only.
+          sets: [codeArtifactRepoPolicy, codeArtifactOrigin]
+    - block: inference
+      title: Inference runtime
+      steps:
+        - text: Serve the policy model with vLLM on SageMaker HyperPod, reading weights from an S3 bucket whose policy admits only the serving role.
+          sets: [s3ModelBucketPolicy, eksPodIdentity]
+        - text: Allow InvokeEndpoint only to the orchestrator's role.
+          sets: [smInvokeEndpointPolicy]
+    - block: sandbox
+      title: Sandbox (AgentCore Runtime sessions)
+      steps:
+        - text: Deploy the environment to AgentCore Runtime and start a new runtime session per episode, so each gets a fresh microVM.
+          sets: [runtimeIsolatedSessions, runtimeExecutionRole]
+        - text: Put the runtime in VPC mode on private subnets with outbound through Network Firewall and Route 53 Resolver DNS Firewall.
+          sets: [runtimeVpcMode, networkFirewallDomains, dnsFirewall]
+    - block: graders
+      title: Graders
+      steps:
+        - text: Run graders on their own SageMaker endpoints in an account the sandbox can't reach, and hand them each episode's end state through the orchestrator.
+    - block: orchestrator
+      title: Orchestrator
+      steps:
+        - text: Start, watch and stop sessions from the orchestrator, with observability on and StopRuntimeSession ready for a runaway episode.
+          sets: [agentCoreObservability, runtimeStopSession]
+  cloudAzure:mapped:
+    - block: registry
+      title: Private package registry
+      steps:
+        - text: Create an Azure Artifacts feed with upstream sources, and grant Feed Reader to the sandbox identity only.
+          sets: [artifactsFeedReader, artifactsUpstream]
+    - block: inference
+      title: Inference runtime
+      steps:
+        - text: Serve the policy model with vLLM on a tainted AKS GPU node pool, with shared-key access off on the weights storage account.
+          sets: [aksGpuNodeTaints, storageSharedKeyAccess]
+    - block: sandbox
+      title: Sandbox (AKS Pod Sandboxing)
+      steps:
+        - text: Add an Azure Linux node pool with the KataVmIsolation workload runtime and run one pod per episode on it.
+          sets: [aksPodSandboxing]
+        - text: Use Azure CNI Powered by Cilium with default-deny network policy, FQDN filtering, and outbound through Azure Firewall.
+          sets: [aksNetworkPolicy, aksFqdnFiltering, aksFirewallEgress]
+        - text: Block pod access to the instance metadata service and use workload identity.
+          sets: [aksImdsRestriction, aksWorkloadIdentity]
+      code:
+        - lang: cli
+          label: Add a Kata (Pod Sandboxing) node pool
+          url: https://learn.microsoft.com/en-us/azure/aks/use-pod-sandboxing
+          text: |-
+            az aks nodepool add \
+              --cluster-name <cluster> --resource-group <rg> \
+              --name sandbox --os-sku AzureLinux \
+              --workload-runtime KataVmIsolation \
+              --node-vm-size <vm-size-with-nested-virtualisation> \
+              --node-taints sandbox=true:NoSchedule
+    - block: graders
+      title: Graders
+      steps:
+        - text: Run graders on a separate node pool the sandboxes can't reach, and hand them each episode's end state through the orchestrator.
+    - block: orchestrator
+      title: Orchestrator
+      steps:
+        - text: Drive episodes from the orchestrator with Entra ID authorisation on the cluster, container logs on, and an alert that stops runaway pods.
+          sets: [aksEntraIdAuthorisation, aksContainerLogs, monitorAutoStop]
+  cloudGcp:mapped:
+    - block: registry
+      title: Private package registry
+      steps:
+        - text: Create Artifact Registry remote and virtual repositories with upstream priority, and grant Reader on the virtual repository only.
+          sets: [arVirtualRepoPriority, arReaderOnly, arPackageScanning]
+    - block: inference
+      title: Inference runtime
+      steps:
+        - text: Serve the policy model with vLLM on a GKE GPU node pool, reading weights from a bucket with uniform access.
+          sets: [gcsUniformAccess]
+    - block: sandbox
+      title: Sandbox (Agent Sandbox on GKE)
+      steps:
+        - text: Create a GKE Sandbox node pool per trust group, tainted, and install Agent Sandbox with its recommended security policy.
+          sets: [gkeSandbox, workloadSeparation, agentSandboxPolicy]
+        - text: Give each episode a fresh sandbox; never recycle one in place across tasks.
+          sets: [sandboxFreshPerTask]
+        - text: Turn on Dataplane V2 network policy with default deny, and allow named egress with FQDN network policies.
+          sets: [gkeNetworkPolicy, fqdnNetworkPolicy]
+        - text: Use Workload Identity Federation for GKE and Google Groups for RBAC.
+          sets: [workloadIdentityGke, gkeGoogleGroupsRbac]
+    - block: graders
+      title: Graders
+      steps:
+        - text: Run graders on a separate node pool the sandboxes can't reach, and hand them each episode's end state through the orchestrator.
+    - block: orchestrator
+      title: Orchestrator
+      steps:
+        - text: Drive episodes from the orchestrator, logging to a locked log bucket, with an automatic stop for runaway runs.
+          sets: [lockedLogBucket, runAutoStop]
+  cloudOnPrem:mapped:
+    - block: registry
+      title: Private package registry
+      steps:
+        - text: Mirror only approved packages into Pulp or Nexus, and require hashes on every install.
+          sets: [pulpSyncAllowlist, nexusProxyAllowlist, pipRequireHashes]
+    - block: inference
+      title: Inference runtime
+      steps:
+        - text: Serve the policy model with vLLM behind an API key, with LoRA loading at runtime off.
+          sets: [vllmApiKey]
+        - text: Give each run a credential scoped to its own bucket prefix through Ceph STS web identity and bucket policies.
+          sets: [cephRgwStsWebIdentity, objectStoreBucketPolicy]
+    - block: sandbox
+      title: Sandbox (agent-sandbox)
+      steps:
+        - text: Install agent-sandbox with a Kata Containers or gVisor RuntimeClass on dedicated, tainted nodes with the static CPU manager.
+          sets: [k8sRuntimeClassSandbox, k8sDedicatedNodeTaints, k8sCpuManagerStatic]
+        - text: Define a SandboxTemplate under Pod Security Restricted, and claim one Sandbox per episode, deleted at its time limit.
+          sets: [agentSandboxTemplate, k8sPodSecurityRestricted, agentSandboxShutdown]
+        - text: Apply default-deny NetworkPolicy, Cilium host firewall and toFQDNs egress, with web traffic through Squid.
+          sets: [k8sNetworkPolicyDefaultDeny, ciliumHostFirewall, ciliumFqdnEgress, egressProxyAllowlist]
+    - block: graders
+      title: Graders
+      steps:
+        - text: Run graders on nodes the sandboxes can't reach, and hand them each episode's end state through the orchestrator.
+    - block: orchestrator
+      title: Orchestrator
+      steps:
+        - text: Give the orchestrator least-privilege RBAC and short-lived service account tokens.
+          sets: [k8sRbacLeastPrivilege, k8sServiceAccountTokens]
+        - text: Watch sandboxes with Tetragon tracing policies and Kubernetes audit logging.
+          sets: [tetragonTracingPolicy, k8sAuditLogging]

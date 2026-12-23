@@ -1,0 +1,163 @@
+# Enable as a playbook for the AI software factory. Rules: data/playbook/README.md.
+# Each build follows the platform's mapped path (data/clouds/) and the vendor pages it names.
+pattern: archSoftwareFactory
+verified: "2026-12-23"
+builds:
+  cloudAws:mapped:
+    - block: appTenant
+      title: An account per app
+      steps:
+        - text: Vend one AWS account per generated app with an Account Factory Customization blueprint, tagged with owner, data and end date.
+          sets: [accountPerAppBlueprint, appAccountTags]
+        - text: Apply an SCP to the generated-apps OU so only the pipeline deploys, and to the factory OU so agents can't deploy, approve or call models directly.
+          sets: [appOuGuardrailScp, agentRoleNoDeployScp]
+    - block: sourceControl
+      title: Source control
+      steps:
+        - text: Give the factory agent a GitHub App token scoped to the app's repository and the permissions it needs.
+          sets: [githubAgentAppToken]
+        - text: Add a ruleset on the default branch requiring a pull request and passing checks, with push protection on.
+          sets: [githubDefaultBranchRuleset, githubPushProtection]
+    - block: harness
+      title: Build agent on AgentCore Runtime
+      steps:
+        - text: Run each build in its own AgentCore Runtime session with a maximum lifetime, in VPC mode behind Network Firewall.
+          sets: [buildSessionPerTask, runtimeVpcMode, networkFirewallDomains]
+    - block: intake
+      title: Intake
+      steps:
+        - text: Screen every request and attached document with a Bedrock guardrail's prompt-attack filter before the agent sees it.
+          sets: [intakePromptAttackFilter]
+    - block: pipeline
+      title: Build and deploy pipeline
+      steps:
+        - text: Build with CodeBuild using a buildspec defined in the project in the tooling account, not in the repository.
+          sets: [codeBuildProjectBuildspec]
+        - text: Activate a CloudFormation Guard Hook in fail mode in every app account.
+          sets: [cfnGuardHookBaseline]
+        - text: Add a manual approval action in CodePipeline that only the app owner can answer.
+          sets: [codePipelineOwnerApproval]
+    - block: appHosting
+      title: App hosting
+      steps:
+        - text: Run the app on ECS on Fargate behind an ALB that signs users in, with secrets from Secrets Manager by valueFrom.
+          sets: [albAuthenticate, ecsSecretsValueFrom]
+        - text: Reach enterprise data only through connectors behind VPC Lattice that filter by the user's entitlements.
+          sets: [connectorEntitlementFilter, latticeConnectorAuthPolicy]
+        - text: Restrict the app's data store to its own VPC endpoint and KMS key.
+          sets: [appStoreEndpointPolicy]
+  cloudAzure:mapped:
+    - block: appTenant
+      title: A subscription per app
+      steps:
+        - text: Vend one subscription per generated app, with Container Apps policies and a required owner and end-date tag.
+          sets: [appSubscriptionPerApp, policyContainerAppsBaseline, policyRequireTagRg]
+    - block: sourceControl
+      title: Source control
+      steps:
+        - text: Scope the factory GitHub App's installation token to the app's repository and permissions.
+          sets: [ghAppInstallationTokenScope]
+        - text: Add a default-branch ruleset and a push ruleset that blocks changes to workflow files, with push protection on.
+          sets: [ghDefaultBranchRuleset, ghPushRulesetWorkflowPaths, ghPushProtection]
+    - block: harness
+      title: Build agent in Container Apps Sandboxes
+      steps:
+        - text: Start one Container Apps sandbox per build from a Container Apps job, deleted after, with egress denied by default.
+          sets: [sandboxPerBuild, sandboxEgressPolicy]
+        - text: Route the environment through Azure Firewall, and reach models through API Management with validate-azure-ad-token.
+          sets: [firewallEgress, apimValidateToken]
+    - block: intake
+      title: Intake
+      steps:
+        - text: Screen requests and documents with a Foundry guardrail's document attack control.
+          sets: [foundryDocumentAttackGuardrail]
+    - block: pipeline
+      title: Build and deploy pipeline
+      steps:
+        - text: Build with GitHub Actions, scanning IaC with Microsoft Security DevOps, and deploy with a federated identity.
+          sets: [msdoIacScan, deployIdentityFederated]
+        - text: Require a reviewer other than the author on the production environment.
+          sets: [ghEnvRequiredReviewers]
+    - block: appHosting
+      title: App hosting
+      steps:
+        - text: Run the app in its own Container Apps environment with built-in authentication and Key Vault secrets.
+          sets: [appContainerAppsRequireAuth, containerAppsKeyVaultSecrets]
+        - text: Reach enterprise data through API Management connector APIs that accept only the app's client ID.
+          sets: [apimConnectorClientIds]
+  cloudGcp:mapped:
+    - block: appTenant
+      title: A project per app
+      steps:
+        - text: Create one project per generated app under an apps folder, with organisation policies requiring invoker IAM and allowed members.
+          sets: [projectPerApp, appsFolderPolicies]
+        - text: Register each app in App Hub with its owner, environment and criticality.
+          sets: [appHubRegistry]
+    - block: sourceControl
+      title: Source control
+      steps:
+        - text: Grant the agent a custom role on the app's Secure Source Manager repository, and a branch rule requiring a pull request and checks.
+          sets: [agentRepoCustomRole, ssmBranchRule]
+    - block: harness
+      title: Build agent in Cloud Run sandboxes
+      steps:
+        - text: Run each build as a Cloud Run job in a sandbox, allowing egress only for installs, through Secure Web Proxy.
+          sets: [buildSandboxFlags, swpEgress]
+    - block: intake
+      title: Intake
+      steps:
+        - text: Screen requests and documents with Model Armor before the agent sees them.
+          sets: [modelArmorDocumentScreening]
+    - block: pipeline
+      title: Build and deploy pipeline
+      steps:
+        - text: Build on a Cloud Build private pool from a webhook trigger with an inline build configuration.
+          sets: [buildTriggerInlineConfig]
+        - text: Deploy previews as tagged revisions with no traffic in a preview project, with Direct VPC egress firewalled.
+          sets: [previewProjectTags, cloudRunDirectVpcFirewall]
+        - text: Release with Cloud Deploy, requiring approval from the app owner.
+          sets: [deployRequireApproval]
+    - block: appHosting
+      title: App hosting
+      steps:
+        - text: Run the app on Cloud Run with IAP, and its database on Cloud SQL with CMEK.
+          sets: [iapCloudRun, cloudSqlCmek]
+        - text: Reach enterprise data through Apigee connector proxies with invoke access per deployment.
+          sets: [apigeeDeploymentInvoke]
+  cloudOnPrem:mapped:
+    - block: appTenant
+      title: A namespace per app
+      steps:
+        - text: Create a namespace per app with a Kyverno baseline policy, registered in Backstage with its owner and end date.
+          sets: [kyvernoAppBaseline, backstageAppRegister]
+    - block: sourceControl
+      title: Source control
+      steps:
+        - text: Give the agent a project access token with the least role and scopes, and protect the default branch with pipelines required to succeed.
+          sets: [gitlabAgentProjectToken, gitlabProtectedBranch]
+        - text: Keep the CI configuration in another project the agent can't write.
+          sets: [gitlabExternalCiConfig]
+    - block: harness
+      title: Build agent in agent-sandbox
+      steps:
+        - text: Claim a Sandbox per build from a SandboxTemplate on gVisor or Kata, deleted when the build ends.
+          sets: [agentSandboxTemplate, k8sRuntimeClassSandbox, sandboxClaimLifecycle]
+        - text: Apply default-deny NetworkPolicy and install packages only through Nexus.
+          sets: [k8sNetworkPolicyDefaultDeny, nexusProxyAllowlist]
+    - block: intake
+      title: Intake
+      steps:
+        - text: Screen every request and document with the gateway's apply_guardrail before the agent sees it.
+          sets: [litellmApplyGuardrail]
+    - block: pipeline
+      title: Build and deploy pipeline
+      steps:
+        - text: Build in GitLab CI on Kubernetes runners, and deploy with an Argo CD AppProject per app that impersonates its own service account.
+          sets: [argocdAppProject]
+        - text: Sync to production manually, with the sync action granted only to the app's owner.
+          sets: [argocdOwnerSync]
+    - block: appHosting
+      title: App hosting
+      steps:
+        - text: Run the app with Argo Rollouts behind Envoy Gateway with OIDC sign-in, and its database as a CloudNativePG cluster on encrypted storage.
+          sets: [envoyGatewayOidcDefault, cnpgAppDatabase]

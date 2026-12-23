@@ -1,6 +1,6 @@
 # Enable as a playbook for Self-hosted model inference. Rules: data/playbook/README.md.
 pattern: archSelfHostedInference
-verified: "2026-12-21"
+verified: "2026-12-23"
 targets:
   cloudGcp:
     - host: agentPlatformEndpoints
@@ -352,6 +352,71 @@ builds:
         - text: Point applications at the gateway; they have no network path to vLLM.
 
 # Step 3: this pattern's steps for a shared service replace the defaults in enterprise.yaml.
+  cloudAws:mapped:
+    - block: storage
+      title: Model weights
+      steps:
+        - text: Create an S3 bucket for approved weights with a bucket policy that admits only the intake pipeline to write and the serving pods to read.
+          sets: [s3ModelBucketPolicy, guardDutyS3Malware]
+        - text: Give the serving pods access through an EKS Pod Identity association, not node roles.
+          sets: [eksPodIdentity]
+        - text: Check the release digest before a version is promoted.
+          sets: [releaseDigestCheck]
+    - block: runtime
+      title: GPU nodes
+      steps:
+        - text: Create GPU node groups or Karpenter NodePools with a taint, so only the serving pods schedule there.
+          sets: [eksGpuTaints]
+        - text: Turn on the VPC CNI network policy agent with a cluster-wide policy that admits only the gateway to the serving pods.
+          sets: [eksNetworkPolicy]
+    - block: api
+      title: Serving container (vLLM)
+      steps:
+        - text: Deploy vLLM from a pinned, scanned image behind an internal Network Load Balancer, with an API key from Secrets Manager.
+          sets: [vllmApiKey, secretsRotation, ecrEnhancedScanning]
+    - block: gateway
+      title: AI gateway (AgentCore Gateway)
+      steps:
+        - text: Add vLLM as an inference target on an AgentCore Gateway with a CUSTOM_JWT authorizer, reached through interface VPC endpoints.
+          sets: [gatewayInboundJwt, agentCoreInterfaceEndpoints]
+        - text: Set a per-tenant cache_salt in a REQUEST interceptor, and tokens-per-minute limits per caller.
+          sets: [vllmCacheSalt, gatewayRateLimits]
+        - text: Add content and sensitive-information guardrails in policies.
+          sets: [policyGuardrailOutput]
+  cloudAzure:mapped:
+    - block: storage
+      title: Model weights
+      steps:
+        - text: Keep approved weights in a storage account with shared-key access off and Defender malware scanning on.
+          sets: [storageSharedKeyAccess, defenderMalwareScanning]
+        - text: Verify each model's digest at load against the serving record.
+          sets: [modelLoadVerification, servingModelRecord]
+    - block: runtime
+      title: GPU nodes (KAITO)
+      steps:
+        - text: Turn on the AI toolchain operator add-on, and add tainted GPU node pools for serving.
+          sets: [aksGpuNodeTaints]
+        - text: Use Azure CNI Powered by Cilium with a default-deny network policy that admits only the gateway.
+          sets: [aksNetworkPolicy]
+      code:
+        - lang: cli
+          label: Turn on the AI toolchain operator
+          url: https://learn.microsoft.com/en-us/azure/aks/ai-toolchain-operator
+          text: |-
+            az aks update --name <cluster> --resource-group <rg> \
+              --enable-ai-toolchain-operator --enable-oidc-issuer
+    - block: api
+      title: Serving container (vLLM)
+      steps:
+        - text: Expose vLLM on an internal load balancer only, with runtime LoRA loading off.
+          sets: [aksInternalLoadBalancer, vllmRuntimeLora]
+    - block: gateway
+      title: AI gateway (API Management)
+      steps:
+        - text: Deploy API Management in internal VNet mode and import vLLM as a language model API with validate-azure-ad-token.
+          sets: [apimInternalVnet, apimValidateToken]
+        - text: Overwrite cache_salt per tenant with set-body, and add rate-limit-by-key and llm-content-safety on completions.
+          sets: [vllmCacheSalt, apimRateLimitByKey, apimContentSafetyCompletions]
 enterprise:
   govIdentity:
     - kind: technology

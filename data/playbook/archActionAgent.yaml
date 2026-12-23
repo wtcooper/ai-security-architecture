@@ -1,0 +1,214 @@
+# Enable as a playbook for the Single agent workflow. Rules: data/playbook/README.md.
+# Each build follows the platform's mapped path (data/clouds/) and the vendor pages it names.
+pattern: archActionAgent
+verified: "2026-12-23"
+builds:
+  cloudAws:mapped:
+    - block: stateRetrieval
+      title: Case state and knowledge
+      steps:
+        - text: Create an AgentCore Memory resource keyed by case id, with a 30-day raw-event expiry and a record expiry on every long-term strategy.
+          sets: [memoryEventExpiry]
+        - text: Create a Bedrock knowledge base for the policies the agent applies, and filter every Retrieve call on the case's tenant and access group.
+          sets: [kbMetadataFilter]
+        - text: Run the contextual grounding check on decisions drawn from retrieval.
+          sets: [guardrailGrounding]
+    - block: internalTools
+      title: Action catalogue
+      steps:
+        - text: Write each action as a Lambda function that validates its input and has a compensating action, and nothing else.
+        - text: In the agent, raise an interrupt before every consequential action and send it to an operator queue.
+          sets: [strandsInterrupts]
+    - block: gateway
+      title: AI gateway (AgentCore Gateway)
+      steps:
+        - text: Create an AgentCore Gateway with a CUSTOM_JWT inbound authorizer that admits only this agent.
+          sets: [gatewayInboundJwt]
+        - text: Add each action Lambda as a target with its inline tool schema, and each MCP server with a static schema from its reviewed release.
+          sets: [gatewayMcpToolSchema]
+        - text: Attach a policy engine with per-action and per-argument Cedar policies and the prompt-attack guardrail, proven in LOG_ONLY, then ENFORCE.
+          sets: [policyEngineEnforce, policyGuardrailPromptAttack]
+        - text: Set requests-per-minute limits on each action and tokens-per-minute on inference targets.
+          sets: [gatewayRateLimits]
+      code:
+        - lang: cli
+          label: Gateway with JWT auth and a Lambda target (AgentCore CLI)
+          url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-quick-start.html
+          text: |-
+            agentcore add gateway \
+              --name ActionGateway \
+              --authorizer-type CUSTOM_JWT \
+              --authorizer-configuration '{
+                "customJwtAuthorizer": {
+                  "discoveryUrl": "https://cognito-idp.<region>.amazonaws.com/<POOL_ID>/.well-known/openid-configuration",
+                  "allowedClients": ["<AGENT_CLIENT_ID>"]
+                }
+              }'
+            agentcore add gateway-target \
+              --gateway ActionGateway \
+              --target-configuration '{
+                "name": "ApproveRefund",
+                "targetType": "lambdaFunctionArn",
+                "lambdaFunctionArn": {
+                  "lambdaArn": "<ACTION_LAMBDA_ARN>",
+                  "toolSchemaFile": "tools.json"
+                }
+              }'
+            agentcore deploy
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Run any model-written code in a custom AgentCore Code Interpreter in Sandbox mode.
+          sets: [codeInterpreterSandbox]
+        - text: Put the runtime in VPC mode on private subnets, with outbound through Network Firewall and an allow list of the hosts the actions need.
+          sets: [runtimeVpcMode, networkFirewallDomains]
+    - block: planner
+      title: Agent on AgentCore Runtime
+      steps:
+        - text: Create the agent project with the AgentCore CLI and give the runtime its own execution role and a resource policy that admits only the event source.
+          sets: [runtimeExecutionRole, runtimeResourcePolicy]
+        - text: Build and deploy with the AgentCore CLI, then replay one recorded case to check its decision.
+    - block: events
+      title: Trigger
+      steps:
+        - text: Start each case from an EventBridge rule or schedule that invokes the agent runtime with the case id as the session.
+  cloudAzure:mapped:
+    - block: stateRetrieval
+      title: Case state and knowledge
+      steps:
+        - text: Create an Azure Cosmos DB container for case state with a 30-day default time-to-live.
+          sets: [cosmosConversationTtl]
+        - text: Index the policies the agent applies in Foundry IQ (Azure AI Search) with permission filter fields.
+          sets: [searchDocumentAccess]
+        - text: Call groundedness detection on decisions drawn from retrieval.
+          sets: [groundednessDetection]
+    - block: internalTools
+      title: Action catalogue
+      steps:
+        - text: Publish each action as an API or MCP tool that validates its input and has a compensating action.
+        - text: Mark every consequential action as approval-required and route the request to an operator work queue.
+          sets: [agentOperatorApproval]
+    - block: gateway
+      title: AI gateway (API Management)
+      steps:
+        - text: Expose the actions only as MCP servers in API Management, with validate-azure-ad-token requiring the agent's identity and role.
+          sets: [apimMcpServers, apimValidateToken]
+        - text: Add rate-limit-by-key per client and tenant on the MCP servers.
+          sets: [apimRateLimitByKey]
+        - text: Import the model deployment as a model API with llm-content-safety shield-prompt and an llm-token-limit.
+          sets: [apimContentSafety, apimTokenLimit]
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Run model-written code in a dynamic sessions pool with egress disabled.
+          sets: [sessionPoolEgress]
+        - text: Route the agent subnet through Azure Firewall with application rules for the hosts the actions need.
+          sets: [firewallEgress]
+    - block: planner
+      title: Agent on Container Apps
+      steps:
+        - text: Build the agent with Microsoft Agent Framework and deploy it to Container Apps with a managed identity and keyless access to Foundry.
+          sets: [agentManagedIdentity, foundryDisableLocalAuth]
+        - text: Send traces to Application Insights through OpenTelemetry.
+          sets: [appInsightsOtel]
+    - block: events
+      title: Trigger
+      steps:
+        - text: Start each case from an Azure Service Bus queue with local auth disabled, and grant Data Sender only to the systems that raise cases.
+          sets: [serviceBusDisableLocalAuth, serviceBusSenderRole]
+  cloudGcp:mapped:
+    - block: stateRetrieval
+      title: Case state and knowledge
+      steps:
+        - text: Keep case state in Firestore with a 30-day TTL policy.
+          sets: [firestoreTtl]
+        - text: Index the policies the agent applies in an Agent Search data store with access control from your identity provider.
+          sets: [agentSearchAccessControl]
+        - text: Call the check grounding API on decisions drawn from retrieval.
+          sets: [checkGrounding]
+    - block: internalTools
+      title: Action catalogue
+      steps:
+        - text: Deploy each action as an MCP server on Cloud Run that validates its input and has a compensating action.
+        - text: Call request_confirmation on high-value actions and answer it from an operator queue.
+          sets: [adkRemoteConfirmation]
+    - block: gateway
+      title: AI gateway (Apigee)
+      steps:
+        - text: Front each MCP server with an Apigee proxy, with one API product per agent listing its tools, and SpikeArrest per client.
+          sets: [apigeeMcpDiscoveryProxy, apigeeMcpToolAccess, apigeeSpikeArrest]
+        - text: Screen model calls with SanitizeUserPrompt and Model Armor floor settings, under an LLMTokenQuota.
+          sets: [apigeeSanitizeUserPrompt, modelArmorFloorSettings, apigeeLlmTokenQuota]
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Run model-written code in an Agent Platform Code Execution sandbox.
+          sets: [codeExecutionSandbox]
+        - text: Route all egress through Secure Web Proxy with a URL list, and restrict grounding with Google Search by organisation policy.
+          sets: [swpEgress, groundingSourcesConstraint]
+    - block: planner
+      title: Agent on Cloud Run
+      steps:
+        - text: Build the agent with ADK and deploy it to Cloud Run with its own service account and no unauthenticated access.
+          sets: [cloudRunServiceIdentity]
+        - text: Export ADK traces to Cloud Trace.
+          sets: [adkCloudTrace]
+      code:
+        - lang: cli
+          label: Deploy the agent from source
+          url: https://docs.cloud.google.com/sdk/gcloud/reference/run/deploy
+          text: |-
+            gcloud run deploy action-agent \
+              --source . --region=REGION \
+              --service-account=action-agent@PROJECT.iam.gserviceaccount.com \
+              --no-allow-unauthenticated --ingress=internal
+    - block: events
+      title: Trigger
+      steps:
+        - text: Start each case from a Pub/Sub push subscription that authenticates with an OIDC token from its own service account.
+          sets: [pubsubPushAuth]
+  cloudOnPrem:mapped:
+    - block: stateRetrieval
+      title: Case state and knowledge
+      steps:
+        - text: Keep case state in PostgreSQL with row security forced on every table, and in Valkey with one ACL user per service.
+          sets: [postgresRowSecurity, valkeyAclPerService]
+        - text: Scan each policy chunk with LLM Guard before it is indexed in pgvector.
+          sets: [ingestScanBeforeIndex]
+    - block: internalTools
+      title: Action catalogue
+      steps:
+        - text: Write each action as a service that validates its input and has a compensating action, using short-lived database credentials from Vault.
+          sets: [vaultDynamicSecrets]
+        - text: Run each case as a Temporal workflow that waits for an approval Signal before a consequential write.
+          sets: [temporalApprovalSignal, temporalAuthorizer]
+    - block: gateway
+      title: AI gateway (LiteLLM Proxy)
+      steps:
+        - text: Install LiteLLM Proxy with Helm, and issue the agent a virtual key with budgets, rate limits and session limits.
+          sets: [litellmVirtualKeys, litellmBudgetsRateLimits, litellmAgentSessionLimits]
+        - text: Register each action service under mcp_servers with allowed_tools, pin it once reviewed, and check each call against OPA in pre_mcp_call.
+          sets: [litellmMcpGateway, litellmMcpToolAllowlist, litellmMcpPinnedTools, litellmMcpPolicyGuardrail]
+        - text: Turn on default guardrails in pre_call and post_mcp_call.
+          sets: [litellmGuardrailsInput]
+        - text: Issue the agent's Keycloak client only the scopes and audience of the actions it calls.
+          sets: [keycloakClientScopes]
+    - block: localTools
+      title: Native tools and egress
+      steps:
+        - text: Run model-written code in agent-sandbox under gVisor or Kata Containers, one Sandbox per task, deleted at its time limit.
+          sets: [k8sRuntimeClassSandbox, agentSandboxShutdown]
+        - text: Apply default-deny NetworkPolicy in every namespace and allow named egress with Cilium toFQDNs, with web traffic through Squid.
+          sets: [k8sNetworkPolicyDefaultDeny, ciliumFqdnEgress, egressProxyAllowlist]
+    - block: planner
+      title: Agent on Kubernetes
+      steps:
+        - text: Deploy the agent as a Deployment with a projected, short-lived service account token.
+          sets: [k8sServiceAccountTokens]
+        - text: Trace every step to Langfuse.
+          sets: [langfuseTracing]
+    - block: events
+      title: Trigger
+      steps:
+        - text: Start each case from a Kafka topic, with ACLs letting only the case systems write and only the agent read.
+          sets: [kafkaAcls]

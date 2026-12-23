@@ -1,0 +1,131 @@
+# Enable as a playbook for the Training and fine-tuning pipeline. Rules: data/playbook/README.md.
+# Each build follows the platform's mapped path (data/clouds/) and the vendor pages it names.
+pattern: archTrainingPipeline
+verified: "2026-12-23"
+builds:
+  cloudAws:mapped:
+    - block: corpus
+      title: Training corpus
+      steps:
+        - text: Create versioned S3 buckets for the corpus and for candidates, encrypted with a customer-managed KMS key, with bucket policies naming the only roles that may write and read.
+          sets: [s3ModelBucketPolicy, smTrainingKms]
+        - text: Turn on GuardDuty Malware Protection for S3 on the intake bucket.
+          sets: [guardDutyS3Malware]
+    - block: curation
+      title: Curation
+      steps:
+        - text: Run curation as a SageMaker Processing step that detects PII with Amazon Comprehend and writes only filtered records to the corpus.
+          sets: [comprehendPii]
+        - text: Record each dataset, job and model in SageMaker ML Lineage Tracking.
+          sets: [smLineage]
+    - block: trainJob
+      title: Training job
+      steps:
+        - text: Run training as a SageMaker AI training job with network isolation, private subnets and its own execution role.
+          sets: [smNetworkIsolation, smTrainingRole]
+        - text: Install packages only from CodeArtifact.
+          sets: [codeArtifactOrigin]
+    - block: evaluation
+      title: Evaluation gate
+      steps:
+        - text: Add a Processing step that runs the evaluation, and a Condition step that registers the model only if it passes.
+          sets: [smConditionStep]
+        - text: Keep benchmarks and backdoor probes in a bucket the training role can't read.
+    - block: registry
+      title: Model registry
+      steps:
+        - text: Register the candidate in SageMaker Model Registry as PendingManualApproval with a model card, and sign the release with a KMS key.
+          sets: [smModelApproval, smModelCards, kmsReleaseSigning]
+  cloudAzure:mapped:
+    - block: corpus
+      title: Training corpus
+      steps:
+        - text: Keep the corpus as versioned Azure ML data assets on a storage account with shared-key access off and a customer-managed key.
+          sets: [storageSharedKeyAccess, storageCmk, amlDataAssetVersions]
+        - text: Turn on Defender for Storage malware scanning on the intake account.
+          sets: [defenderMalwareScanning]
+    - block: curation
+      title: Curation
+      steps:
+        - text: Run curation as Azure ML pipeline components that filter and redact before writing a new data asset version.
+          sets: [curationFilters]
+    - block: trainJob
+      title: Training job
+      steps:
+        - text: Create the workspace with a managed virtual network in allow-only-approved-outbound mode, and storage and registry reachable only from it.
+          sets: [amlManagedNetwork, amlStorageRegistryInstanceRule]
+        - text: Run training on an Azure ML GPU compute cluster with its own managed identity.
+          sets: [amlComputeIdentity]
+    - block: evaluation
+      title: Evaluation gate
+      steps:
+        - text: Run an evaluation job and the AI Red Teaming Agent on the candidate before it is registered.
+          sets: [foundryRedTeaming]
+        - text: Keep benchmarks and backdoor probes where the training identity can't read them.
+    - block: registry
+      title: Model registry
+      steps:
+        - text: Register the model from the job that produced it, tagged with its evaluation result, and sign the release with a Key Vault key.
+          sets: [amlModelFromJob, amlModelTags, kvSigningCryptoUser]
+  cloudGcp:mapped:
+    - block: corpus
+      title: Training corpus
+      steps:
+        - text: Create versioned Cloud Storage buckets for the corpus and candidates with uniform access and CMEK.
+          sets: [gcsUniformAccess, agentPlatformCmek]
+        - text: Restrict which models may be tuned with the vertexai.allowedModels organisation policy.
+          sets: [allowedModelsConstraint]
+    - block: curation
+      title: Curation
+      steps:
+        - text: Run curation in Dataflow and scan the buckets with Sensitive Data Protection inspection jobs.
+          sets: [sdpInspectionJobs]
+        - text: Record every artefact in the ML Metadata store.
+          sets: [mlMetadataLineage]
+    - block: trainJob
+      title: Training job
+      steps:
+        - text: Run serverless training inside a VPC Service Controls perimeter with a PSC interface, under its own service account.
+          sets: [trainingPerimeterEgress, trainingServiceAccount]
+    - block: evaluation
+      title: Evaluation gate
+      steps:
+        - text: Add a Gen AI evaluation step in front of promotion that stops the pipeline when the candidate fails.
+          sets: [modelEvaluationGate]
+        - text: Scan the model files for unsafe formats before promotion.
+          sets: [modelFormatScan]
+    - block: registry
+      title: Model registry
+      steps:
+        - text: Sign the model at promotion and move the default alias in Model Registry only after the gate passes.
+          sets: [modelSigningAtPromotion, modelVersionAliases]
+  cloudOnPrem:mapped:
+    - block: corpus
+      title: Training corpus
+      steps:
+        - text: Create Ceph buckets for the corpus and candidates with versioning, Object Lock, SSE-KMS and bucket policies.
+          sets: [objectStoreVersioningLock, cephRgwSseKms, objectStoreBucketPolicy]
+        - text: Have each run get a credential for its own prefix through Ceph STS web identity.
+          sets: [cephRgwStsWebIdentity]
+    - block: curation
+      title: Curation
+      steps:
+        - text: Run curation as Kubeflow Pipelines steps that redact with Presidio, and log each dataset to MLflow with its digest.
+          sets: [presidioDatasetRedaction, mlflowDatasetTracking, kfpPipelineRootBucket]
+    - block: trainJob
+      title: Training job
+      steps:
+        - text: Run training with Kubeflow Trainer under its own service account, pulling images through a Harbor proxy cache.
+          sets: [kubeflowTrainJobServiceAccount, harborProxyCache]
+        - text: Apply default-deny NetworkPolicy with Cilium toFQDNs egress, and a sandboxed RuntimeClass for untrusted code.
+          sets: [k8sNetworkPolicyDefaultDeny, ciliumFqdnEgress, k8sRuntimeClassSandbox]
+    - block: evaluation
+      title: Evaluation gate
+      steps:
+        - text: Scan the candidate with garak and ModelScan, and place registration and signing inside a dsl.If on the result.
+          sets: [garakScan, modelScanFiles, kfpConditionGate]
+    - block: registry
+      title: Model registry
+      steps:
+        - text: Sign the model with model signing and register it in MLflow, promoting by stage with permissions per user.
+          sets: [modelSigningSign, mlflowModelRegistryStages, mlflowAuthPermissions]

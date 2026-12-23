@@ -1,0 +1,101 @@
+pattern: archPersonalAgent
+verified: "2026-12-23"
+devices:
+  - { id: macos, label: macOS }
+  - { id: linux, label: Linux }
+  - { id: windows, label: Windows }
+builds:
+  toolOpenclaw:
+    - block: harness
+      title: Install and lock the gateway
+      steps:
+        - text: Install with curl -fsSL https://openclaw.ai/install.sh | bash, then run openclaw onboard --install-daemon.
+          on: [macos, linux]
+        - text: Install inside WSL2, which the vendor calls more stable than native Windows, with the same commands as Linux.
+          on: [windows]
+        - text: Bind the gateway to loopback with token auth and a long generated token, reach it remotely only through Tailscale Serve or an SSH tunnel, and set the Control UI's exact origin.
+          sets: [gatewayBind, gatewayAuthMode, controlUiAllowedOrigins, nodesAutoApproveLocal]
+    - block: sandbox
+      title: Sandbox every agent
+      steps:
+        - text: Set sandbox mode to all with scope agent and Docker network none, allowing bridge only for an agent whose task needs outbound access.
+          sets: [sandboxMode, sandboxScope, sandboxDockerNetwork]
+        - text: Turn on the secret egress proxy with each secret bound to its API host, list only the hosts host-exec work needs, and keep private-network fetches off.
+          sets: [secretEgressProxy, egressAllowedHosts, ssrfPrivateNetwork]
+    - block: toolPlane
+      title: Tools and approvals
+      steps:
+        - text: Use the messaging tools profile, deny automation, gateway, cron and session tools on agents that don't need them, ask before exec, keep files to the workspace, and turn elevated tools off.
+          sets: [toolsProfile, toolsDeny, execMode, fsWorkspaceOnly, elevatedEnabled]
+        - text: Set askFallback to deny, and configure each writing MCP server with --approval prompt.
+          sets: [askFallback, mcpApproval]
+        - text: Exclude external-content hook sessions from memory.
+          sets: [memoryExcludeExternalSources]
+    - block: gateway
+      title: Who can command it
+      steps:
+        - text: Set channels to pairing with only your own sender ids, limit commands to your ids, and turn off bash commands and inline eval.
+          sets: [dmPolicy, allowFrom, commandsAllowFrom, commandsBash, strictInlineEval]
+        - text: Set a run timeout and loop detection, and attach your Bedrock Guardrail where Bedrock is the provider.
+          sets: [runTimeout, loopDetection, bedrockGuardrail]
+    - block: registry
+      title: Plugins and skills
+      steps:
+        - text: Allow only plugin ids you trust and point security.installPolicy at your scanner for skill and plugin installs.
+          sets: [pluginsAllow, installPolicy]
+        - text: Run openclaw security audit --deep after every config change, and fix what it reports.
+          kind: process
+  toolHermes:
+    - block: harness
+      title: Install and pin the managed scope
+      steps:
+        - text: Create /etc/hermes owned by root (0755) and write config.yaml and .env there (0644), pinning the approval and sandbox keys so the user can't change them.
+          on: [macos, linux]
+          sets: [managedScope]
+        - text: Native Windows has no managed default, so run Hermes in WSL2 with /etc/hermes, or set HERMES_MANAGED_DIR in the launch environment to an admin-only folder.
+          on: [windows]
+          sets: [managedScope]
+        - text: Keep the dashboard on 127.0.0.1, reached by SSH tunnel or Tailscale, and leave the API server off unless needed.
+          sets: [dashboardHost, apiServerKey]
+    - block: internalTools
+      title: Approvals
+      steps:
+        - text: Set approvals to manual, and deny for cron and unattended runs. Don't use --yolo.
+          sets: [approvalsMode, approvalsCronMode, approvalsUnattendedMode, yoloMode]
+    - block: sandbox
+      title: Docker terminal and egress
+      steps:
+        - text: Set the terminal backend to docker, not persisted across processes, with no environment forwarded.
+          sets: [terminalBackend, dockerPersistAcrossProcesses, dockerForwardEnv]
+        - text: Run hermes egress setup and start, keep sandbox traffic through it, and add only the extra hosts your tasks need.
+          sets: [egressProxy, dockerNetwork, proxyExtraAllowedHosts]
+    - block: toolPlane
+      title: Writes, memory and tools
+      steps:
+        - text: Require approval for memory and skill writes, deny dangerous command globs, set HERMES_WRITE_SAFE_ROOT to your project directories, and include only the MCP tools and toolsets you use.
+          sets: [memoryWriteApproval, skillsWriteApproval, approvalsDeny, writeSafeRoot, mcpToolsInclude, disabledToolsets]
+    - block: gateway
+      title: Model route, hooks and limits
+      steps:
+        - text: Point model.base_url at your AI gateway, add a fail-closed pre_tool_call policy hook, and leave hooks_auto_accept unset.
+          sets: [modelBaseUrl, preToolCallFailClosed, hooksAutoAccept]
+        - text: Enable only reviewed plugins pinned to a commit SHA, cap max turns, turn on the loop hard stop, and keep delegation depth at 1.
+          sets: [pluginsEnabled, maxTurns, loopHardStop, delegationSpawnDepth]
+    - block: relay
+      title: Redaction and who can message it
+      steps:
+        - text: Turn on secret and PII redaction, list only your own user ids in GATEWAY_ALLOWED_USERS, and pair unknown DMs.
+          sets: [redactSecrets, redactPii, gatewayAllowedUsers, unauthorizedDmBehavior]
+    - block: registry
+      title: Audit
+      steps:
+        - text: Schedule hermes security audit --fail-on high weekly.
+          sets: [securityAudit]
+enterprise:
+  governance:
+    - text: Decide whether personal agents may run on managed devices or touch work accounts at all, and publish that as policy.
+    - text: Where they are allowed, require a dedicated machine or VM, a named owner, and an entry in the AI inventory.
+    - text: Review the agent's channels, connected accounts and stored secrets every quarter with its owner.
+  govObservability:
+    - text: Send the agent's audit log and OpenTelemetry to your collector, with content capture off.
+    - text: Write the stop into the runbook - stop the gateway, revoke paired channels and rotate every stored secret.
