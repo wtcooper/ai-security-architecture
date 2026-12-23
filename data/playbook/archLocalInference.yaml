@@ -1,0 +1,97 @@
+pattern: archLocalInference
+verified: "2026-12-23"
+devices:
+  - { id: macos, label: macOS }
+  - { id: windows, label: Windows }
+  - { id: linux, label: Linux }
+  - { id: dgxSpark, label: DGX Spark }
+builds:
+  toolOllama:
+    - block: runtime
+      title: Install a pinned version
+      steps:
+        - text: Install with curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=<version> sh, at the release your vulnerability management approved. It creates the ollama service account.
+          on: [linux, dgxSpark]
+          sets: [ollamaVersion, serviceUser]
+        - text: DGX Spark runs DGX OS, an Ubuntu build on ARM64, so the Linux install and service settings apply unchanged.
+          on: [dgxSpark]
+        - text: Push the Ollama app with your MDM and leave auto-download updates on.
+          on: [macos, windows]
+          sets: [autoDownloadUpdates]
+        - text: Set OLLAMA_NO_CLOUD=1 and leave OLLAMA_REMOTES unset, and keep devices outside approved teams signed out of ollama.com.
+          sets: [ollamaNoCloud, ollamaRemotes, ollamaSignin]
+        - text: Set HTTPS_PROXY to your corporate proxy, with ollama.com and hf.co pulls on its allowlist.
+          sets: [httpsProxy]
+    - block: api
+      title: Keep the API on the machine
+      steps:
+        - text: Run sudo systemctl edit ollama and set Environment="OLLAMA_HOST=127.0.0.1:11434" explicitly, with OLLAMA_ORIGINS unset or exact origins only.
+          on: [linux, dgxSpark]
+          sets: [ollamaHost, ollamaOrigins]
+        - text: Leave Expose Ollama to the network off in the app's Settings.
+          on: [macos, windows]
+          sets: [exposeToNetwork, ollamaOrigins]
+        - text: In containers, publish only to loopback with -p 127.0.0.1:11434:11434.
+          sets: [dockerPublish]
+        - text: Set the queue, parallel requests, loaded models and context length explicitly for the hardware.
+          sets: [maxQueue, numParallel, maxLoadedModels, contextLength]
+    - block: weights
+      title: Model directory
+      steps:
+        - text: Point OLLAMA_MODELS at a directory only the ollama account can write.
+          sets: [ollamaModels]
+  toolLmStudio:
+    - block: runtime
+      title: Install
+      steps:
+        - text: Push LM Studio with your MDM and turn off running the server on login.
+          on: [macos, windows]
+          sets: [serverOnLogin]
+        - text: Install the headless daemon, llmster, with curl -fsSL https://lmstudio.ai/install.sh | bash.
+          on: [linux, dgxSpark]
+        - text: NVIDIA's DGX Spark guide starts the server with --bind 0.0.0.0. Bind to 127.0.0.1 instead and reach it over SSH or LM Link only if a team approves it.
+          on: [dgxSpark]
+    - block: api
+      title: Lock the local server
+      steps:
+        - text: Start the server with lms server start --bind 127.0.0.1, keep Serve on Local Network and CORS off, and leave LM Link off.
+          sets: [serverBind, serveOnLocalNetwork, enableCors, enableLmLink]
+        - text: Turn on Require Authentication with one named token per application, and keep calling servers from mcp.json off.
+          sets: [requireAuthentication, allowMcpJsonServers]
+        - text: Turn on JIT loading with auto-unload, and set max concurrent predictions per model.
+          sets: [jitModelLoading, maxConcurrentPredictions]
+    - block: weights
+      title: Model directory
+      steps:
+        - text: Set the models directory to one only your promotion job can write, filled with lms import --copy after scanning.
+          sets: [modelsDirectory]
+  toolLlamaCppServer:
+    - block: runtime
+      title: Install a pinned build
+      steps:
+        - text: Install with curl -LsSf https://llama.app/install.sh | LLAMA_VERSION=b<N> sh from your software deployment tool, at the build you approved.
+          on: [macos, linux]
+          sets: [llamaVersion]
+        - text: Install with irm https://llama.app/install.ps1 | iex, or the Llama app from the Microsoft Store.
+          on: [windows]
+        - text: Build from source with CUDA, as NVIDIA's guide does - cmake -B build -DGGML_NATIVE=ON -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=121a-real, then cmake --build build --target llama-server - from a pinned llama.cpp tag.
+          on: [dgxSpark]
+          sets: [llamaVersion]
+        - text: Run with --offline, JSON logs with timestamps, and HTTPS_PROXY set only for commands that download models.
+          sets: [offlineMode, logJsonl, httpsProxy]
+    - block: api
+      title: Serve on loopback with a key
+      steps:
+        - text: Start llama-server with --host 127.0.0.1 (NVIDIA's DGX Spark guide uses 0.0.0.0) and an --api-key-file readable only by the service account. Add TLS if another machine reaches it without a proxy.
+          sets: [host, apiKeyFile, tls]
+        - text: Set exact CORS origins with --no-cors-credentials, turn off the web UI on servers feeding apps, and keep --connect off.
+          sets: [corsOrigins, corsCredentials, webUi, connectTunnel]
+        - text: Set parallel slots, context size, the prediction ceiling, a 600 second timeout and models-max explicitly, and turn metrics on for shared servers.
+          sets: [parallelSlots, ctxSize, nPredict, timeout, modelsMax, metricsEndpoint]
+    - block: weights
+      title: Model source
+      steps:
+        - text: Load models from a local directory only your promotion job writes, leave slot saving off, and keep HF_TOKEN off serving hosts.
+          sets: [modelSource, slotSavePath, hfToken]
+        - text: Use a reviewed chat template file for each model and run with --check-tensors.
+          sets: [chatTemplateFile, checkTensors]

@@ -1,0 +1,449 @@
+pattern: archCodingAgentThirdParty
+verified: "2026-12-23"
+devices:
+  - { id: macos, label: macOS }
+  - { id: windows, label: Windows }
+  - { id: linux, label: Linux }
+recommended: toolClaudeCode
+builds:
+  toolClaudeCode:
+    - block: harness
+      title: Install the agent and deliver managed settings
+      steps:
+        - text: Buy Claude Team or Enterprise seats and assign Claude Code to the groups rolling it out. Server-managed settings in the claude.ai admin console reach every device with no endpoint tooling; Bedrock, Vertex or Foundry deployments use the device channels below instead.
+          kind: process
+        - text: Install with Homebrew (brew install --cask claude-code, the stable channel) pushed by your MDM, then allowlist Team ID Q6L2SF6YDW with signing identifier com.anthropic.claude-code in your endpoint security tool.
+          on: [macos]
+        - text: Install with WinGet (winget install Anthropic.ClaudeCode) through Intune or your software tool, with Git for Windows. Run it inside WSL 2 where the sandbox is required, because the sandbox doesn't run on native Windows.
+          on: [windows]
+        - text: Install from Anthropic's signed apt or dnf repository on the stable channel, after checking the key fingerprint 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE.
+          on: [linux]
+        - text: In claude.ai Organization settings › Claude Code › Managed settings, paste your managed settings JSON. It is fetched at start and hourly, and it outranks every file on the device.
+          sets: [forceRemoteSettingsRefresh]
+        - text: Deploy the same JSON as a configuration profile for the com.anthropic.claudecode domain, so devices that don't sign in through claude.ai still get it.
+          on: [macos]
+        - text: Deploy the same JSON under HKLM\SOFTWARE\Policies\ClaudeCode by Intune or Group Policy. Don't rely on HKCU, which users can write. Add wslInheritsWindowsSettings true so WSL sessions get the same policy.
+          on: [windows]
+        - text: Write the same JSON to /etc/claude-code/managed-settings.json, owned by root and not writable by users, with your configuration tool.
+          on: [linux]
+        - text: Lock sign-in to your organisation with forceLoginMethod claudeai, forceLoginOrgUUID and enforceAnthropicSignIn, and refuse old builds with requiredMinimumVersion.
+          sets: [forceLoginMethod, forceLoginOrgUUID, enforceAnthropicSignIn, requiredMinimumVersion]
+        - text: Set the permission mode policy. Start sessions in default mode, disable bypass permissions mode, and deny instead of prompting on unattended runs.
+          sets: [defaultMode, disableBypassPermissionsMode, denyInsteadOfPrompting]
+        - text: Allow only the MCP servers in your registry (allowedMcpServers with allowManagedMcpServersOnly), turn off local MCP servers in the admin console, and stop MCP servers from being added through skills.
+          sets: [allowedMcpServers, allowManagedMcpServersOnly, consoleAllowLocalMcpServers, disableDirectMcpSkills]
+        - text: Restrict plugins to your own marketplace with strictKnownMarketplaces, set autoUpdate on it explicitly, block hooks and MCP servers from user and project files, and disable the sideload flags.
+          sets: [strictKnownMarketplaces, managedMarketplaceAutoUpdate, strictPluginOnlyCustomization, disableSideloadFlags]
+        - text: Keep Code Mode off and leave sandbox auto-allow off until both have been assessed.
+          sets: [codeMode, autoAllowBashIfSandboxed]
+        - text: Have a pilot developer run /status and check the Setting sources line shows Enterprise managed settings and the source you expected.
+          kind: process
+      code:
+        - lang: json
+          label: managed-settings.json (excerpt)
+          url: https://code.claude.com/docs/en/admin-setup
+          text: |
+            {
+              "forceLoginMethod": "claudeai",
+              "forceLoginOrgUUID": "<your-org-uuid>",
+              "requiredMinimumVersion": "<version>",
+              "permissions": {
+                "defaultMode": "default",
+                "disableBypassPermissionsMode": "disable",
+                "deny": ["Read(./.env*)", "Read(~/.ssh/**)", "Read(~/.aws/**)"]
+              },
+              "allowManagedMcpServersOnly": true,
+              "allowManagedHooksOnly": true,
+              "disableSideloadFlags": true,
+              "sandbox": { "enabled": true, "failIfUnavailable": true }
+            }
+    - block: vendorService
+      title: Lock permission rules and hooks
+      steps:
+        - text: Add permissions.deny rules for secret paths (.env files, ~/.ssh, cloud credential folders), and leave allowManagedPermissionRulesOnly unset unless developers must not add their own allow rules.
+          sets: [permissionsDeny, allowManagedPermissionRulesOnly]
+        - text: Run only managed hooks (allowManagedHooksOnly), and add a PreSkillShellCommand hook that sends skill shell commands to your policy check.
+          sets: [allowManagedHooksOnly, preSkillShellCommandHook]
+    - block: toolPlane
+      title: Sandbox commands and route traffic
+      steps:
+        - text: Install bubblewrap and socat (sudo apt-get install bubblewrap socat) before turning the sandbox on, and add the AppArmor profile for bubblewrap on Ubuntu.
+          on: [linux, windows]
+        - text: Turn the sandbox on with sandbox.enabled and failIfUnavailable, so a device without a working sandbox refuses to start rather than running commands unsandboxed. On Windows this needs WSL 2.
+          sets: [sandboxEnabled]
+        - text: Allow only your package registries and source hosts in sandbox.network.allowedDomains with allowManagedDomainsOnly, and send all traffic through your proxy with HTTPS_PROXY and its CA in NODE_EXTRA_CA_CERTS.
+          sets: [sandboxAllowedDomains, corporateProxy]
+        - text: Scrub credentials from subprocess environments, block writes outside the working directories, and set sandbox.filesystem.ask for paths needed only now and then.
+          sets: [subprocessEnvScrub, blockWritesOutsideWorkingDirectories, sandboxFilesystemAsk]
+        - text: In claude.ai Organization settings › Data and privacy › Inference hooks, connect your DLP or AI-security service.
+          sets: [inferenceHooks]
+    - block: aiGateway
+      title: Cap spend
+      steps:
+        - text: In Organization settings › Usage, set a monthly member limit on every group that uses Claude Code.
+          sets: [memberSpendLimit]
+    - block: memory
+      title: Keep local history short
+      steps:
+        - text: Set cleanupPeriodDays to 30 in managed settings so local transcripts don't build up.
+          sets: [cleanupPeriodDays]
+  toolClaudeDesktop:
+    - block: harness
+      title: Install the app and deliver device policy
+      steps:
+        - text: Push Claude Desktop with your MDM and deliver its policy as a com.anthropic.claudefordesktop configuration profile.
+          on: [macos]
+        - text: Push Claude Desktop with Intune or your software tool and deliver its policy under HKLM\SOFTWARE\Policies\Claude.
+          on: [windows]
+        - text: On Bedrock, Vertex or Foundry, set deploymentMode 3p in the profile and keep the third-party configuration (managed MCP servers, approvals, retention) in the Enterprise Admin Console or the MDM profile.
+          sets: [disableDeploymentModeChooser]
+        - text: Pin sign-in to your organisation with forceLoginOrgUUID in the device policy.
+          sets: [forceLoginOrgUUID]
+        - text: Turn off local MCP servers (isLocalDevMcpEnabled false), require signed desktop extensions, and allow only extensions on your list in Organization settings › Connectors.
+          sets: [isLocalDevMcpEnabled, isDesktopExtensionSignatureRequired, desktopExtensionAllowlist, isDesktopExtensionEnabled]
+        - text: Deliver your approved servers as managedMcpServers, block MCP servers from users' and repositories' Claude Code files, and turn off persistent approvals for write tools.
+          sets: [managedMcpServers, strictPluginOnlyCustomization, mcpPersistentAlwaysAllowEnabled, mcpWriteToolsAlwaysAllowEnabled]
+    - block: vendorService
+      title: Limit computer use
+      steps:
+        - text: In Organization settings › Capabilities › Claude Desktop, keep computer use off except for the roles of groups that need it, and allow only the apps they need.
+          sets: [computerUse, computerUseAppAccess]
+    - block: toolPlane
+      title: Close what the app can reach on the device
+      steps:
+        - text: Set computerUseEnabled false at computer level on every device outside the approved groups, and turn off Claude Code in Desktop except where it is rolled out.
+          sets: [computerUseEnabled, isClaudeCodeForDesktopEnabled, computerAccess]
+        - text: Turn off full computer access for artifact apps, both in Organization settings › Artifacts and in device policy.
+          sets: [artifactAppsOrgSettings, isArtifactAppFullAccessEnabled]
+        - text: Turn off file uploads and downloads with managed MCP servers and the iOS Simulator unless a team needs them.
+          sets: [mcpFileDownloadsEnabled, mcpFileUploadsEnabled, iosSimulatorEnabled]
+        - text: Connect your DLP or AI-security service in Organization settings › Data and privacy › Inference hooks.
+          sets: [inferenceHooks]
+    - block: aiGateway
+      title: Cap spend
+      steps:
+        - text: Set a monthly member limit in Organization settings › Usage on every group that uses the app.
+          sets: [memberSpendLimit]
+    - block: memory
+      title: Keep memory and history short
+      steps:
+        - text: Turn memory off in Organization settings › Capabilities and set chatSessionRetentionDays to 30 in the third-party configuration.
+          sets: [memory, chatSessionRetentionDays]
+  toolClaudeCowork:
+    - block: harness
+      title: Turn Cowork on for the pilot groups
+      steps:
+        - text: Push Claude Desktop with your MDM. Set secureVmFeaturesEnabled false in device policy on any device that must not run Cowork.
+          sets: [secureVmFeaturesEnabled]
+        - text: In Organization settings › Cowork, enable Cowork, scoped by custom role to the groups rolling it out.
+          sets: [enableCowork]
+        - text: Turn off local MCP servers in device policy, limit desktop extensions to your allowlist, and restrict plugin marketplaces to your own.
+          sets: [isLocalDevMcpEnabled, desktopExtensionAllowlist, strictKnownMarketplaces]
+        - text: Set each connector's tool policy so write and send tools ask, turn off "Always allow" for connector tools, and don't start tasks in "Automatically approve" mode.
+          sets: [connectorToolPolicy, allowAlwaysAllowConnectorTools, startInAutomaticallyApprove]
+    - block: vendorService
+      title: Approvals and browsing
+      steps:
+        - text: Decide whether members may switch to "Automatically approve" mode, and block banking, payroll and HR sites in Capabilities › Browser access.
+          sets: [allowAutomaticallyApprove, browserBlocklist]
+    - block: toolPlane
+      title: Folders, connectors and egress
+      steps:
+        - text: List the folders staff work in under allowedWorkspaceFolders in device policy.
+          sets: [allowedWorkspaceFolders]
+        - text: Set up auto-connect for every supported connector with the scopes you approve, and limit network egress to package managers and named domains.
+          sets: [managedAuthorization, allowNetworkEgress]
+        - text: Connect your DLP or AI-security service in Inference hooks, and keep OTLP content capture to metadata only.
+          sets: [inferenceHooks, otlpContentCapture]
+    - block: aiGateway
+      title: Cap spend
+      steps:
+        - text: Set a monthly member limit in Organization settings › Usage on every group that uses Cowork.
+          sets: [memberSpendLimit]
+    - block: memory
+      title: Sessions and shared skills
+      steps:
+        - text: Set desktopSessionCleanupPeriodDays to 30, and require review before skills and plugins are published to the organisation.
+          sets: [desktopSessionCleanupPeriodDays, publishingPolicy]
+  toolCodex:
+    - block: harness
+      title: Set the Agent security policy and deliver it
+      steps:
+        - text: In the ChatGPT Admin Console, open Agent security and edit the Workspace default (or an override for a group). Requirements are enforced; Defaults are only starting values. Cloud requirements reach signed-in clients with no file to distribute.
+          kind: process
+        - text: Under Requirements, allow only the approval policies and permission profiles you accept, set prefix rules to forbid destructive and credential commands, and keep approvals with the user.
+          sets: [allowedApprovalPolicies, allowedPermissionProfiles, prefixRules, allowedApprovalsReviewers, appToolApprovalsReviewer]
+        - text: Allow only your MCP servers by identity, restrict marketplaces to allowed sources, turn off uploading plugins with custom MCP servers, and turn off persistent browser approval.
+          sets: [mcpServersAllowlist, marketplacesRestrict, pluginMcpUpload, browserGlobalPersistentApproval]
+        - text: Pin sign-in to ChatGPT and your workspace with allowed_login_methods and allowed_chatgpt_workspaces in a system requirements.toml at /etc/codex, so it holds before anyone signs in.
+          on: [macos, linux]
+          sets: [allowedLoginMethods, allowedChatgptWorkspaces]
+        - text: Pin sign-in to ChatGPT and your workspace in %ProgramData%\OpenAI\Codex\requirements.toml, and allow only the Windows sandbox implementation you've tested.
+          on: [windows]
+          sets: [allowedLoginMethods, allowedChatgptWorkspaces, windowsSandboxImplementation]
+        - text: Review the validation messages, save, and run a test session to confirm the policy applies.
+          kind: process
+    - block: vendorService
+      title: Guardian and hooks
+      steps:
+        - text: Point guardian_policy_config at your trusted internal destinations and set allow_managed_hooks_only.
+          sets: [guardianPolicyConfig, allowManagedHooksOnly]
+    - block: toolPlane
+      title: Sandbox, files and network
+      steps:
+        - text: Deny reads of secret paths in permissions.filesystem.deny_read, keep the workspace-write sandbox off the network, and limit shell environment inheritance to core variables.
+          sets: [denyRead, sandboxNetworkAccess, shellEnvironmentPolicy]
+        - text: Turn on managed networking with only admin-added domains, respect the system proxy on devices behind one, and force computer use off.
+          sets: [managedNetworking, respectSystemProxy, computerUse]
+        - text: Connect Prisma AIRS (or your guardrail) in Policy & security › External guardrails in block mode, and set allow_local false on devices that must not run Codex locally.
+          sets: [prismaAirs, allowLocal]
+    - block: aiGateway
+      title: Cap usage
+      steps:
+        - text: Set a workspace default usage limit, group limits where needed, and an overage limit agreed with finance.
+          sets: [userUsageLimits, workspaceOverageLimit]
+    - block: memory
+      title: Memories
+      steps:
+        - text: Set memories.disable_on_external_context true so content from the web and tools doesn't become memory.
+          sets: [memoriesExternalContext]
+  toolChatgptDesktop:
+    - block: harness
+      title: Set the Agent security policy for the desktop app
+      steps:
+        - text: In the ChatGPT Admin Console › Agent security › Global, allow only your MCP servers by identity, turn off persistent approvals for computer use and the browser, and disable use while the device is locked.
+          sets: [mcpServersAllowlist, computerUsePersistentApproval, browserPersistentApproval, lockedComputerUse]
+        - text: Pin sign-in to your ChatGPT workspace with allowed_login_methods and allowed_chatgpt_workspaces in the system requirements.toml, or in the macOS MDM profile.
+          sets: [desktopWorkspacePin]
+    - block: vendorService
+      title: Site, app and hook rules
+      steps:
+        - text: Set browser site rules (access, downloads, uploads, debugging) and app rules with a default and the apps you block, and run only managed hooks.
+          sets: [browserSiteRules, computerUseAppRules, managedHooks]
+    - block: toolPlane
+      title: Local access and network
+      steps:
+        - text: Keep Allow local computer access off in Permissions › Work Cloud until the Agent security policy is set, then turn it on for the pilot.
+          sets: [workLocalComputerAccess]
+        - text: Turn off browser history access, set desktop feature availability, allow only the permission profiles you accept, and turn on managed networking with admin-added domains only.
+          sets: [browserHistoryAccess, desktopFeatureAvailability, sandboxModes, managedNetworking, applicationNetwork]
+    - block: aiGateway
+      title: Cap usage
+      steps:
+        - text: Set a workspace default usage limit and an overage limit agreed with finance.
+          sets: [userUsageLimits, workspaceOverageLimit]
+    - block: memory
+      title: Computer History
+      steps:
+        - text: Leave Computer History off in Workspace settings › Permissions & roles.
+          sets: [computerHistory]
+  toolCursor:
+    - block: harness
+      title: Install the app and deliver policy
+      steps:
+        - text: Push the app with Jamf, Kandji or Intune and deliver policy as a configuration profile for the production bundle ID com.todesktop.230313mzl4w4u92.
+          on: [macos]
+        - text: Install system-wide with the Inno Setup installer (/VERYSILENT /SUPPRESSMSGBOXES /NORESTART), copy the ADMX and ADML from the app's policies folder into PolicyDefinitions, and set policy at Computer level, which outranks User level.
+          on: [windows]
+        - text: Write policy to ~/.cursor/policy.json with your configuration tool. The user can edit it, so check it with your endpoint agent and keep the team dashboard controls as the enforcing layer.
+          on: [linux]
+        - text: Set AllowedTeamId to your Enterprise team IDs so other accounts are signed out, and turn on workspace trust.
+          sets: [allowedTeamId, workspaceTrust]
+        - text: In the team dashboard, allow only approved MCP servers with pinned versions, use your curated team marketplace, and turn off local plugin imports.
+          sets: [mcpConfiguration, teamMarketplaceAccess, allowLocalPluginImports]
+        - text: In Auto Run Configuration, keep Auto-review and Allowlist only with sandboxing on, remove Run Everything, and set admin-owned terminal and MCP allowlists.
+          sets: [autoRunConfiguration, runModeAllowlists]
+    - block: vendorService
+      title: Team hooks
+      steps:
+        - text: Distribute preToolUse, beforeShellExecution and beforeMCPExecution hooks from the dashboard to your policy service, fail closed, and block until hooks are ready.
+          sets: [cloudDistributionHooks, hooksFailClosed, blockUntilHooksReady]
+        - text: Deny secret-path reads in the TUI's [permission] deny list.
+          sets: [cliPermissionsDeny]
+    - block: toolPlane
+      title: What the agent can read and reach
+      steps:
+        - text: Add .cursorignore for secrets in each repository, block repositories not cleared for AI, and turn on Read Controls in Workspace mode.
+          sets: [cursorIgnoreConfiguration, repositoryBlocklist, readControls]
+        - text: Set each stdio MCP server to Allowlist or Deny all network mode, and set team sandbox networking rules to your source, package mirror and approved domains.
+          sets: [mcpServerNetworkMode, sandboxNetworkingRules]
+    - block: aiGateway
+      title: Cap spend
+      steps:
+        - text: Set a team monthly additional usage limit with a default per-member limit in the billing dashboard.
+          sets: [spendLimits]
+    - block: memory
+      title: Rules and the .cursor folder
+      steps:
+        - text: Turn on .cursor Directory Protection and enforce the security and client-data team rules.
+          sets: [cursorDirectoryProtection, teamRulesEnforce]
+  toolGithubCopilot:
+    - block: harness
+      title: Deliver managed settings and editor policy
+      steps:
+        - text: Create the enterprise's .github-private repository, select it as the source of client governance, and commit copilot/managed-settings.json. Clients pick it up within about an hour.
+          sets: [forceRemoteSettingsRefresh]
+        - text: Deliver the same settings as strings in the com.github.copilot managed preferences, and VS Code device policy as a configuration profile.
+          on: [macos]
+        - text: Deliver the same settings as REG_SZ values under HKLM\SOFTWARE\Policies\GitHubCopilot, and VS Code device policy through its ADMX.
+          on: [windows]
+        - text: Write the settings to /etc/github-copilot/managed-settings.json (Linux has no MDM channel) and VS Code device policy to /etc/vscode/policy.json.
+          on: [linux]
+        - text: In Enterprise › AI controls, set agent mode and MCP at enterprise level, and restrict servers with allowedMcpServers and ChatAllowManagedMcpServersOnly.
+          sets: [agentModePolicy, mcpServersInCopilot, allowedMcpServers, chatAllowManagedMcpServersOnly, strictKnownMarketplaces]
+        - text: Start in manual mode, disable bypass mode, ask before git push and merges, turn off global auto-approve of tools, and disable remote control.
+          sets: [defaultMode, disableBypassPermissionsMode, permissionsAsk, chatToolsAutoApprove, remoteControl]
+    - block: vendorService
+      title: Deny rules and hooks
+      steps:
+        - text: Add permissions.deny for secret paths, run only managed hooks in chat, and install an admin-owned preToolUse policy hook in the policy.d folder.
+          sets: [permissionsDeny, chatAllowManagedHooksOnly, policyHooks]
+    - block: toolPlane
+      title: Exclusions, sandbox and network
+      steps:
+        - text: Add content exclusions for secret and key-material paths in Enterprise › AI controls › Copilot › Content exclusion.
+          sets: [contentExclusion]
+        - text: Turn the sandbox on with failIfUnavailable, and turn on the chat agent network filter with your source host and package mirror allowed.
+          sets: [sandboxEnabled, sandboxAllowedHosts]
+    - block: aiGateway
+      title: Cap spend
+      steps:
+        - text: Create a user-level bundled AI credits budget in Enterprise › Billing & Licensing › Budgets and alerts.
+          sets: [userLevelBudget]
+    - block: memory
+      title: Memory and session storage
+      steps:
+        - text: Leave Copilot Memory to organisations (off unless one opts in) and disable storing local sessions in the cloud.
+          sets: [copilotMemory, storeLocalSessionsInCloud]
+  toolCopilotCli:
+    - block: harness
+      title: Deliver managed settings
+      steps:
+        - text: In Enterprise › AI controls › Configure features & clients, enable Copilot CLI at enterprise level, then commit copilot/managed-settings.json to the enterprise's .github-private repository.
+          sets: [copilotCliPolicy, forceRemoteSettingsRefresh]
+        - text: Deliver the same settings as strings in the com.github.copilot managed preferences. MDM outranks the server-managed file.
+          on: [macos]
+        - text: Deliver the same settings as REG_SZ values under HKLM\SOFTWARE\Policies\GitHubCopilot, or as %ProgramFiles%\GitHubCopilot\managed-settings.json.
+          on: [windows]
+        - text: Write the settings to /etc/github-copilot/managed-settings.json, owned by root. Linux has no MDM channel.
+          on: [linux]
+        - text: Pin sign-in to your organisations with forceLoginOrgs.
+          sets: [forceLoginOrgs]
+        - text: Enable MCP at enterprise level, allow only your servers in allowedMcpServers, sandbox MCP servers, restrict marketplaces and block hooks, MCP and extensions from user files.
+          sets: [mcpServersInCopilot, allowedMcpServers, sandboxMcpServers, strictKnownMarketplaces, strictPluginOnlyCustomization]
+        - text: Start in manual mode, disable bypass mode, ask before git push and merges, and disable remote control.
+          sets: [defaultMode, disableBypassPermissionsMode, permissionsAsk, remoteControl]
+        - text: Check validation errors under AI controls › Agents › Copilot settings validation.
+          kind: process
+    - block: vendorService
+      title: Deny rules and hooks
+      steps:
+        - text: Add permissions.deny for secret paths and an admin-owned preToolUse policy hook in /etc/github-copilot/policy.d (Windows C:\ProgramData\GitHub\Copilot\policy.d).
+          sets: [permissionsDeny, policyHooks]
+    - block: toolPlane
+      title: Sandbox and network
+      steps:
+        - text: Add content exclusions for secret paths, turn the sandbox on with failIfUnavailable, allow only your hosts in the sandbox network policy, and turn computer use off.
+          sets: [contentExclusion, sandboxEnabled, sandboxAllowedHosts, computerUse]
+    - block: aiGateway
+      title: Cap spend
+      steps:
+        - text: Create a user-level bundled AI credits budget.
+          sets: [userLevelBudget]
+    - block: memory
+      title: Memory and session storage
+      steps:
+        - text: Leave Copilot Memory off unless an organisation opts in, and disable storing local sessions in the cloud.
+          sets: [copilotMemory, storeLocalSessionsInCloud]
+  toolGeminiCli:
+    - block: harness
+      title: Deliver the system settings file
+      steps:
+        - text: In the Gemini CLI Management Console, turn Strict Mode on, Unmanaged Capabilities off, and list your approved MCP servers and extensions. These are enforced everywhere and users can't override them.
+          sets: [strictMode, unmanagedCapabilities, consoleMcpAllowlist, extensionsToggle, mcpToggle]
+        - text: Write the system settings file to /Library/Application Support/GeminiCli/settings.json, owned by root. It overrides user and workspace settings.
+          on: [macos]
+        - text: Write the system settings file to C:\ProgramData\gemini-cli\settings.json, and set GEMINI_CLI_SYSTEM_SETTINGS_PATH in the managed PowerShell profile.
+          on: [windows]
+          sets: [systemSettingsPath]
+        - text: Write the system settings file to /etc/gemini-cli/settings.json, and put a gemini wrapper earlier on PATH (such as /usr/local/bin/gemini) that exports GEMINI_CLI_SYSTEM_SETTINGS_PATH and execs the real binary.
+          on: [linux, macos]
+          sets: [systemSettingsPath]
+        - text: In the system file, turn folder trust on, list allowed MCP servers and extensions, disable YOLO mode and permanent tool approval, and confirm sensitive browser actions.
+          sets: [folderTrust, mcpAllowed, allowedExtensions, disableYoloMode, disableAlwaysAllow, enablePermanentToolApproval, browserConfirmSensitiveActions]
+        - text: Pin authentication with security.auth.enforcedType and add root-owned admin policies that deny secret reads and destructive commands.
+          sets: [authEnforcedType, adminPolicies]
+    - block: toolPlane
+      title: Sandbox, redaction and hooks
+      steps:
+        - text: Turn on security.toolSandboxing (tools.sandbox only where it can't run), keep sandbox network access off, and route the sandbox through your proxy command.
+          sets: [toolSandboxing, sandbox, sandboxNetworkAccess, sandboxProxyCommand]
+        - text: Turn on environment variable redaction with your vault and cloud token names, and add a BeforeModel hook to your DLP inspector.
+          sets: [envVarRedaction, beforeModelHook]
+        - text: Limit the browser agent to approved domains and block file uploads.
+          sets: [browserAllowedDomains, browserBlockFileUploads]
+    - block: aiGateway
+      title: Inspect tool results
+      steps:
+        - text: Add an AfterTool hook that runs your injection classifier over web-fetch and MCP results.
+          sets: [afterToolHook]
+    - block: memory
+      title: Sessions and memory
+      steps:
+        - text: Set session retention to 30d and keep auto memory off.
+          sets: [sessionRetention, autoMemory]
+  toolAntigravity:
+    - block: vendorService
+      title: Confirm access and buy plans
+      steps:
+        - text: In the Google Admin console, turn on Google Cloud Platform and AI developer tools only for the organizational units or groups of approved developers.
+          sets: [aiDeveloperToolsAccess]
+        - text: Give every remaining user a Team Standard or Team Premium seat or pay-as-you-go, because the org-wide policies apply only with a team plan or active pay-as-you-go.
+          sets: [policiesNeedPaidAccess]
+        - text: In the Gemini Admin console, limit Allowed URLs to localhost and your development hosts.
+          sets: [allowedUrls]
+    - block: harness
+      title: Set the Antigravity policies
+      steps:
+        - text: In the Gemini Admin console › Developer tools › Antigravity, check the banner shows Antigravity on. It is on by default for eligible organisations, and the policies below stay locked while it is off, so AI developer tools access is what limits who can use it until they are set.
+          sets: [allowAntigravitySubscription]
+        - text: Set the permission preset to Request Review, and the same for remote agents and browser JavaScript.
+          sets: [permissionPreset, remoteAgentPermissionPreset, browserJavascript]
+        - text: Turn MCP servers on with only your approved servers in Allowed server configuration.
+          sets: [mcpServers, allowedServerConfiguration]
+    - block: toolPlane
+      title: Hooks, browser and proxy on the device
+      steps:
+        - text: Deploy organisation hooks to ~/.gemini/config/hooks.json with your MDM, restrict the browser with Allowed URLs, and deliver admin_settings.json with your proxy and CA, read-only to users.
+          sets: [logAndRedactHooks, browserAccess, mdmProxy]
+    - block: aiGateway
+      title: Cap spend
+      steps:
+        - text: Turn on pay-as-you-go only with prepaid credits, and cap auto-reload at the month's budget.
+          sets: [payAsYouGoUsage, autoReloadMonthlyLimit]
+  toolCopilotCode:
+    - block: vendorService
+      title: Enable the Code tab and require its sandbox
+      steps:
+        - text: Assign Microsoft Copilot licences, configure a Copilot Credits spending policy that includes Code, and enable the Code tab for the pilot users.
+          sets: [codeSpendingPolicy]
+        - text: Import copilotapp.admx into Intune and set Copilot sandbox required to Enabled under Microsoft Copilot › Code Tab. The sandbox needs Windows 11 24H2 or later; Windows 10 isn't supported.
+          on: [windows]
+          sets: [copilotSandboxRequired, sandboxExemptionGroup]
+        - text: Deliver CopilotSandboxRequired in the com.microsoft.Copilot profile with your MDM.
+          on: [macos]
+          sets: [copilotSandboxRequired, sandboxExemptionGroup]
+    - block: harness
+      title: Approvals
+      steps:
+        - text: Turn the auto-approve setting off in the Microsoft 365 admin center's Copilot controls for Code.
+          sets: [autoApproveSetting]
+    - block: toolPlane
+      title: Where Code runs and what it reaches
+      steps:
+        - text: Keep execution in the cloud until you've confirmed Code's audit events and DLP, and turn off Work IQ and plugin data in local sessions.
+          sets: [codeExecutionLocation, workIqLocal, pluginDataLocal]
+        - text: Set the sandbox network mode to Allowlist only with your package mirror and source hosts.
+          sets: [sandboxNetworkAccessMode, sandboxAllowedHosts]
+        - text: Turn the GitHub connection on only for GitHub Enterprise, listed in Allowed Github Connections.
+          sets: [githubConnection, allowedGithubConnections]
