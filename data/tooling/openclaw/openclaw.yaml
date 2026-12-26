@@ -24,6 +24,8 @@
 # profile's list, so extra tools go in tools.alsoAllow; redaction covers log tails, console, diagnostics bundles and
 # OTLP export, not tool arguments, results or transcripts; OTel spans carry identifiers only unless captureContent
 # is on; a stopped Gateway resumes interrupted root sessions at the next start (gateway/restart-recovery).
+# 2026-12-26: 2026.12.21 retires Dreaming and the quarantine of files written after a web read; the AML.M0031 row and
+# hookExternalContentSources corrected, tools.exec.allowMachines (saved SSH machines) added.
 vendor: openclaw
 family: OpenClaw
 tools:
@@ -576,24 +578,28 @@ tools:
         coverage: partial
         mechanism: >-
           Provenance on every memory entry, in SQLite columns the model cannot write (owner | agent |
-          untrusted | system); curated MEMORY.md and USER.md are injected only when their provenance is
-          eligible; the dreaming consolidation pass is the primary durable writer and excludes untrusted,
-          system, cron, heartbeat and sub-agent candidates, validates each rewrite, keeps its pre-image and
-          logs a summary to DREAMS.md; memoryPolicy.excludeSessions and `openclaw memory forget` scope and
-          purge by lineage.
+          untrusted | system); what an agent writes after a tool returns network content counts as untrusted
+          for the rest of that turn. Session imports take only owner and agent messages, and
+          memoryPolicy.excludeSessions narrows them; `openclaw memory forget` purges by lineage. Since
+          2026.12.21 there is no Dreaming consolidation pass and no quarantine of files written after a web read.
         steps:
           - title: Exclude untrusted sources from memory ingestion
             body:
               - Set plugins.entries.memory-core.config.memoryPolicy.excludeSessions with
                 hookExternalContentSources (for example ["email", "gmail"]), channels or chatTypes so those
-                sessions never enter dreaming ingestion or backfill.
+                sessions are left out of manual session imports. It does not cover transcript indexing, direct
+                agent writes or session-memory hooks.
             url: https://docs.openclaw.ai/reference/memory-config
           - title: Decide which writers run
             body:
-              - plugins.entries.memory-core.config.dreaming.enabled false stops consolidation, and
-                agents.defaults.compaction.memoryFlush.enabled false stops the silent save turn before
-                compaction.
+              - agents.defaults.compaction.memoryFlush.enabled false stops the silent save turn before
+                compaction. The dreaming settings are ignored since 2026.12.21.
             url: https://docs.openclaw.ai/concepts/memory
+          - title: Limit who can write to the workspace
+            body:
+              - Anyone who can edit the workspace can change what the agent remembers, and MEMORY.md and USER.md are
+                not checked for planted instructions.
+            url: https://docs.openclaw.ai/concepts/memory-architecture
           - title: Purge what a session wrote
             body:
               - "`openclaw memory forget --agent <id> --session <id-or-key> --dry-run --json` previews
@@ -606,13 +612,12 @@ tools:
                 "session"); "shared" removes cross-session isolation.
             url: https://docs.openclaw.ai/gateway/security/tool-permissions
         note: >-
-          Partial on the architecture rule: disabling and scoping are native and the consolidation path is
-          gated, validated and reviewable, but not every write is. The agent writes USER.md, MEMORY.md and
-          daily notes directly with its file tools when asked; the admission policy does not restrict
-          workspace writes; turn taint covers only tools that declare network-sourced output. Nothing scans
-          memory content, and recovery is forget and re-ingest plus stored pre-images, not a versioned store.
+          Partial on the architecture rule: scoping and purging are native, but writes are not gated. The agent
+          writes USER.md, MEMORY.md and daily notes directly with its file tools; the import policy does not
+          restrict them, and the docs say MEMORY.md and USER.md are not checked for planted instructions.
+          Recovery is forget and re-import, not a versioned store.
           Dreaming could widen restricted sender authority before 2026.8.1 (GHSA-62qm-6fjj-6g23).
-        verified: "2026-09-25"
+        verified: "2026-12-26"
         migration:
           from:
             - capabilityMemoryProtection
@@ -1835,6 +1840,19 @@ tools:
         mitigations: [cap-agent-action-policy-enforcement, AML.M0029, AML.M0028]
         url: https://docs.openclaw.ai/tools/exec-approvals
         verified: "2026-12-08"
+      - id: execAllowMachines
+        name: tools.exec.allowMachines
+        where: "openclaw.json → agents.entries.<id>.tools.exec.allowMachines (Settings → Agents → the agent → Tools → SSH machines)"
+        setVia: [configFile]
+        area: tools
+        default: All saved machines, including ones added later
+        recommended: "Selected only: the machines that agent needs (case-sensitive names; update after a rename), or [] for none"
+        value: "[]"
+        why: Everyone who can use an agent shares its SSH access and the saved remote account; the list covers only saved destinations, not other programs an unrestricted local shell can run.
+        mitigations: [AML.M0028]
+        requires: OpenClaw 2026.12.21 or later
+        url: https://docs.openclaw.ai/nodes/node-exec#ssh-machines
+        verified: "2026-12-26"
       - id: askFallback
         name: askFallback
         where: "openclaw.sqlite#exec_approvals_config (state database) → defaults.askFallback and agents.<id>.askFallback"
@@ -1968,10 +1986,10 @@ tools:
         default: "[]"
         recommended: Every external-content hook source you use, for example ["email", "gmail"]
         value: "Every external-content hook source you use"
-        why: Sessions fed by mail and webhooks never enter dreaming ingestion, so injected text cannot be promoted into long-term memory.
+        why: Sessions fed by the mail hooks or webhooks you list are left out of manual session imports; the rule does not cover transcript indexing, direct agent writes or session-memory hooks.
         mitigations: [AML.M0031]
         url: https://docs.openclaw.ai/reference/memory-config
-        verified: "2026-12-08"
+        verified: "2026-12-26"
       - id: secretRefs
         name: secrets.providers
         where: openclaw.json → secrets.providers (exec provider), referenced as { source, provider, id } from credential fields
