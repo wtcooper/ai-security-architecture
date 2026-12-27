@@ -306,8 +306,11 @@ function gate(paths) {
     }
     if (doc.verifier && doc.verifier !== "independent") independent = false;
     for (const r of Array.isArray(doc) ? doc : doc.results ?? []) {
+      // Each finding keeps the hash of the text it was raised on: after a recheck the entry's hash is the
+      // rechecked text's, and a fix made before that recheck must not read as "not changed".
+      const findings = (r.findings ?? []).map((f) => ({ ...f, raisedOn: r.hash }));
       const prior = results.get(r.ref);
-      results.set(r.ref, prior ? { ...r, findings: [...(prior.findings ?? []), ...(r.findings ?? [])] } : r);
+      results.set(r.ref, { ...r, findings: [...(prior?.findings ?? []), ...findings] });
     }
   }
   const { entries, lintResult } = diffEntries();
@@ -327,7 +330,7 @@ function gate(paths) {
       if (blocking && !res) fails.push(`${e.ref}: unresolved finding (${str(f.check)}${f.field ? `, ${str(f.field)}` : ""}): ${str(f.issue)}`);
       else if (/^dropped/i.test(res)) fails.push(`${e.ref}: finding resolved as dropped, but the entry is still in the diff`);
       else if (blocking && !/^fixed/i.test(res)) fails.push(`${e.ref}: a blocking finding is resolved only as "${res}"; fix it or drop the entry`);
-      else if (blocking && r.hash && r.hash === e.hash && !/^fixed (in|elsewhere)/i.test(res))
+      else if (blocking && f.raisedOn && f.raisedOn === e.hash && !/^fixed (in|elsewhere)/i.test(res))
         fails.push(`${e.ref}: a finding is marked fixed, but the entry has not changed since it was verified (${str(f.issue)})`);
     }
     if (r.hash && r.hash !== e.hash && !fixedIn(r)) fails.push(`${e.ref}: changed after it was verified (hash ${r.hash} → ${e.hash}) with no fix recorded; record the change as a finding with its resolution, or verify it again`);
