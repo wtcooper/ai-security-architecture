@@ -244,6 +244,7 @@ test("the home page is a briefing: the headline, the site search, four cards int
   const home = renderToStaticMarkup(<HomePage />);
   assert.match(home, /<h1[^>]*>Enabling AI securely<\/h1>/);
   assert.doesNotMatch(home, /kept current every day/);
+  assert.match(home, /<\/h1><p[^>]*>A practical guide for security teams[^<]+<\/p>/, "a new reader is told what the site is for");
   assert.match(home, /<button[^>]*data-site-search[^>]*>[\s\S]*?Search patterns, products, controls, incidents…/, "the site search");
   assert.ok(home.indexOf("data-site-search") < home.indexOf("Today in AI security"), "under the headline, before the list");
   const cards = section(home, '<nav aria-label="Parts of the site"', "</nav>");

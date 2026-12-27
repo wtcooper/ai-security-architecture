@@ -18,7 +18,8 @@ export const metadata = {
 };
 
 /**
- * The home page, a briefing: the site search under a one-line headline, then the headline and
+ * The home page, a briefing: the site search beside the headline and a short paragraph
+ * on what the site is for and who it is for, then the headline and
  * notable items the daily run filed on its newest day, then the newest by date before them (up to
  * twelve, briefs only to fill) in a short list that
  * scrolls on its own, beside four cards into the main parts of the site, and a row of Reference
@@ -45,6 +46,11 @@ export default function HomePage() {
           <div>
             <p className="eyebrow">AI Security Architecture</p>
             <h1 className="display mt-2 text-[28px] font-bold leading-[1.12] tracking-[-0.02em] text-ink sm:text-[34px]">Enabling AI securely</h1>
+            <p className="mt-3 max-w-[78ch] text-[15px] leading-relaxed text-ink-2">
+              A practical guide for security teams, architects and engineers. Pick the pattern for the AI tool or application you want to
+              turn on, and see its trust boundaries, the controls it needs and the product settings that deliver them. Incidents and the
+              daily feed show how AI systems are being attacked and what has changed.
+            </p>
           </div>
           <SiteSearchBox />
         </div>
