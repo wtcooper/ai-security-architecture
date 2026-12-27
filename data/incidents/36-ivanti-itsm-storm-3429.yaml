@@ -1,0 +1,229 @@
+id: ivanti-itsm-storm-3429
+title: "Ivanti ITSM: one vendor database holds the app secrets that open its customers' Microsoft 365 tenants"
+subtitle: >
+  Attackers using automated AI tooling, ARTEX among it by Ivanti's account, reached a database
+  of credentials customers had stored in Ivanti's cloud service desk. Microsoft watched the
+  actor it calls Storm-3429 sign in to customers' tenants as their own Ivanti apps, read mail
+  for passwords and plant secrets of its own.
+date: 2026-12
+dateRange: 17 – 23 December 2026
+category: aiAttacker
+perspective: weapon
+# The drawing is the attackers' own agent deployment, as in the ARTEX file; Ivanti's cloud and the customers' tenants are reached from it as outside systems, and the customers' own fixes are in the last step.
+archetype: archAgentWorkflow
+caveat: >
+  How the attackers first got into Ivanti's cloud is not known; Ivanti does not currently
+  believe a zero-day was involved. Ivanti's statements are told here as Microsoft and the
+  press report them, and The Hacker News notes that the advisory gave no evidence for naming
+  ARTEX. Microsoft assesses that Storm-3429 used an agentic offensive framework, but its post
+  does not say which one, and it published no prompts, model name or agent logs; the user
+  agents it lists are common in scripted tooling. Hundreds of customers have reported
+  attempted exploitation, but nobody has said how many attempts succeeded.
+breaks:
+  - control: D3-CH
+    how: "The agents presented copied client secrets. Certificates or short-lived credentials, and sign-in limited to Ivanti's known addresses, make a copy useless from a rented cloud address."
+  - control: cap-agent-tracing
+    how: "One operator's agents signing in to tenant after tenant, then searching mail for passwords, is a sequence whoever serves the model can see across sessions."
+  - control: AML.M0036
+    how: "Limits on parallel runs and spend slow a wave that used each address against 13 to 24 tenants to a pace people can answer."
+  - control: cap-agent-kill-switch
+    how: "Cutting an identified operator's model accounts and runs stops the agents everywhere at once; the customers had to disable their apps one tenant at a time."
+summary:
+  - >
+    Ivanti IT Service Management, formerly Neurons for ITSM, reads support mailboxes and
+    signs users in through applications that each customer registers in its own Microsoft
+    Entra tenant. The customer creates a client secret for the application and stores it in
+    Ivanti. In December 2026 attackers reached the database that held those credentials, and
+    Ivanti suspended all its ITSM cloud environments.
+  - >
+    Microsoft saw the first successful sign-in with one of them on 18 December and a broader
+    wave from 19 December, from 23 rotating addresses. The applications sign in as
+    themselves, so there was no user and no multifactor prompt. The actor mapped tenants
+    through Microsoft Graph, searched mailboxes for passwords and keys, and in some tenants
+    added secrets to other applications and collected Azure storage keys and cluster
+    credentials.
+  - >
+    Storm-0940's run through ConnectWise used a vendor's own app identities, which
+    ConnectWise could disable. Here the registrations belong to the customers: Ivanti can
+    take its service offline but cannot rotate or disable them, and the secrets the actor
+    planted on other applications outlive the rotation of the first one.
+patterns:
+  - AI-Orchestrated Offensive Operations
+  - Supply Chain Credential Cascade
+  - Overprivileged Integration
+  - Planted Application Credentials
+risks:
+  - riskRogueActions
+  - riskCrossTenantCredentialPropagation
+  - riskShadowAndUnknownAgents
+  - riskSensitiveDataDisclosure
+steps:
+  - n: 1
+    title: "Automated tooling reaches the database of customers' credentials"
+    phase: introduced
+    narrative: >
+      Ivanti dates the first suspicious activity to 17 December, in the WAZ region of its
+      ITSM cloud. As the press reports its advisory, the attackers used automated,
+      AI-driven tools, "including at least one tool called ARTEX", to abuse the platform's
+      legitimate functions, and "accessed a database of credentials that customers shared
+      with the platform". Those credentials include the client ID, tenant ID and secret of
+      the Entra applications that connect Ivanti to each customer's Microsoft 365.
+    path: [operator->events, events->harness, harness->gateway, gateway->openWeb]
+    risks:
+      - riskRogueActions
+      - riskCrossTenantCredentialPropagation
+    sources:
+      - title: "Ivanti Takes Cloud ITSM Offline After Attackers Use Stolen Credentials to Access Microsoft 365"
+        url: https://thehackernews.com/2026/12/ivanti-takes-cloud-itsm-offline-after.html
+        publisher: The Hacker News
+        date: 2026-12-21
+      - title: "Ivanti takes ITSM cloud offline after automated attack using AI tools"
+        url: https://cyberscoop.com/ivanti-itsm-cloud-offline-artex-ai-attack-storm-3429/
+        publisher: CyberScoop
+        date: 2026-12-22
+      - title: "Ivanti Cloud ITSM outage continues following security incident"
+        url: https://www.techtarget.com/news/ivanti-cloud-itsm-outage-continues-following-security-incident/886593/
+        publisher: TechTarget
+        date: 2026-12-22
+      - title: "Storm-3429 uses AOFs and targets Ivanti integration credentials for Microsoft Graph reconnaissance and mailbox access"
+        url: https://www.microsoft.com/en-us/security/blog/2026/12/22/storm-3429-aofs-targets-ivanti-integration-credentials-microsoft-graph-reconnaissance-mailbox-access/
+        publisher: Microsoft
+        date: 2026-12-22
+  - n: 2
+    title: "Sign-ins as the customers' own Ivanti apps"
+    phase: exposed
+    narrative: >
+      The earliest successful sign-in Microsoft saw was at 08:13 UTC on 18 December, to an
+      application named Ivanti Entra ID Connector. A broader wave began at 22:16 UTC on 19
+      December and ran for about seven and a half hours from a pool of 23 cloud addresses,
+      all geolocating to Hong Kong, each used against 13 to 24 tenants. The applications
+      sign in as themselves, with no user and no multifactor prompt. Most attempts
+      succeeded, which Microsoft says strongly suggests the actor held valid secrets
+      before it began.
+    path: [harness->gateway, gateway->openWeb, openWeb]
+    risks:
+      - riskCrossTenantCredentialPropagation
+      - riskShadowAndUnknownAgents
+    sources:
+      - title: "Storm-3429 uses AOFs and targets Ivanti integration credentials for Microsoft Graph reconnaissance and mailbox access"
+        url: https://www.microsoft.com/en-us/security/blog/2026/12/22/storm-3429-aofs-targets-ivanti-integration-credentials-microsoft-graph-reconnaissance-mailbox-access/
+        publisher: Microsoft
+        date: 2026-12-22
+  - n: 3
+    title: "The tenant is mapped through Microsoft Graph"
+    phase: exposed
+    narrative: >
+      Typically within minutes of signing in, the actor used each application's
+      permissions to list what it could: users and their job titles, groups, directory
+      roles and their members, applications and their permissions, and, where the
+      application had Intune rights, managed devices and their configuration. What it
+      asked for matched what each application was allowed to do.
+    path: [gateway->openWeb, openWeb]
+    risks:
+      - riskRogueActions
+    sources:
+      - title: "Storm-3429 uses AOFs and targets Ivanti integration credentials for Microsoft Graph reconnaissance and mailbox access"
+        url: https://www.microsoft.com/en-us/security/blog/2026/12/22/storm-3429-aofs-targets-ivanti-integration-credentials-microsoft-graph-reconnaissance-mailbox-access/
+        publisher: Microsoft
+        date: 2026-12-22
+  - n: 4
+    title: "New secrets on other applications"
+    phase: exposed
+    narrative: >
+      Between 18 and 21 December the actor used the stolen applications' tokens to add
+      credentials to other applications and service principals in the same tenants. Most
+      of these requests failed, but logs confirmed added client secrets and updated
+      certificates in multiple tenants. The added secrets Microsoft could verify were set
+      to expire in December 2028, and later sign-ins from the actor's infrastructure used
+      them: access that no longer depended on the credentials stored at Ivanti.
+    path: [gateway->openWeb, openWeb]
+    risks:
+      - riskRogueActions
+      - riskShadowAndUnknownAgents
+    sources:
+      - title: "Storm-3429 uses AOFs and targets Ivanti integration credentials for Microsoft Graph reconnaissance and mailbox access"
+        url: https://www.microsoft.com/en-us/security/blog/2026/12/22/storm-3429-aofs-targets-ivanti-integration-credentials-microsoft-graph-reconnaissance-mailbox-access/
+        publisher: Microsoft
+        date: 2026-12-22
+  - n: 5
+    title: "Mailboxes searched for passwords, Azure keys collected"
+    phase: exposed
+    narrative: >
+      Where an application could read mail, the actor searched mailboxes for terms such as
+      password, secret, VPN, SQL and API key, without signing in as any mailbox's owner,
+      and then retrieved the full messages it picked. In a subset of tenants where the
+      applications also reached Azure, requests returned storage account keys and
+      cluster-admin credentials for Kubernetes clusters. Microsoft also saw a request to
+      run a command on a virtual machine accepted, and cannot confirm that it ran.
+    path: [gateway->openWeb, openWeb]
+    risks:
+      - riskSensitiveDataDisclosure
+    sources:
+      - title: "Storm-3429 uses AOFs and targets Ivanti integration credentials for Microsoft Graph reconnaissance and mailbox access"
+        url: https://www.microsoft.com/en-us/security/blog/2026/12/22/storm-3429-aofs-targets-ivanti-integration-credentials-microsoft-graph-reconnaissance-mailbox-access/
+        publisher: Microsoft
+        date: 2026-12-22
+  - n: 6
+    title: "The vendor goes offline; the customers hold the off switch"
+    phase: exposed
+    narrative: >
+      Ivanti suspended every ITSM cloud environment and gave no date for their return. It
+      said hundreds of customers had reported attempted exploitation, and that customers
+      should treat every credential they had shared as compromised. Suspension did not
+      close the tenants: Microsoft notes that the affected applications are registered in
+      the customers' own tenants "and cannot be disabled or have their credentials rotated
+      by Ivanti".
+    path: [openWeb]
+    risks:
+      - riskCrossTenantCredentialPropagation
+    sources:
+      - title: "Storm-3429 uses AOFs and targets Ivanti integration credentials for Microsoft Graph reconnaissance and mailbox access"
+        url: https://www.microsoft.com/en-us/security/blog/2026/12/22/storm-3429-aofs-targets-ivanti-integration-credentials-microsoft-graph-reconnaissance-mailbox-access/
+        publisher: Microsoft
+        date: 2026-12-22
+      - title: "Ivanti takes ITSM cloud offline after automated attack using AI tools"
+        url: https://cyberscoop.com/ivanti-itsm-cloud-offline-artex-ai-attack-storm-3429/
+        publisher: CyberScoop
+        date: 2026-12-22
+      - title: "Ivanti Cloud ITSM outage continues following security incident"
+        url: https://www.techtarget.com/news/ivanti-cloud-itsm-outage-continues-following-security-incident/886593/
+        publisher: TechTarget
+        date: 2026-12-22
+  - n: 7
+    title: "Where this chain breaks"
+    phase: mitigated
+    narrative: >
+      For customers, the first move is to disable sign-in for the Ivanti applications,
+      then replace every credential stored in Ivanti and review the whole tenant, from 17
+      December on, for secrets, certificates, owners and consent grants nobody authorised,
+      on every application. Before the next such theft, limit a mail integration to the
+      mailboxes it serves with Exchange Online's RBAC for Applications, and remove the
+      tenant-wide grant, because the two add up. Restrict single-tenant applications to
+      the vendor's known addresses with Conditional Access for workload identities, and
+      move off stored client secrets where the integration allows it. Rotate passwords and
+      keys found in mail that may have been read. On the attackers' side, whoever serves
+      the model can see the same steps repeated across tenants, limit the fan-out, and cut
+      the operator off.
+    path: [harness->gateway, gateway->openWeb, gateway->provider, govIdentity, govSecrets, govObservability]
+    sources:
+      - title: "Storm-3429 uses AOFs and targets Ivanti integration credentials for Microsoft Graph reconnaissance and mailbox access"
+        url: https://www.microsoft.com/en-us/security/blog/2026/12/22/storm-3429-aofs-targets-ivanti-integration-credentials-microsoft-graph-reconnaissance-mailbox-access/
+        publisher: Microsoft
+        date: 2026-12-22
+sources:
+  - title: "Storm-3429 uses AOFs and targets Ivanti integration credentials for Microsoft Graph reconnaissance and mailbox access"
+    url: https://www.microsoft.com/en-us/security/blog/2026/12/22/storm-3429-aofs-targets-ivanti-integration-credentials-microsoft-graph-reconnaissance-mailbox-access/
+    publisher: Microsoft
+    date: 2026-12-22
+  - title: "Ivanti takes ITSM cloud offline after automated attack using AI tools"
+    url: https://cyberscoop.com/ivanti-itsm-cloud-offline-artex-ai-attack-storm-3429/
+    publisher: CyberScoop
+    date: 2026-12-22
+  - title: "Ivanti Takes Cloud ITSM Offline After Attackers Use Stolen Credentials to Access Microsoft 365"
+    url: https://thehackernews.com/2026/12/ivanti-takes-cloud-itsm-offline-after.html
+    publisher: The Hacker News
+    date: 2026-12-21
+  - title: "Ivanti Cloud ITSM outage continues following security incident"
+    url: https://www.techtarget.com/news/ivanti-cloud-itsm-outage-continues-following-security-incident/886593/
+    publisher: TechTarget
+    date: 2026-12-22

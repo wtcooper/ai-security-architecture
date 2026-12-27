@@ -1,0 +1,143 @@
+id: posthog-mcp-server
+title: "PostHog: a bug in its MCP server opens internal services, and 329 AI provider keys leave with its logs and traces"
+subtitle: >
+  An attacker used PostHog's MCP server to send requests to internal services, chained two more
+  bugs to raise their own access, and searched query logs and AI traces for secrets. The keys
+  belonged to customers and their users, and had arrived in plain text in prompts, queries and
+  traces.
+date: 2026-12
+dateRange: 6 – 8 December 2026 (disclosed 11 December)
+category: exploitedSoftware
+perspective: target
+# PostHog published the MCP server and the first bug was in it; the internal services, database and data warehouse behind it are drawn as Enterprise data. The keys were lost from what those stores held, not from an agent.
+archetype: archRemoteMcpServer
+caveat: >
+  Everything here comes from PostHog's own post of 11 December. It says what the bug in the MCP
+  server allowed, requests to internal services, and not what the bug was, and it gives no detail of the
+  validation flaw. That no other customer data was accessed, and that there is no evidence of
+  product data being downloaded, are PostHog's findings.
+breaks:
+  - control: D3-SYSVA
+    how: "Testing the tool handlers for server-side request forgery, injection and authorization, as for any published API, looks for the kind of bug that opened the way in."
+  - control: D3-OTF
+    how: "The filter this pattern puts on the authorization server's fetches, applied to the MCP service too, refuses requests to internal addresses; PostHog made that change on 8 December."
+  - control: D3-CH
+    how: "A separate, least-privilege credential for each system keeps one foothold from opening the database and then the warehouse; PostHog plans this for its database credentials."
+  - control: AML.M0024
+    how: "The MCP server's calls to internal systems, logged and watched as they happen, show the first one on 6 December, not after the attacker's last on 8 December."
+summary:
+  - >
+    PostHog, a product analytics company, publishes an MCP server for its customers' assistants
+    and coding agents. From 6 to 8 December 2026 an attacker who, PostHog says, had read its public source code to
+    find flaws used a bug in that server to send requests to internal services. Through it they
+    reached a deprecated endpoint with a SQL injection, raised their account's access, and
+    connected to a data warehouse server.
+  - >
+    They were mainly after AI provider keys, which run models at the owner's expense. PostHog
+    counts 329 taken, found by searching 14 days of query logs and its internal AI traces. It says the
+    names and email addresses of 321 customers were also viewed, and that fewer than 0.5% of its
+    organisations were affected.
+  - >
+    The Mittwald case on file lost what its MCP server held itself, its users' tokens. Here the
+    server was a way through: what was worth taking sat in logs and traces two systems behind it.
+    Customers had pasted keys into a setup wizard and SQL queries, their own users' keys were in the LLM
+    traces they sent, and PostHog's AI features had copied keys into its own traces when
+    summarising them.
+patterns:
+  - Exploit Public-Facing Application
+  - Internal Service Access through an MCP Server
+  - Secrets in Logs and AI Traces
+cves: []
+risks:
+  - riskInsecureIntegratedComponent
+  - riskSensitiveDataDisclosure
+  - riskCrossTenantCredentialPropagation
+steps:
+  - n: 1
+    title: A bug in the MCP server reaches the inside
+    phase: introduced
+    narrative: >
+      PostHog says the attacker read its public source code for vulnerabilities and probed the
+      application over an extended period. On 6 December at 19:35 UTC they used a bug in the MCP
+      server to send requests to internal services. The next afternoon they used the same server
+      to read internal system metrics and logs.
+    path: [callers->gateway, gateway->service, service->orgData]
+    risks:
+      - riskInsecureIntegratedComponent
+    sources:
+      - title: "PostHog got attacked. Here's what we're doing about it"
+        url: https://posthog.com/blog/posthog-attack-dec-2026
+        publisher: PostHog
+        date: 2026-12-11
+  - n: 2
+    title: A forgotten endpoint, and a SQL injection
+    phase: exposed
+    narrative: >
+      Behind the server they found a deprecated internal endpoint with a SQL injection. Between 17:30 and
+      23:50 UTC on 7 December they ran 32 queries through it against PostHog's US database and gained
+      elevated account access. A bug in validation logic then let them raise the account's
+      access further and query PostHog's own internal project.
+    path: [service->orgData, orgData]
+    risks:
+      - riskInsecureIntegratedComponent
+    sources:
+      - title: "PostHog got attacked. Here's what we're doing about it"
+        url: https://posthog.com/blog/posthog-attack-dec-2026
+        publisher: PostHog
+        date: 2026-12-11
+  - n: 3
+    title: Query logs and AI traces searched for keys
+    phase: exposed
+    narrative: >
+      The attacker connected to one data warehouse server, ran commands on it, read its settings
+      and credentials, and searched 14 days of query logs and PostHog's internal AI traces for
+      secrets. The 329 AI provider keys, for OpenAI, Anthropic, Google and others, were there in
+      plain text: pasted into the setup wizard or SQL queries by customers, sent in LLM traces that held
+      their users' keys, or recorded by PostHog's own AI features in the traces of their
+      summaries.
+    path: [orgData]
+    risks:
+      - riskSensitiveDataDisclosure
+      - riskCrossTenantCredentialPropagation
+    sources:
+      - title: "PostHog got attacked. Here's what we're doing about it"
+        url: https://posthog.com/blog/posthog-attack-dec-2026
+        publisher: PostHog
+        date: 2026-12-11
+  - n: 4
+    title: Shut out on 8 December, keys revoked
+    phase: exposed
+    narrative: >
+      The last successful signed-in request came at 05:56 UTC on 8 December; an AI-driven tool
+      for investigating logs flagged the attack. That afternoon PostHog closed the endpoint
+      (13:53), cut the MCP server off from internal systems (14:28), blocked internet connections
+      to the warehouse servers, signed everyone out and revoked connected apps' tokens. It worked
+      with the providers to revoke the 329 keys and emailed the affected customers.
+    path: [govObservability, service, orgData]
+    sources:
+      - title: "PostHog got attacked. Here's what we're doing about it"
+        url: https://posthog.com/blog/posthog-attack-dec-2026
+        publisher: PostHog
+        date: 2026-12-11
+  - n: 5
+    title: Where this chain breaks
+    phase: mitigated
+    narrative: >
+      Test a published MCP server as the internet-facing application it is, and give it no route to internal
+      systems beyond the ones its tools need: PostHog now plans to block internal
+      traffic by default. Give each service its own database credential, limited to its job.
+      Watch the server's calls inward as they happen. Then make the store behind it worth less:
+      PostHog will strip keys and passwords from AI data before keeping it, and tells everyone
+      never to put secrets in prompts, events or traces. A key that has ever been in one should be
+      rotated.
+    path: [gateway->service, service->orgData, govPolicy, govSecrets, govObservability]
+    sources:
+      - title: "PostHog got attacked. Here's what we're doing about it"
+        url: https://posthog.com/blog/posthog-attack-dec-2026
+        publisher: PostHog
+        date: 2026-12-11
+sources:
+  - title: "PostHog got attacked. Here's what we're doing about it"
+    url: https://posthog.com/blog/posthog-attack-dec-2026
+    publisher: PostHog
+    date: 2026-12-11

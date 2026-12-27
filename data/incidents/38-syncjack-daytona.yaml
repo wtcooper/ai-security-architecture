@@ -1,0 +1,187 @@
+id: syncjack-daytona
+title: "SyncJack: from one paying Daytona account to root on the servers behind other customers' agent sandboxes"
+subtitle: >
+  CodeAnt AI chained two flaws in Sysbox, the container runtime under Daytona's sandboxes, and
+  took root on eight of its production servers. The credentials on those servers reached
+  further than the escape did: into plaintext customer secrets and every customer's snapshots.
+date: 2026-12
+dateRange: 26 September – 18 December 2026 (published 20 December)
+category: exploitedSoftware
+perspective: target
+# The chain runs through the sandbox and the services around it (the scheduler that hands it jobs, the platform's tokens, the snapshot registry), which only this drawing shows. Daytona runs all of it as a supplier; an organisation that runs its own sandboxes has the same parts.
+archetype: archAgentSandbox
+caveat: >
+  CodeAnt AI, which sells security testing, is the only first-hand account. Its post does not
+  say Daytona confirmed the region-wide reach or how many customers were affected; CodeAnt
+  judged that from field names and scopes. It says it read no customer secret values, entered
+  no customer sandbox and pushed nothing. It tested on Daytona's production from its own
+  paying account for six days before reporting. It told The Next Web it worked under Daytona's
+  disclosure programme and had not told Daytona about the testing while it was still
+  reproducing the flaw. What Daytona's hotfix changed is not described.
+breaks:
+  - control: D3-HBPI
+    how: "With a virtual machine and its own kernel around each customer's sandbox, root through a bug in the container runtime lands inside that customer's machine, not on the shared host."
+  - control: D3-EI
+    how: "One organisation per host: here more than a hundred shared one runner, so a single escape reached them all."
+  - control: D3-NI
+    how: "Take the runner's API off the internet, as CodeAnt advises, and out of the sandbox's reach, so a leaked token has nowhere to be used."
+  - control: D3-AA
+    how: "A token bound to one runner and one organisation, checked by the runner as well as the control plane, does not open a region's job feed."
+  - control: AML.M0028
+    how: "Short-lived registry tokens for one repository, in place of one credential shared by more than 100 runners, keep a host from changing other customers' snapshots."
+  - control: D3-SYSVA
+    how: "Treat the isolation runtime as the boundary it is: test it as an attacker would, and move to Sysbox CE 0.7.2 or EE 0.7.10."
+summary:
+  - >
+    Daytona rents sandboxes in which AI agents run code. Each sandbox gives its user root
+    inside a container, and Sysbox, a container runtime that lets containers run their own
+    Docker, is meant to keep that root away from the host. From 26 September 2026 CodeAnt
+    AI, using one paying account of its own, showed that it did not.
+  - >
+    One flaw (CVE-2026-138002) let root in a container turn a directory Sysbox copies on
+    stop into a link to a directory on the host. The other let an image name a host
+    directory to be copied in at creation. Together they gave root on seven CPU servers in
+    the EU and US and one GPU node. Daytona deployed a hotfix on 5 October, three days after
+    the report.
+  - >
+    The escape was half of it. A server held a runner token for a job feed that covered its
+    whole region, cloud keys for every organisation's build files, and one registry password
+    shared by all runners. A sandbox host should be built as if a tenant will one day be
+    root on it: what it holds then decides how many customers are affected.
+patterns:
+  - Container Escape through the Runtime
+  - Shared Host across Tenants
+  - Fleet-wide Credential on Every Host
+cves: [CVE-2026-138002]
+risks:
+  - riskInsecureIntegratedComponent
+  - riskCrossTenantCredentialPropagation
+  - riskSensitiveDataDisclosure
+steps:
+  - n: 1
+    title: "A paying account gets root in a sandbox, by design"
+    phase: introduced
+    narrative: >
+      Daytona's documentation says sandbox code "runs as root inside the sandbox without
+      affecting the runner", the shared server underneath. CodeAnt had found two flaws in
+      Sysbox in a white-box review and reproduced them in a lab. On 26 September it began
+      testing on Daytona's production from its own paying account.
+    path: [researcher->orchestrator, orchestrator->harness]
+    risks:
+      - riskInsecureIntegratedComponent
+    sources:
+      - title: "SyncJack: Root on Daytona, the $1 Billion Agent Cloud"
+        url: https://codeant.ai/security-research/syncjack-daytona-sysbox-container-escape
+        publisher: CodeAnt AI
+        date: 2026-12-20
+  - n: 2
+    title: "Stop the sandbox, and Sysbox writes to the host"
+    phase: exposed
+    narrative: >
+      Root inside the container can replace `/var/lib/docker` with a symbolic link. When
+      the sandbox stops, Sysbox's manager, running on the host, copies data back through
+      that link into a host directory the tenant chose. On 27 September one stop and start
+      of a standard sandbox gave CodeAnt root on an EU runner; runners in the US followed
+      on 29 September, seven CPU runners in all. Daytona later found that Sysbox's copy
+      step had emptied `/usr/bin` on five EU runners on 26 September, and traced the
+      sandboxes on two of them to CodeAnt's account.
+    path: [localTools, sandbox]
+    risks:
+      - riskInsecureIntegratedComponent
+    sources:
+      - title: "SyncJack: Root on Daytona, the $1 Billion Agent Cloud"
+        url: https://codeant.ai/security-research/syncjack-daytona-sysbox-container-escape
+        publisher: CodeAnt AI
+        date: 2026-12-20
+      - title: "One Daytona account gave researchers root on servers running AI agents"
+        url: https://thenextweb.com/news/daytona-sandbox-exploit-syncjack-sysbox-root-codeant
+        publisher: The Next Web
+        date: 2026-12-21
+  - n: 3
+    title: "GPU sandboxes: a two-line Dockerfile hands over the runner's token"
+    phase: exposed
+    narrative: >
+      GPU sandboxes are ephemeral, so there was no stop to exploit. The second flaw needed
+      none: an image whose Docker configuration points `data-root` outside its directory
+      has a host directory copied into the sandbox when it is created. That gave CodeAnt
+      the runner's API token. The runner's own API accepted it "with no organization scope
+      and none of the control plane's rules", so CodeAnt created a GPU sandbox that was
+      not ephemeral, repeated the first chain and had root on a node with eight H100 GPUs.
+    path: [orchestrator->harness, localTools->platform, platform]
+    risks:
+      - riskInsecureIntegratedComponent
+      - riskCrossTenantCredentialPropagation
+    sources:
+      - title: "SyncJack: Root on Daytona, the $1 Billion Agent Cloud"
+        url: https://codeant.ai/security-research/syncjack-daytona-sysbox-container-escape
+        publisher: CodeAnt AI
+        date: 2026-12-20
+  - n: 4
+    title: "One host, more than a hundred organisations"
+    phase: exposed
+    narrative: >
+      Root on a runner reaches every sandbox on it. CodeAnt says more than a hundred
+      organisations shared one runner, each reachable from the host with `docker exec`,
+      though Daytona's documentation says sandboxes "cannot read another sandbox's
+      filesystem or memory". The runner's own configuration file held its API token, AWS
+      keys and the path to a TLS key. CodeAnt says it entered no customer's sandbox.
+    path: [sandbox]
+    risks:
+      - riskCrossTenantCredentialPropagation
+      - riskSensitiveDataDisclosure
+    sources:
+      - title: "SyncJack: Root on Daytona, the $1 Billion Agent Cloud"
+        url: https://codeant.ai/security-research/syncjack-daytona-sysbox-container-escape
+        publisher: CodeAnt AI
+        date: 2026-12-20
+  - n: 5
+    title: "The host's credentials reach the whole region"
+    phase: exposed
+    narrative: >
+      By CodeAnt's account one runner token opened the control plane's job feed for the
+      region, about seven weeks deep, with customers' environment variables in plaintext,
+      email addresses and organisation names. A registry credential shared by all runners,
+      more than 100 of them live, could pull, push and delete any customer's snapshots,
+      and the AWS keys could read and write every organisation's build files. It says it
+      read no secret values and pushed nothing.
+    path: [harness->orchestrator, orchestrator, localTools->registry]
+    risks:
+      - riskSensitiveDataDisclosure
+      - riskCrossTenantCredentialPropagation
+    sources:
+      - title: "SyncJack: Root on Daytona, the $1 Billion Agent Cloud"
+        url: https://codeant.ai/security-research/syncjack-daytona-sysbox-container-escape
+        publisher: CodeAnt AI
+        date: 2026-12-20
+  - n: 6
+    title: "Where this chain breaks"
+    phase: mitigated
+    narrative: >
+      Do not let a shared kernel and one runtime be all that separates tenants: put each
+      customer's sandboxes in their own virtual machine, or on their own hosts. Then limit
+      what a host holds. CodeAnt's advice to operators is to rotate every runner token,
+      AWS key and registry password, take the runner API off the internet, scope its
+      credentials to one runner and one organisation, enforce tenant rules in the runner
+      too, stop keeping customers' secrets in job records, and replace the shared registry
+      credential with short-lived tokens for one repository. Upgrade Sysbox to CE 0.7.2 or
+      EE 0.7.10, and Docker Desktop to 4.101.0. Daytona's customers should, CodeAnt says,
+      rotate any secret passed to a sandbox before 5 October.
+    path: [sandbox, localTools->platform, localTools->registry, orchestrator->harness, govSupplyChain]
+    sources:
+      - title: "SyncJack: Root on Daytona, the $1 Billion Agent Cloud"
+        url: https://codeant.ai/security-research/syncjack-daytona-sysbox-container-escape
+        publisher: CodeAnt AI
+        date: 2026-12-20
+      - title: "One Daytona account gave researchers root on servers running AI agents"
+        url: https://thenextweb.com/news/daytona-sandbox-exploit-syncjack-sysbox-root-codeant
+        publisher: The Next Web
+        date: 2026-12-21
+sources:
+  - title: "SyncJack: Root on Daytona, the $1 Billion Agent Cloud"
+    url: https://codeant.ai/security-research/syncjack-daytona-sysbox-container-escape
+    publisher: CodeAnt AI
+    date: 2026-12-20
+  - title: "One Daytona account gave researchers root on servers running AI agents"
+    url: https://thenextweb.com/news/daytona-sandbox-exploit-syncjack-sysbox-root-codeant
+    publisher: The Next Web
+    date: 2026-12-21
