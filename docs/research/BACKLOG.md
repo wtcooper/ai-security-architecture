@@ -1,24 +1,24 @@
 # Feed backlog
 
-Every item the daily runs of 25 November to 27 December 2026 left as a lead, a candidate, a wait or a "next run", gathered on 27 December so that none depends on someone remembering it. A lead the logs turned down outright, with a reason, is not repeated here: its reason stands in [daily/](daily/).
+Every item the daily runs of 25 November to 28 December 2026 left as a lead, a candidate, a wait or a "next run", gathered on 27 December (three added on the 28th) so that none depends on someone remembering it. A lead the logs turned down outright, with a reason, is not repeated here: its reason stands in [daily/](daily/).
 
 Each line ends as **done**, **rejected** (with the reason) or **waiting** (with what for, and the date to look again). **open** means not looked at yet. When a daily run leaves something for later, add a line; when it settles one, change its status.
 
-Totals: 118 done, 33 rejected, 27 waiting; 178 in all.
+Totals: 117 done, 34 rejected, 30 waiting; 181 in all.
 
 ## A. Drafted on 27 December, never published
 
 | Id | Item | Noted in | Status | Outcome |
 | --- | --- | --- | --- | --- |
-| A1 | Orlando Health names ARTEX in the attack behind its outage | 12-27 | done | Filed as orlando-health-artex-outage (headline, story artex). Corrections applied: no recovery estimate, taken offline as a precaution, no Vortex claim. BleepingComputer's article failed to load twice today, so the item cites Spectrum News 13 (24 December) and WFTV (26 December) instead; the new fact is that Orlando Health believes the attack is contained. |
-| A2 | Caixin: AI-assisted attackers used company ERP systems to order bank transfers | 12-27 | done | Filed as caixin-ai-assisted-erp-bank-transfers (notable, evidence reported: Caixin's sources are anonymous). Kingdee's advice is left out rather than attributed: the Caixin article as read today does not contain it and no Kingdee notice was opened. |
-| A3 | Official says AI-backed attacks hit state unemployment systems | 12-27 | done | Filed as state-unemployment-systems-ai-attacks (notable, late find of 10 December). Corrections applied: 'at least 17', the AP report comes first, the inspector general is not quoted on AI. Evidence is 'reported' because the AI claim rests on an unnamed official. |
-| A4 | Barracuda: a key left with an AI vendor, and an intruder whose activity matches ARTEX | 12-27 | done | Filed as barracuda-ai-vendor-key-artex (notable, story artex, late find). Dated 10 November by the Trust Center advisory, now cited, and says no direct evidence that customer credentials were viewed was found. |
-| A5 | Paper 2612.41397: a skill and an MCP tool that each pass review leak data together | 12-27 | done | Filed as arxiv-crosscraft-skill-mcp-pairs-leak (notable). The full paper was read and all corrections applied: one harness, one detector per kind, only the 48 pairs the authors kept. The title says 'do harm', because the paper covers memory too and measures rule violations, not only leaks. |
-| A6 | NHG Health: 1.1 million people's data accessed, AI tools suspected | 12-27 | done | Filed as nhg-health-crm-breach-ai-suspected (brief). Corrections applied: Security Affairs is cited first, found on 22 December, a session key was misused with no claim about who held it. NHG's own release was not opened. |
+| A1 | Orlando Health names ARTEX in the attack behind its outage | 12-27 | done | Published by the daily run of 28 December as orlando-health-artex, which is the version kept; this run's own draft was dropped as a duplicate. |
+| A2 | Caixin: AI-assisted attackers used company ERP systems to order bank transfers | 12-27 | waiting | Not published: Caixin's article, the only source, was taken down (its address redirected to the site's not-found page on 28 December). File it if another primary source appears; look again on 2027-01-10. |
+| A3 | Official says AI-backed attacks hit state unemployment systems | 12-27 | done | Published by the daily run of 28 December as state-unemployment-systems-ai-attacks, which is the version kept; this run's own draft was dropped as a duplicate. |
+| A4 | Barracuda: a key left with an AI vendor, and an intruder whose activity matches ARTEX | 12-27 | done | Published by the daily run of 28 December as barracuda-ai-vendor-key-artex, which is the version kept; this run's own draft was dropped as a duplicate. |
+| A5 | Paper 2612.41397: a skill and an MCP tool that each pass review leak data together | 12-27 | done | Published by the daily run of 28 December as arxiv-cross-carrier-composition-attacks, which is the version kept; this run's own draft was dropped as a duplicate. |
+| A6 | NHG Health: 1.1 million people's data accessed, AI tools suspected | 12-27 | done | Published by the daily run of 28 December as nhg-health-suspected-ai-attack, which is the version kept; this run's own draft was dropped as a duplicate. |
 | A7 | Principal Financial's chief executive sees signs of AI in its attack | 12-27 | done | Filed as principal-financial-signs-of-ai (brief, late find), dated 17 December as the source is. Says the company chose to shut systems down and that only the opening of the report is readable. |
-| A8 | GitHub push protection blocks Anthropic OAuth tokens by default | 12-27 | done | Feed item filed: github-push-protection-anthropic-oauth-tokens, with the verifier's correction on private repositories (organisation-owned, with GitHub Secret Protection). |
-| A9 | Paper 2612.39062: planted text trips a model's safeguards and stops a code audit | 12-27 | waiting | Not published: the verifier could open the abstract but not the full paper, so the run counts and method are unconfirmed, and the abstract says ten tasks where our draft said nine. File it once the paper can be read; look again on 2027-01-10. |
+| A8 | GitHub push protection blocks Anthropic OAuth tokens by default | 12-27 | done | Published by the daily run of 28 December as github-push-protection-anthropic-oauth-tokens, which is the version kept; this run's own draft was dropped as a duplicate. |
+| A9 | Paper 2612.39062: planted text trips a model's safeguards and stops a code audit | 12-27 | rejected | Turned down on 28 December: one author, who says the paper does not establish that the planted text caused the blocks. |
 
 ## B. Settings and controls noted, never added
 
@@ -218,3 +218,6 @@ Totals: 118 done, 33 rejected, 27 waiting; 178 in all.
 | G9 | Cline is in maintenance mode, with no promise of security fixes | 12-27 | done | Cline's security policy of 16 December: no supported version, security fixes no longer guaranteed, Bugcrowd programme closed. In cline-joins-replit-accounts-end and data/tooling/cline/cline.yaml. |
 | G10 | Atlas Cloud also forwarded prompts to MiniMax | 12-27 | done | The advice in minimax-forwarded-prompts-urls-opened now names Atlas Cloud and OpenRouter as well. |
 | G11 | LM Studio CVE-2026-133995 | 12-27 | rejected | A vulnerability with no reported exploitation; the feed files a CVE only when it is exploited or shows a new way in. |
+| G12 | OpenClaw: access to saved SSH machines off by default, in the docs but not in a release | 12-28 | waiting | The change is in the docs and main branch, not in a release. File it in the week's OpenClaw roll-up when one ships it; look again on 2027-01-04. |
+| G13 | Walk-through: Barracuda and the key left with an AI vendor | 12-28 | waiting | The item is filed as barracuda-ai-vendor-key-artex. Named as a deep-dive candidate on 28 December and not yet judged against the deep-dive test; look on 2026-12-29. |
+| G14 | Mistral Vibe sandboxes: how the intruder got in | 12-28 | waiting | Filed as mistral-vibe-sandboxes-intrusion. Mistral has published no advisory; look again on 2027-01-04. |

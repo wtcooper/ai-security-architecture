@@ -316,7 +316,8 @@ function gate(paths) {
   const { entries, lintResult } = diffEntries();
   const fails = lintResult.errors.map((e) => `${e.ref}: feed-lint error (${e.rule}): ${e.msg}`);
   const rows = [];
-  const fixedIn = (r) => (r.findings ?? []).some((f) => /^fixed/i.test(str(f.resolution)));
+  // Only a fix recorded on the latest check explains a change made after it: a finding fixed before a recheck does not.
+  const fixedIn = (r) => (r.findings ?? []).some((f) => /^fixed/i.test(str(f.resolution)) && f.raisedOn === r.hash);
   for (const e of entries) {
     const r = results.get(e.ref);
     if (!r) {
