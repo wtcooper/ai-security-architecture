@@ -4,7 +4,7 @@ Every item the daily runs of 25 November to 28 December 2026 left as a lead, a c
 
 Each line ends as **done**, **rejected** (with the reason) or **waiting** (with what for, and the date to look again). **open** means not looked at yet. When a daily run leaves something for later, add a line; when it settles one, change its status.
 
-Totals: 117 done, 34 rejected, 30 waiting; 181 in all.
+Totals: 117 done, 34 rejected, 31 waiting; 182 in all.
 
 ## A. Drafted on 27 December, never published
 
@@ -221,3 +221,4 @@ Totals: 117 done, 34 rejected, 30 waiting; 181 in all.
 | G12 | OpenClaw: access to saved SSH machines off by default, in the docs but not in a release | 12-28 | waiting | The change is in the docs and main branch, not in a release. File it in the week's OpenClaw roll-up when one ships it; look again on 2027-01-04. |
 | G13 | Walk-through: Barracuda and the key left with an AI vendor | 12-28 | waiting | The item is filed as barracuda-ai-vendor-key-artex. Named as a deep-dive candidate on 28 December and not yet judged against the deep-dive test; look on 2026-12-29. |
 | G14 | Mistral Vibe sandboxes: how the intruder got in | 12-28 | waiting | Filed as mistral-vibe-sandboxes-intrusion. Mistral has published no advisory; look again on 2027-01-04. |
+| G15 | Claude for Microsoft 365: the console path to the cross-app toggle, and a source for blocking store installs | 12-28 | waiting | A verifier found the toggle now sits under Organization settings > Products > Office Agents, in eight places in data/tooling/anthropic/claude-m365.yaml and its steps, and that the Microsoft page cited for store installs covers deployment only. Re-verify the product with tooling-onboard; look on 2027-01-04. |
