@@ -1208,7 +1208,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Claude (claude.ai) | anthropic | Enterprise AI chat with connectors | 2026-10 | 14/14 | _none_ | 32 | 2026-12-27 |  |
 | Claude Desktop (local MCP servers, desktop extensions and device policy) | anthropic | Third-party coding & desktop agents | 2026-10 | 19/19 | _none_ | 40 | 2026-12-27 |  |
 | Claude Duet | anthropic | Persistent managed agents | 2026-12 | 16/16 | _none_ | 14 | 2026-12-27 |  |
-| Claude for Microsoft 365 (Excel, PowerPoint, Word, Outlook add-ins) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 20 | 2026-12-27 |  |
+| Claude for Microsoft 365 (Excel, PowerPoint, Word, Outlook add-ins) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 20 | 2026-12-28 |  |
 | Claude Managed Agents | anthropic | API/SDK managed agent runtime | 2026-10 | 16/16 | _none_ | 53 | 2026-12-27 |  |
 | Claude Ship (Code Review, PR Steward, Claude Approvals) | anthropic | Agentic software factory | 2026-11 | 21/21 | _none_ | 16 | 2026-12-08 |  |
 | Claude Tag (Claude in Slack) | anthropic | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 22 | 2026-12-08 |  |
@@ -1265,7 +1265,7 @@ Named products (data/tooling/), one entity per product × architecture, each dat
 | Codex SDK | openai | Multi-agent workflow | 2026-09 | 23/23 | _none_ | 28 | 2026-12-08 |  |
 | OpenAI Dots | openai | Persistent managed agents | 2026-10 | 16/16 | _none_ | 18 | 2026-12-08 |  |
 | Secure MCP Tunnel (tunnel-client) | openai | Enterprise AI chat with connectors | 2026-09 | 14/14 | _none_ | 18 | 2026-12-08 |  |
-| OpenClaw | openclaw | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 39 | 2026-12-27 |  |
+| OpenClaw | openclaw | Personal autonomous agent | 2026-09 | 21/21 | _none_ | 39 | 2026-12-28 |  |
 | opencode | opencode | First-party coding & desktop agents | 2026-11 | 17/18 | Multi-factor Authentication | 20 | 2026-12-27 |  |
 | Replit (Replit Agent, databases and Deployments) | replit | Hosted AI app builder | 2026-11 | 13/13 | _none_ | 33 | 2026-12-08 |  |
 | Salesforce Agentforce (agents built in Agentforce Builder, with subagents, actions, Data Library grounding and channels) | salesforce | UI/low-code managed agent runtime | 2026-09 | 12/12 | _none_ | 20 | 2026-12-08 |  |
