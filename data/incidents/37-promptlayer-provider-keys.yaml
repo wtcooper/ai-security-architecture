@@ -1,0 +1,199 @@
+id: promptlayer-provider-keys
+title: "PromptLayer: one service account reads the key that encrypts every customer's AI provider keys"
+subtitle: >
+  An attacker got into the prompt management platform's production systems in December 2026,
+  reached both the database and the key protecting the credentials in it, and stole customers'
+  keys for AI providers. PromptLayer went offline two days later and is closing for good.
+date: 2026-12
+dateRange: 18 – 22 December 2026
+category: exploitedSoftware
+perspective: target
+# PromptLayer is a hosted place to write and try prompts that calls the model provider with keys its customers store there: the builder platform and its line to the provider. OpenCode's breach is told on the coding agent drawing, but no coding agent plays a part here.
+archetype: archLowCodeAgentBuilder
+caveat: >
+  PromptLayer's own report is the only first-hand account, and nobody has confirmed it
+  independently. It says the entry point was "most likely" a flaw in its custom provider
+  integration, and does not describe the flaw. Decryption is confirmed only for OpenAI and
+  Anthropic keys. Its audit records were limited, so it cannot rule out that other customer
+  data was read, and it does not say how the intrusion was noticed.
+breaks:
+  - control: D3-CH
+    how: "Keep provider keys in your own gateway and give the platform a short-lived or limited credential for it, so a stolen copy expires or is revoked in one place."
+  - control: cap-ai-vendor-assessment
+    how: "Ask whether any one service account can read both the stored keys and the key that encrypts them, and whether each read of the key store is logged."
+  - control: D3-AA
+    how: "A service identity per job, with only that job's rights: a flaw in one feature then does not reach the database password and the encryption key."
+  - control: cap-agent-kill-switch
+    how: "Being able to revoke, at once, every key a platform holds shortens the time a stolen key works after the first notice, which PromptLayer sent on 19 December."
+summary:
+  - >
+    PromptLayer is a hosted platform for writing, trying and tracking prompts against many
+    model providers. To run them it stores its customers' provider keys, encrypted. On 18
+    December 2026 an attacker entered its production systems, most likely, PromptLayer says,
+    through a flaw in the feature that connects customers' own model endpoints.
+  - >
+    The service account the attacker compromised had more rights than it needed, and gave
+    access to production secrets: the database credentials and the key that encrypts
+    customers' stored API keys. On 19 December a compromised GitHub token brought higher
+    infrastructure rights, two temporary copies of the production database, and full reads
+    of the five tables that held provider credentials. PromptLayer has confirmed that OpenAI
+    and Anthropic keys were decrypted and treats every stored key as compromised.
+  - >
+    The lesson is where the decryption key lives. Encryption at rest protects a stolen disk,
+    not a system whose own service account can read both the ciphertext and the key. The
+    customer cannot see that from outside, so the safer course is not to leave a lasting
+    provider key there.
+patterns:
+  - Overprivileged Service Account
+  - Encryption Key Beside the Data
+  - Provider Key Theft
+risks:
+  - riskInsecureIntegratedComponent
+  - riskCrossTenantCredentialPropagation
+  - riskSensitiveDataDisclosure
+  - riskEconomicDenialOfWallet
+steps:
+  - n: 1
+    title: "Customers leave their provider keys with the platform"
+    phase: introduced
+    narrative: >
+      PromptLayer's documentation has the customer configure the providers its prompts run
+      against. For a custom provider, one beyond the built-in list, the form asks for a
+      name, a client type, a base URL and an API key, and the models then appear in the
+      Playground and the Prompt Editor beside the standard ones. The keys were stored
+      encrypted in PromptLayer's production database.
+    path: [builder->platform, platform->provider]
+    risks:
+      - riskCrossTenantCredentialPropagation
+    sources:
+      - title: "Configure Providers"
+        url: https://docs.promptlayer.com/features/custom-providers.md
+        publisher: PromptLayer
+      - title: "PromptLayer Security Incident Report"
+        url: https://docs.google.com/document/d/16wFwo4O3GJU-HvmZ2vqo0UtzBjVEdu6rI_wLTUm_1Zs/mobilebasic
+        publisher: PromptLayer
+        date: 2026-12-22
+  - n: 2
+    title: "18 December: in, most likely through the custom provider integration"
+    phase: introduced
+    narrative: >
+      PromptLayer's report says the attacker gained access to its production
+      infrastructure on 18 December "most likely through a vulnerability in our custom
+      provider integration". It gives no more detail on the flaw.
+    path: [platform]
+    risks:
+      - riskInsecureIntegratedComponent
+    sources:
+      - title: "PromptLayer Security Incident Report"
+        url: https://docs.google.com/document/d/16wFwo4O3GJU-HvmZ2vqo0UtzBjVEdu6rI_wLTUm_1Zs/mobilebasic
+        publisher: PromptLayer
+        date: 2026-12-22
+  - n: 3
+    title: "One service account leads to the database password and the encryption key"
+    phase: exposed
+    narrative: >
+      In the report's words, "Excessive permissions associated with the compromised
+      service account allowed the attacker to access production secrets". Among those
+      secrets were the database credentials and the encryption key that protected
+      customers' stored API keys, so the encryption no longer stood between the attacker
+      and the keys.
+    path: [platform]
+    risks:
+      - riskCrossTenantCredentialPropagation
+    sources:
+      - title: "PromptLayer Security Incident Report"
+        url: https://docs.google.com/document/d/16wFwo4O3GJU-HvmZ2vqo0UtzBjVEdu6rI_wLTUm_1Zs/mobilebasic
+        publisher: PromptLayer
+        date: 2026-12-22
+  - n: 4
+    title: "19 December: a GitHub token, two database copies, five tables read"
+    phase: exposed
+    narrative: >
+      The next day the attacker used a compromised GitHub access token to gain higher
+      infrastructure permissions, run commands and make two temporary copies of the
+      production database. It "systematically queried the same five tables containing
+      provider credentials and secrets" in both; on the more recent copy each was read in
+      full twice. Queries on one copy also returned 50,000 user, 50,000 workspace and
+      50,000 organisation records, with names, email addresses and, where they existed,
+      password hashes.
+    path: [platform]
+    risks:
+      - riskSensitiveDataDisclosure
+      - riskCrossTenantCredentialPropagation
+    sources:
+      - title: "PromptLayer Security Incident Report"
+        url: https://docs.google.com/document/d/16wFwo4O3GJU-HvmZ2vqo0UtzBjVEdu6rI_wLTUm_1Zs/mobilebasic
+        publisher: PromptLayer
+        date: 2026-12-22
+  - n: 5
+    title: "The keys are decrypted, and unauthorised use is reported"
+    phase: exposed
+    narrative: >
+      PromptLayer has confirmed decryption of OpenAI and Anthropic keys, and considers all
+      stored provider credentials compromised. From the queries and from "reports of
+      unauthorized provider usage" it concludes that customers' API keys were the main
+      goal. It found no recorded reads of prompts or datasets in either database copy and
+      no evidence of bulk extraction of request logs, but its storage was not logging
+      individual file reads and Google Cloud could not recover them.
+    path: [platform->provider, provider]
+    risks:
+      - riskEconomicDenialOfWallet
+      - riskSensitiveDataDisclosure
+    sources:
+      - title: "PromptLayer Security Incident Report"
+        url: https://docs.google.com/document/d/16wFwo4O3GJU-HvmZ2vqo0UtzBjVEdu6rI_wLTUm_1Zs/mobilebasic
+        publisher: PromptLayer
+        date: 2026-12-22
+  - n: 6
+    title: "20 December: offline, then closed"
+    phase: exposed
+    narrative: >
+      On 19 December PromptLayer told customers to rotate their provider keys. On the 20th
+      it told them urgently to revoke every key stored there, disabled the compromised deployment access and took the
+      platform offline. On 22 December it published its report and said the dashboard and
+      API would stay offline permanently. Taking the platform down does not revoke a key:
+      each customer has to do that at each provider.
+    path: [builder->platform, platform]
+    sources:
+      - title: "PromptLayer Security Incident Report"
+        url: https://docs.google.com/document/d/16wFwo4O3GJU-HvmZ2vqo0UtzBjVEdu6rI_wLTUm_1Zs/mobilebasic
+        publisher: PromptLayer
+        date: 2026-12-22
+      - title: "Security incident and company update"
+        url: https://www.promptlayer.com/
+        publisher: PromptLayer
+        date: 2026-12-22
+  - n: 7
+    title: "Where this chain breaks"
+    phase: mitigated
+    narrative: >
+      If you ever stored a key in PromptLayer, revoke it at the provider and read back its
+      usage and billing. For any platform that calls models with your keys, keep the
+      lasting key in your own gateway, give the platform a limited credential for it, and
+      put a spend limit on what it can use. Ask the vendor whether one identity can reach
+      both the encrypted keys and the key that opens them, and whether reads are logged.
+      If you store customers' keys yourself, give each service its own identity, keep the
+      decryption key where the application's account cannot read it, and alert when a
+      production database is copied.
+    path: [platform->aiGateway, platform->provider, platform, govIdentity, govSecrets, govObservability]
+    sources:
+      - title: "PromptLayer Security Incident Report"
+        url: https://docs.google.com/document/d/16wFwo4O3GJU-HvmZ2vqo0UtzBjVEdu6rI_wLTUm_1Zs/mobilebasic
+        publisher: PromptLayer
+        date: 2026-12-22
+      - title: "Security incident and company update"
+        url: https://www.promptlayer.com/
+        publisher: PromptLayer
+        date: 2026-12-22
+sources:
+  - title: "PromptLayer Security Incident Report"
+    url: https://docs.google.com/document/d/16wFwo4O3GJU-HvmZ2vqo0UtzBjVEdu6rI_wLTUm_1Zs/mobilebasic
+    publisher: PromptLayer
+    date: 2026-12-22
+  - title: "Security incident and company update"
+    url: https://www.promptlayer.com/
+    publisher: PromptLayer
+    date: 2026-12-22
+  - title: "Configure Providers"
+    url: https://docs.promptlayer.com/features/custom-providers.md
+    publisher: PromptLayer

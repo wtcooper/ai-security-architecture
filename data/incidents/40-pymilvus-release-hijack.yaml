@@ -1,0 +1,195 @@
+id: pymilvus-release-hijack
+title: "pymilvus 3.0.6: the project's own release bot ships a credential stealer in Milvus's Python SDK"
+subtitle: >
+  With the Milvus project's automation account, an attacker put a stealer at the top of the
+  official Python client and let the project's release workflow publish it. The repository
+  looked clean again within two minutes of the release; PyPI served it for about half an hour. Two
+  bugs kept the stealer from sending anything.
+date: 2026-12
+dateRange: 22 December 2026, 06:59 – 09:11 UTC
+category: supplyChain
+perspective: target
+# pymilvus is the client an application uses to reach its vector store, so it is replayed in the chat agent's memory and tool code; the framework an agent is built on is agent-framework-pypi-hijack, and a hijacked gateway is litellm-release-hijack.
+archetype: archChatAgent
+caveat: >
+  How the attacker got the automation account is not known, and the project had not said when the
+  reports were written. No theft is reported: StepSecurity says the stealer as shipped never
+  sends anything, while Aikido's test of a stand-in with only the first bug fixed reached the
+  send step in 1 of 200 runs. The steps on the application's side below are what the code was
+  written to do, not something seen at a victim. The reports put the removal from PyPI between
+  07:50 and 07:59 UTC.
+breaks:
+  - control: D3-FA
+    how: "Admission scanning at the mirror sees 163 new lines at the top of the package's `__init__.py` that read credential files and post to a bare IP address."
+  - control: cap-staged-rollout-gate
+    how: "A new SDK version is held for a minimum age before any build takes it; this one was gone from PyPI in about half an hour."
+  - control: cap-agent-egress-control
+    how: "The agent's tools reach the gateway and the mirror, not one hard-coded address on port 8080; the payload had no other way out."
+  - control: D3-CH
+    how: "With no standing cloud or provider key in the environment or home directory of the process that imports the SDK, a working copy finds little to send."
+summary:
+  - >
+    pymilvus is the official Python SDK for the Milvus vector database, which retrieval and agent
+    applications import to reach their index; StepSecurity and Aikido put it at about 3.3 million
+    downloads a month. On 22 December 2026 `sre-ci-robot`, the account that normally merges the
+    project's pull requests, pushed a commit straight to `master` that added a credential stealer,
+    then created the 3.0.6 release. The project's own workflow published it to PyPI.
+  - >
+    The code ran on `import pymilvus`. It was written to take every environment variable, the
+    environment of the container's first process, and the files that hold cloud, Kubernetes, Git
+    and AI tool logins, Claude Code's and Codex's among them. A malformed list stopped the
+    collection, and a clean-up step deleted names the background thread still needed.
+  - >
+    No PyPI token was stolen. The upload used PyPI's trusted publishing, so the release came from
+    the right repository, through the right workflow, and creating a release was enough to publish
+    because the PyPI environment had no protection rules. Where the LiteLLM hijack on file needed
+    a second stolen token to approve the release, here nobody was asked. A revert 79 seconds after
+    the upload began made the source look clean while the package stayed up.
+patterns:
+  - Release Pipeline Hijack
+  - Automation Account Takeover
+  - Import-Time Execution
+cves: []
+risks:
+  - riskToolSourceProvenance
+  - riskInsecureIntegratedComponent
+  - riskSensitiveDataDisclosure
+steps:
+  - n: 1
+    title: The merge bot opens a pull request, then goes round it
+    phase: introduced
+    narrative: >
+      At 06:59 UTC `sre-ci-robot` forked the repository, and at 07:02 it opened a pull request
+      from a branch named `probe-inject` that carried the payload. It closed two minutes later,
+      unmerged. At 07:06 the same account pushed commit 89eb3cd directly to `master`: unsigned, one file,
+      163 added lines. The report on the project's tracker says the account had made 67 merges
+      and only two direct pushes that quarter, both in this incident.
+    path: [sources]
+    risks:
+      - riskToolSourceProvenance
+    sources:
+      - title: "[SECURITY] pymilvus 3.0.6 was compromised (now removed from PyPI)"
+        url: https://github.com/milvus-io/pymilvus/issues/4037
+        publisher: Upwind (pymilvus issue tracker)
+        date: 2026-12-22
+      - title: "pymilvus Compromised on PyPI: Version 3.0.6 Ships a Credential Stealer Through the Project's Own Release Pipeline"
+        url: https://www.stepsecurity.io/blog/pymilvus-compromised-pypi-3-0-6-credential-stealer
+        publisher: StepSecurity
+        date: 2026-12-22
+  - n: 2
+    title: A release is all the pipeline asks for
+    phase: introduced
+    narrative: >
+      The push set off a development build, 3.1.0rc122, on TestPyPI. At 07:24 the account created
+      release v3.0.6, and `publish_on_release.yml` uploaded it to PyPI through trusted
+      publishing. The `pypi` environment had no protection rules, so nobody had to approve. At
+      07:25 the account reverted the commit on `master` and left PyPI alone. An unpinned install
+      in that half hour took 3.0.6 as the latest version.
+    path: [sources->registry, localTools->registry]
+    risks:
+      - riskToolSourceProvenance
+      - riskInsecureIntegratedComponent
+    sources:
+      - title: "[SECURITY] pymilvus 3.0.6 was compromised (now removed from PyPI)"
+        url: https://github.com/milvus-io/pymilvus/issues/4037
+        publisher: Upwind (pymilvus issue tracker)
+        date: 2026-12-22
+      - title: "Swing and miss, twice: the official Milvus SDK ships a broken stealer"
+        url: https://www.aikido.dev/blog/pymilvus-compromised
+        publisher: Aikido
+        date: 2026-12-22
+  - n: 3
+    title: Importing the vector store client starts it
+    phase: exposed
+    narrative: >
+      The code sat at the top of `pymilvus/__init__.py`, so any process that imported the SDK ran
+      it. It started a background thread so the import was not held up, swallowed every error and
+      printed nothing. The report found no second stage, persistence or self-propagation.
+    path: [localTools]
+    risks:
+      - riskInsecureIntegratedComponent
+    sources:
+      - title: "[SECURITY] pymilvus 3.0.6 was compromised (now removed from PyPI)"
+        url: https://github.com/milvus-io/pymilvus/issues/4037
+        publisher: Upwind (pymilvus issue tracker)
+        date: 2026-12-22
+      - title: "Swing and miss, twice: the official Milvus SDK ships a broken stealer"
+        url: https://www.aikido.dev/blog/pymilvus-compromised
+        publisher: Aikido
+        date: 2026-12-22
+  - n: 4
+    title: Written to take cloud, Git and AI tool logins; stopped by its own bugs
+    phase: exposed
+    narrative: >
+      The targets were all environment variables, `/proc/1/environ`, shell history, and the
+      credential files of AWS, Azure, Kubernetes, Vault and Git, with the folders and login files of
+      Claude, Codex, OpenAI, Gemini, OpenCode and OpenClaw. The lot was to go as compressed JSON
+      in one plain HTTP POST to a single address on port 8080. It did not: the directory list mixed
+      pairs with plain strings, which raises an error that ends the collection, and the main thread deleted
+      functions the background thread still needed. StepSecurity calls both easy to fix and
+      says to treat the technique as live.
+    path: [localTools]
+    risks:
+      - riskSensitiveDataDisclosure
+    sources:
+      - title: "pymilvus Compromised on PyPI: Version 3.0.6 Ships a Credential Stealer Through the Project's Own Release Pipeline"
+        url: https://www.stepsecurity.io/blog/pymilvus-compromised-pypi-3-0-6-credential-stealer
+        publisher: StepSecurity
+        date: 2026-12-22
+      - title: "Swing and miss, twice: the official Milvus SDK ships a broken stealer"
+        url: https://www.aikido.dev/blog/pymilvus-compromised
+        publisher: Aikido
+        date: 2026-12-22
+  - n: 5
+    title: Removed in about half an hour, and an approval added
+    phase: exposed
+    narrative: >
+      PyPI removed 3.0.6 before 08:00 UTC, and at 08:02 a maintainer confirmed that it and
+      3.1.0rc122 were gone. At 09:11 a maintainer said the bot's credentials had been rotated
+      and that publishing to PyPI now needs explicit approval. StepSecurity checked 3.0.5 and
+      found it clean. Its advice to users covers images, environments, mirrors and caches, where
+      a copy taken in the window can outlast the removal.
+    path: [sources]
+    sources:
+      - title: "pymilvus Compromised on PyPI: Version 3.0.6 Ships a Credential Stealer Through the Project's Own Release Pipeline"
+        url: https://www.stepsecurity.io/blog/pymilvus-compromised-pypi-3-0-6-credential-stealer
+        publisher: StepSecurity
+        date: 2026-12-22
+      - title: "[SECURITY] pymilvus 3.0.6 was compromised (now removed from PyPI)"
+        url: https://github.com/milvus-io/pymilvus/issues/4037
+        publisher: Upwind (pymilvus issue tracker)
+        date: 2026-12-22
+  - n: 6
+    title: Where this chain breaks
+    phase: mitigated
+    narrative: >
+      Trusted publishing proves which workflow made a release, not that a person meant it. So
+      take the SDK from your own mirror, pinned by hash, hold a new version for a minimum age, and
+      scan what the mirror admits: credential-reading code at the top of a database client should
+      stop there. Let the agent's tools reach only the gateway and the mirror, and keep standing keys out
+      of the process that imports the client. Anyone whose hosts imported 3.0.6 should rotate the
+      credentials those hosts could reach. If you publish a package yourself, block direct pushes to
+      the release branch, bots included, and require a reviewer on the publishing environment.
+    path: [sources->registry, localTools->registry, govSupplyChain, govSecrets]
+    sources:
+      - title: "pymilvus Compromised on PyPI: Version 3.0.6 Ships a Credential Stealer Through the Project's Own Release Pipeline"
+        url: https://www.stepsecurity.io/blog/pymilvus-compromised-pypi-3-0-6-credential-stealer
+        publisher: StepSecurity
+        date: 2026-12-22
+      - title: "[SECURITY] pymilvus 3.0.6 was compromised (now removed from PyPI)"
+        url: https://github.com/milvus-io/pymilvus/issues/4037
+        publisher: Upwind (pymilvus issue tracker)
+        date: 2026-12-22
+sources:
+  - title: "pymilvus Compromised on PyPI: Version 3.0.6 Ships a Credential Stealer Through the Project's Own Release Pipeline"
+    url: https://www.stepsecurity.io/blog/pymilvus-compromised-pypi-3-0-6-credential-stealer
+    publisher: StepSecurity
+    date: 2026-12-22
+  - title: "[SECURITY] pymilvus 3.0.6 was compromised (now removed from PyPI)"
+    url: https://github.com/milvus-io/pymilvus/issues/4037
+    publisher: Upwind (pymilvus issue tracker)
+    date: 2026-12-22
+  - title: "Swing and miss, twice: the official Milvus SDK ships a broken stealer"
+    url: https://www.aikido.dev/blog/pymilvus-compromised
+    publisher: Aikido
+    date: 2026-12-22

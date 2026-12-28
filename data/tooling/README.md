@@ -177,11 +177,13 @@ SDK, the GitHub MCP server, vLLM and MLflow. Every entity on every drawing now a
 pinned control. Agent-to-agent federation has no registry entity: its exemplars are a protocol,
 a draft grant type and a class of platforms, not products.
 
-Onboarded 2026-10-22 on the persistent managed agents drawing: `toolClaudeDuet` (research
-preview) and `toolMetaMuse`, each addressing all 14 pins. Both are consumer products with no
+Onboarded 2026-10-22 on the persistent managed agents drawing: `toolClaudeDuet` (then a
+research preview) and `toolMetaMuse`, each addressing all 14 pins. Both were then consumer products with no
 organisation plan, so a control the person sets is rated partial at most and the organisation's
 levers (OAuth app approval at the connected services, OAuth-grant discovery, vendor assessment)
-are `external`.
+are `external`. Since 2026-12-17 that rule covers Duet on personal Pro, Max and Ultra accounts
+only: Duet left research preview on 2026-12-10 and is on Team, where an owner turns it on or off
+and chooses whether it works with members' other Claude apps (Enterprise is a private beta).
 
 Agent frameworks, 2026-11-21. "What you build it with" on the hosted agent patterns listed only
 the model providers' SDKs, so the frameworks most teams build agents with were onboarded, kept to
@@ -250,6 +252,18 @@ independent verifier against Microsoft's pages that day; no coverage word change
 softened or corrected. Not documented by Microsoft, so rated unknown or noted: a Purview record type or DLP location
 for Code, cloud Code egress, and whether revoking access stops a running session.
 
+Vercel AI Gateway, 2026-12-27: `toolVercelAiGateway` is the first product here that fills the AI gateway box
+(chat agent, also single agent and multi-agent workflow). It brokers model calls only, so the tool-side pins
+are `external` or `notApplicable`; six controls are partial and none native. Its retention, training, provider, model and
+region restrictions carry no chip, as on `toolVercelAiSdk`: no pin on these drawings covers a provider's data handling.
+The pages not opened that day are listed in the file's header.
+
+AWS Quick, 2026-12-27: `toolAwsQuick` onboarded on enterprise AI chat for chat, chat agents, spaces and connectors on the
+web, desktop and mobile apps, addressing all 14 pins; `toolQuickAutomate` keeps the automations. The rules written into the
+rows: a classifier in preview for select customers that reads only typed text is partial, as is a file check that reads the label and not
+the content; a prompt forced per tool by the connector's owner is partial, since no account-wide setting requires it; and
+AWS's own pages disagree on whether the web app pauses for it.
+
 ## Exclusions
 
 Recorded here when a surface is deliberately left out, with the reason.
@@ -264,6 +278,7 @@ Recorded here when a surface is deliberately left out, with the reason.
 - Architecture exemplars not onboarded (scope decision 2026-09-25: existing entities plus one or two mainstream products per drawing) — Perplexity Comet, Dia (browser AI — Microsoft Copilot in Edge, including Copilot Mode, and Gemini in Chrome were onboarded 2026-10-30); Goose (first-party coding); Zapier Agents (low-code); Sierra (single agent); Intercom Fin, Decagon (chat agent); Atlassian Remote MCP Server, Cloudflare remote MCP hosting (remote MCP); KServe, SGLang (self-hosted inference); Axolotl, Hugging Face PEFT (training); Temporal, LangGraph, Microsoft Agent Framework (multi-agent workflow); the A2A specification, A2A-enabled agent platforms and the identity-assertion grant (federation).
 - Federation and sandbox exemplars not chosen on 2026-11-15 (one product per drawing) — Atlassian Rovo A2A Gateway: its pages document one administrator setting (Atlassian Administration › Rovo › Agent2Agent › Enable A2A connections, off by default) and fixed OAuth scopes, too few for an entry; Microsoft Agent Framework: its A2A pages document an `auth_interceptor`, `forwarded_kwargs` and server-side accepted-kwargs allowlists and a `timeout`, a narrower fit to the federation pins than ADK's registry client, interceptors and Model Armor plugin; Kata Containers and gVisor: each is one wall (the runtime) with settings for isolation and its own network, where Inspect's settings reach the sandbox choice, egress list, tool approval, the stop and the trace. gVisor is recorded on `toolInspect` as the default runtime class of its Kubernetes chart.
 - Hosted AI app builder surfaces left out on 2026-11-25: Lovable's desktop, mobile, Telegram and ChatGPT shells (only the admin's Local desktop MCP servers switch is recorded), and projects on the customer's own Supabase; Replit Design, Code with Replit, Workspace Reps and Bring your own cloud; Base44 Superagents (a persistent-agent product), Base Code and in-app agents. Each file's header gives the reason.
+- What AWS Quick's desktop app runs or reaches on the device (left out 2026-12-27) — system tools, granted folders, the code sandbox, browser automation, ACP coding agents and local MCP servers belong on an endpoint drawing. `toolAwsQuick` records only the account switches that turn them off.
 - Legacy Cursor CLI (`cursor-agent`) — superseded on `toolCursor` by the Grok Build Terminal UI (`grok`) on 2026-12-05; the docs.grok.com pages now mention it only for self-hosted workers, the tenancy header, AppArmor and local plugins, and no longer document `~/.cursor/cli-config.json`, so the `cliPermissionsDeny` row now targets grok's `[permission]` deny.
 - Cursor Origin (git forge, early beta 2026-08-17) — code hosting rather than an agent runtime; the admin disable switch and the code-egress concern are recorded as facts on `toolCursorCloudAgents`.
 - OpenAI ChatGPT Atlas — winding down; browser features moved into the ChatGPT app's built-in browser (recorded as a variant of toolChatgptDesktop). The Help Center article "Evolving Atlas into ChatGPT" returned 403 to automated fetch on 2026-09-10.

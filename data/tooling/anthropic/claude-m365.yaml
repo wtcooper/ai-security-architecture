@@ -2,6 +2,9 @@
 # (asOf) and cite the vendor's own documentation; re-verify before enforcing.
 # Schema: data/tooling/README.md.
 # 2026-09-25: re-verified toolClaudeM365 (all 16 rows) against the MITRE control rules; every claude.com/docs/office-agents, platform.claude.com, support.claude.com, learn.microsoft.com and github.com page cited answered 200 with no redirect (support.claude.com/en/articles/12650343-use-claude-for-excel now redirects to claude.com/docs/office-agents/excel and is not cited); trust.anthropic.com renders client-side and was read in a browser; the add-in pages call Compliance API coverage "public beta" while the Compliance API reference calls it stable; the add-in pages no longer say Claude for Excel is not ZDR-eligible.
+# 2026-12-27 (backlog): added the blockedSensitivityLabels row and a dated sentence in the cap-sensitive-data-redaction and
+# cap-data-access-governance notes, from support article 18549037 (200); the notes had label blocking only for manifest and
+# bootstrap delivery.
 vendor: anthropic
 family: Claude for Microsoft 365
 tools:
@@ -37,10 +40,10 @@ tools:
         across apps" at Organization settings > Office agents. Governance gaps are explicit in the docs: the
         add-ins do not inherit custom data retention and activity is not in Enterprise audit logs or data
         exports. Enterprise organisations with the Compliance API get add-in session transcripts
-        (office_agents/* local sessions), which the add-in pages label public beta and the Compliance API
-        reference calls stable. A custom OpenTelemetry collector receives the full unfiltered audit trail
-        (prompts, tool inputs and outputs, document references) from each user's browser and must support
-        CORS.
+        (office_agents/* local sessions), which the Compliance API reference calls stable. A custom
+        OpenTelemetry collector receives prompts, tool inputs and outputs and document references, but not
+        Claude's reply text unless an administrator-managed settings document selects it, from each
+        user's browser and must support CORS.
     facts:
       - label: Plans
         value: >-
@@ -56,14 +59,18 @@ tools:
         value: >-
           Conversation text, attachments and the document or email content Claude works with go to the
           configured model endpoint; Anthropic's own telemetry collector is allowlist-filtered (no content), a
-          custom collector receives everything.
+          custom collector skips that filter and receives prompts, tool inputs and outputs and document links, but
+          not the text of Claude's replies; one delivered by an administrator-managed settings document receives
+          only the content categories selected.
         url: https://claude.com/docs/office-agents/data-storage
       - label: Retention & training
         value: >-
           Backend inputs and outputs deleted within 30 days per the add-in pages, but Enterprise organisations
-          with the Compliance API have add-in session transcripts held 6 years by default (Compliance API
-          reference); local history keeps the 50 most recent conversations per user, organisation and app
-          with no admin retention window; commercial terms, no training.
+          with the Compliance API have add-in session transcripts held 6 years by default, or for your custom conversation
+          retention period if a finite one is set (Compliance API reference); local history keeps the 50 most recent conversations per user, organisation and app
+          with no admin retention window; no training by default on commercial plans
+          (Team, Enterprise), while on Pro and Max it depends on the user's model improvement setting
+          (conversations flagged for safety review can be used either way).
         url: https://claude.com/docs/office-agents/data-storage
       - label: Docs index
         value: >-
@@ -307,7 +314,9 @@ tools:
           files). It gates only the open document and uploaded attachments: text the user types or pastes,
           mail read through Graph (thread retrieval, search, attachments read inline), connector results and
           cross-app context are not documented as label-checked, and the key is documented for manifest and
-          bootstrap delivery, not the AppSource install with Claude sign-in. Microsoft Purview lists DLP and
+          bootstrap delivery, not the AppSource install with Claude sign-in. For that sign-in, an Enterprise Owner
+          can block listed labels at Organization settings › Data and privacy › Blocked sensitivity labels (read
+          2026-12-27). Microsoft Purview lists DLP and
           sensitivity labels as unsupported for Anthropic Claude interactions. Anthropic's Inference hooks now
           name Claude for Microsoft 365 among the products one hook governs, so an Enterprise organisation's DLP
           server can deny a request carrying typed, pasted or document content before inference: an attach
@@ -739,6 +748,8 @@ tools:
           and calendar permissions, so whatever the user can already reach, oversharing included, is
           reachable. The admin restriction covers only the open document (label or path), is documented for
           manifest and bootstrap delivery, and does not scope mailbox search, thread retrieval or connectors.
+          For Claude sign-in, Blocked sensitivity labels refuses an open document or email with a listed label, and
+          the Microsoft 365 connector refuses it too (read 2026-12-27).
           Oversharing analysis of SharePoint, OneDrive and Exchange is the DSPM product's.
         verified: "2026-09-25"
         migration:
@@ -857,10 +868,10 @@ tools:
         coverage: native
         mechanism: >-
           Compliance API local session endpoints (GET /v1/compliance/apps/sessions/local and
-          /{session_id}/messages, product_surface office_agents/*, scope read:compliance_user_data) return
-          Enterprise add-in transcripts with prompts, responses, tool calls and results; a custom OpenTelemetry
-          collector (otlp_endpoint and otlp_headers at Organization settings > Office agents, or the same keys
-          in the manifest, Entra attributes or bootstrap) receives agent.query, agent.stream and
+          /{session_id}/messages, product_surface office_agents/excel, /powerpoint, /word or /outlook, scope
+          read:compliance_user_data) return Enterprise add-in transcripts with prompts, responses, tool calls and results; a custom OpenTelemetry
+          collector (otlp_endpoint, otlp_protocol and otlp_headers at Organization settings > Data and privacy >
+          Monitoring > Office Agents, or otlp_endpoint and otlp_headers in the manifest, Entra attributes or bootstrap) receives agent.query, agent.stream and
           agent.tool_execution spans
         steps:
           - title: Pull add-in transcripts from the Compliance API
@@ -868,26 +879,33 @@ tools:
               - >-
                 With a Compliance Access Key holding read:compliance_user_data, list GET
                 /v1/compliance/apps/sessions/local with updated_at.gte, keep sessions whose product_surface
-                starts with office_agents, and fetch each session's /messages transcript.
+                is office_agents/excel, /powerpoint, /word or /outlook (bare office_agents can also be a Google
+                add-in), and fetch each session's /messages transcript.
             url: https://platform.claude.com/docs/en/manage-claude/compliance-sessions
           - title: Stream spans to a collector you run
             body:
               - >-
-                Set otlp_endpoint (and otlp_headers) at Organization settings > Office agents on Enterprise, or
-                as a configuration key on third-party platforms, pointing at an OpenTelemetry Collector with a
+                Set otlp_endpoint and otlp_protocol (and optional otlp_headers) at Organization settings > Data and
+                privacy > Monitoring > Office Agents on Enterprise, or otlp_endpoint and otlp_headers as
+                configuration keys on third-party platforms, pointing at an OpenTelemetry Collector with a
                 CORS-enabled OTLP/HTTP receiver; raise otlp_attr_max_chars if 4,000-character truncation loses
                 evidence.
             url: https://claude.com/docs/office-agents/opentelemetry
         note: >-
           Native by the rule: programmatic export of conversation content and tool events. Boundaries: the
-          Compliance API covers Claude-account Enterprise sign-in only (the add-in pages call this coverage
-          public beta, the Compliance API reference calls it stable), not Pro, Max, Team or third-party-platform
-          deployments, and HIPAA-ready or ZDR organisations capture no local sessions. Add-in activity is not in
+          Compliance API covers Claude-account Enterprise sign-in only (the Compliance API reference calls this
+          coverage stable), not Pro, Max, Team or third-party-platform
+          deployments, and the endpoints return no add-in sessions for HIPAA-ready organisations or where ZDR is
+          in effect. Add-in activity is not in
           Enterprise audit logs or data exports, and deleting a conversation in the add-in does not remove the
           session. OpenTelemetry spans are posted from each user's browser, so a user who controls the client
-          can suppress them: telemetry, not tamper resistance; they omit assistant response text, record
-          connector tools as mcp_tool, and on third-party platforms carry no user identity (correlate
-          session.id with Entra or gateway logs). On the third-party path the organisation's gateway log is the
+          can suppress them: telemetry, not tamper resistance; they omit assistant response text, except that a collector
+          delivered by an administrator-managed settings document (such as the Enterprise Admin Console's)
+          receives only the content categories selected, which can include replies; they record
+          connector tools as mcp_tool, and on third-party platforms carry no user identity unless members
+          sign in through the Enterprise Admin Console (match request_id on agent.stream spans to the message id in
+          gateway or cloud provider logs that identify each user, or set a per-user otlp_resource_attributes value;
+          session.id cannot be joined). On the third-party path the organisation's gateway log is the
           record to fuse with. History is keyed to a Claude account or a hashed Entra object ID; Office builds
           without nested app authentication fall back to a per-installation identifier shared by everyone on the
           device.
@@ -901,7 +919,7 @@ tools:
               coverage: partial
               mechanism: >-
                 Custom OpenTelemetry collector receives the full span trail per user (CORS required);
-                Compliance API M365 session transcripts (beta); excluded from Enterprise audit logs and data
+                Compliance API M365 session transcripts; excluded from Enterprise audit logs and data
                 exports
               steps:
                 - title: Configure a custom collector
@@ -1164,6 +1182,19 @@ tools:
         requires: Custom-manifest deployment
         url: https://claude.com/docs/office-agents/third-party-platforms
         verified: "2026-12-08"
+      - id: blockedSensitivityLabels
+        name: "Blocked sensitivity labels"
+        where: "claude.ai Organization settings › Data and privacy › Blocked sensitivity labels (Connect tenant, then Add labels)"
+        setVia: [adminConsole]
+        area: data
+        default: "No labels blocked"
+        recommended: "The Purview labels, and each sublabel, whose content must not reach Claude"
+        value: "Your restricted labels"
+        why: "Claude for Excel, PowerPoint, Word and Outlook does not work with an open document, email or draft that carries a listed label, for members signed in to your organisation."
+        mitigations: [cap-sensitive-data-redaction, cap-data-access-governance]
+        requires: "Enterprise, Owner or Primary Owner; not with HIPAA, FERPA or zero data retention terms, hybrid deployments or government clouds. Add-ins on a third-party platform use access_policies instead. If an add-in cannot load the list, Claude may read a labelled file until it loads"
+        url: https://support.claude.com/en/articles/18549037-block-files-and-email-from-claude-by-sensitivity-label
+        verified: "2026-12-27"
       - id: disabledFeatures
         name: disabled_features
         where: Custom manifest (comma-separated) or bootstrap endpoint (JSON array) → disabled_features; an Entra ID extension attribute only with your own Entra app via graph_client_id
@@ -1190,7 +1221,7 @@ tools:
         verified: "2026-12-08"
       - id: otlpEndpoint
         name: otlp_endpoint
-        where: claude.ai Organization settings › Office agents (otlp_endpoint, otlp_headers), or the same configuration keys
+        where: "claude.ai Organization settings › Data and privacy › Monitoring › Office Agents (otlp_endpoint, otlp_headers), or the same configuration keys"
         setVia: [adminConsole, configFile]
         area: audit
         default: Unset (only Anthropic's filtered collector)
@@ -1198,9 +1229,9 @@ tools:
         value: "An OpenTelemetry Collector you run"
         why: Add-in activity is not in Enterprise audit logs or data exports; spans carry prompts, tool inputs and outputs and document references unfiltered, so scope access to the collector as for client content.
         mitigations: [cap-agent-tracing]
-        requires: Enterprise, or a Bedrock, Vertex AI, Foundry or LLM gateway deployment
+        requires: "Enterprise, or a Bedrock, Vertex AI, Foundry or LLM gateway deployment; the console also requires otlp_protocol (http/json or http/protobuf)"
         url: https://claude.com/docs/office-agents/opentelemetry#set-up-the-collector
-        verified: "2026-12-08"
+        verified: 2026-12-28
       - id: complianceApi
         name: Compliance API (session transcripts)
         where: claude.ai Organization settings › API, then a Compliance Access Key with read:compliance_user_data
@@ -1214,6 +1245,12 @@ tools:
         url: https://platform.claude.com/docs/en/manage-claude/compliance-sessions
         verified: "2026-12-08"
     sources:
+      - title: Is my data used for model training? (consumer plans)
+        url: https://privacy.claude.com/en/articles/10023580-is-my-data-used-for-model-training
+      - title: Is my data used for model training? (commercial products)
+        url: https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training
+      - title: Block files and email from Claude by sensitivity label
+        url: https://support.claude.com/en/articles/18549037-block-files-and-email-from-claude-by-sensitivity-label
       - title: Claude for M365 overview
         url: https://claude.com/docs/office-agents/overview
       - title: Work across M365 apps (admin toggle, data handling)

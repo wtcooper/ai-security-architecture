@@ -1,0 +1,649 @@
+product: "toolAwsQuick"
+settings:
+  identityMethod:
+    verified: "2026-12-27"
+    steps:
+    - "Before signing up, set up IAM Identity Center in the AWS organization with the firm's identity provider as its identity source, and enforce MFA at that provider."
+    - "Sign in to the approved AWS account and open Quick from the AWS Management Console."
+    - "At sign-up, choose IAM Identity Center as the authentication method."
+    - "Complete the sign-up and assign the IAM Identity Center groups that may use Quick."
+    code:
+    - lang: "cli"
+      label: "AWS CLI, Enterprise with IAM Identity Center"
+      url: "https://docs.aws.amazon.com/quick/latest/userguide/setting-up-sso.html"
+      text: |
+        aws quicksight create-account-subscription \
+          --aws-account-id "<account-id>" \
+          --account-name "<quick-account-name>" \
+          --notification-email "<notification-email>" \
+          --edition ENTERPRISE \
+          --authentication-method IAM_IDENTITY_CENTER \
+          --iam-identity-center-instance-arn "<identity-center-instance-arn>" \
+          --admin-group "<quick-admin-group>" \
+          --region "<region>"
+    note: "The identity method cannot be changed once the Quick account exists."
+  subscribeScp:
+    verified: "2026-12-27"
+    steps:
+    - "Sign in to the AWS Organizations console in the organization's management account."
+    - "On the Service control policies page, choose Create policy."
+    - "Enter the policy below in the JSON editor with the approved account IDs, and choose Create policy."
+    - "Choose the policy's name, open the Targets tab, choose Attach, select the root, and choose Attach policy."
+    code:
+    - lang: "json"
+      label: "Service control policy"
+      url: "https://docs.aws.amazon.com/quick/latest/userguide/security-scp-admin.html"
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "DenyQuickOutsideApprovedAccounts",
+              "Effect": "Deny",
+              "Action": ["quicksight:Subscribe", "quicksight:CreateAccountSubscription", "quicksight:CreateAdmin"],
+              "Resource": ["*"],
+              "Condition": {
+                "StringNotEquals": {
+                  "aws:PrincipalAccount": ["<approved-account-id-1>", "<approved-account-id-2>"]
+                }
+              }
+            }
+          ]
+        }
+    note: "The policy controls who can subscribe; it does not control which AI features people see inside Quick."
+  denyByDefaultAi:
+    verified: "2026-12-27"
+    steps:
+    - "Open the Quick console and choose Manage Quick."
+    - "In the left navigation, choose Permissions, and then choose Custom permissions."
+    - "Choose Create profile, or choose the actions menu next to the profile and then Edit."
+    - "In the Restrict capabilities section, turn on Restrict AI capabilities."
+    - "In the Capabilities & features section, explicitly allow each AI capability the firm uses."
+    - "Review the live preview panel, then choose Create or Update."
+    - "On the Custom permissions page, choose the actions menu next to the profile, and then choose Assign."
+    - "Select Set as account default and choose Assign."
+    - "Choose Check permissions and enter a username to confirm the profile and the level it applies at."
+    code:
+    - lang: "cli"
+      label: "AWS CLI, Deny by Default as account default"
+      url: "https://docs.aws.amazon.com/quick/latest/userguide/restricting-capability-categories-with-deny-by-default.html"
+      text: |
+        # List every AI capability the firm uses; all others, current and future, are denied
+        aws quicksight create-custom-permissions \
+          --aws-account-id "<account-id>" \
+          --custom-permissions-name "Account-DenyByDefaultAI" \
+          --capabilities '{"ChatAgent": "ALLOW"}' \
+          --governance '{"DefaultCategoryEffects": {"AI": "DENY_BY_DEFAULT"}}'
+        aws quicksight update-account-custom-permission \
+          --aws-account-id "<account-id>" \
+          --custom-permissions-name "Account-DenyByDefaultAI"
+    note: "An account that also runs Quick Automate shares this account-level profile, so keep one list of allowed capabilities for both."
+  ipVpcRestrictions:
+    verified: "2026-12-27"
+    steps:
+    - "On the Quick start page, choose Manage QuickSight, and then choose Security and Permissions."
+    - "Choose IP and VPC endpoint restrictions."
+    - "For IP restriction, enter the CIDR address of one of the firm's egress ranges and a Description, and choose Add; repeat for each range."
+    - "For VPC endpoint restriction, enter the VPC ID or VPC endpoint ID of each of the firm's endpoints, and choose Add."
+    - "Check that a rule covers the address you are working from, then choose Save changes."
+    code:
+    - lang: "cli"
+      label: "AWS CLI"
+      url: "https://docs.aws.amazon.com/cli/latest/reference/quicksight/update-ip-restriction.html"
+      text: |
+        aws quicksight update-ip-restriction \
+          --aws-account-id "<account-id>" \
+          --ip-restriction-rule-map '{"<egress-cidr-1>": "Firm egress range 1"}' \
+          --vpc-endpoint-id-restriction-rule-map '{"<vpc-endpoint-id>": "Firm VPC endpoint for Quick"}' \
+          --enabled
+    note: "Send the whole rule map each time; a rule can take up to 10 minutes to apply."
+  quickDesktop:
+    verified: "2026-12-27"
+    steps:
+    - "Open the Quick console and choose Manage Quick."
+    - "In the left navigation, choose Permissions, and then choose Custom permissions."
+    - "Choose Create profile, or choose the actions menu next to the profile and then Edit."
+    - "In the Capabilities & features section, under AI capabilities, restrict Quick desktop, and save the profile."
+    - "Choose the actions menu next to the profile, choose Assign, select Set as account default, and choose Assign."
+    - "Create a second profile that leaves Quick desktop unrestricted, and assign it under Groups to the rollout groups."
+    - "Choose your profile icon, choose Manage account, choose Inbound connectors, and open the Quick Desktop tab."
+    - "Choose Add desktop connector, choose Use Quick's existing configured sign-in method, and then choose Confirm."
+    - "Return to Custom permissions, choose Check permissions, and enter one username inside and one outside the rollout."
+    code:
+    - lang: "cli"
+      label: "AWS CLI, account-level profile"
+      url: "https://docs.aws.amazon.com/quicksight/latest/APIReference/API_Capabilities.html"
+      text: |
+        # Replaces the whole profile: add every capability and the governance it already carries
+        aws quicksight update-custom-permissions \
+          --aws-account-id "<account-id>" \
+          --custom-permissions-name "<profile-name>" \
+          --capabilities '{"QuickDesktop": "DENY"}'
+    note: "The rollout groups' profile replaces the account profile for them, so repeat the account's other restrictions in it."
+  desktopAgentTools:
+    verified: "2026-12-27"
+    steps:
+    - "Open the Quick console and choose Manage Quick."
+    - "In the left navigation, choose Permissions, and then choose Custom permissions."
+    - "Choose Create profile, or choose the actions menu next to the profile and then Edit."
+    - "In the Capabilities & features section, under AI capabilities, expand Quick desktop."
+    - "Restrict Use coding agents (ACP) and Automate browser actions."
+    - "Choose Create or Update, and assign the profile if it is new."
+    code:
+    - lang: "cli"
+      label: "AWS CLI"
+      url: "https://docs.aws.amazon.com/quicksight/latest/APIReference/API_Capabilities.html"
+      text: |
+        # Replaces the whole profile: add every capability and the governance it already carries
+        aws quicksight update-custom-permissions \
+          --aws-account-id "<account-id>" \
+          --custom-permissions-name "<profile-name>" \
+          --capabilities '{"ACPAgents": "DENY", "BrowserAutomation": "DENY"}'
+    note: "UpdateCustomPermissions replaces the whole profile, so send every capability the profile already carries along with this one."
+  localConnectors:
+    verified: "2026-12-27"
+    steps:
+    - "Read the current profile with aws quicksight describe-custom-permissions and copy its capabilities and governance."
+    - "Add LocalMCPAction set to DENY to the capabilities, and send the complete set with update-custom-permissions."
+    - "Run describe-custom-permissions again and check that LocalMCPAction shows DENY."
+    code:
+    - lang: "cli"
+      label: "AWS CLI"
+      url: "https://docs.aws.amazon.com/quicksight/latest/APIReference/API_Capabilities.html"
+      text: |
+        # Replaces the whole profile: add every capability and the governance it already carries
+        aws quicksight update-custom-permissions \
+          --aws-account-id "<account-id>" \
+          --custom-permissions-name "<profile-name>" \
+          --capabilities '{"LocalMCPAction": "DENY"}'
+    note: "UpdateCustomPermissions replaces the whole profile, so send every capability the profile already carries along with this one."
+  disableSocialLogin:
+    verified: "2026-12-27"
+    steps:
+    - "On macOS, deploy a configuration profile for the preference domain com.aws.QuickWork.mac with DisableSocialLogin set to true."
+    - "On Windows, set the DisableSocialLogin REG_DWORD value to 1 under HKLM\\SOFTWARE\\Policies\\Amazon\\Quick."
+    - "Restart the desktop app, which reads policies at startup, and check that social sign-in and Sign up for free are gone."
+    code:
+    - lang: "xml"
+      label: "macOS configuration profile payload"
+      url: "https://docs.aws.amazon.com/quick/latest/userguide/desktop-enterprise-managed-deployment.html"
+      text: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+          "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>DisableSocialLogin</key>
+            <true/>
+        </dict>
+        </plist>
+    - lang: "ini"
+      label: "Windows registry value"
+      url: "https://docs.aws.amazon.com/quick/latest/userguide/desktop-enterprise-managed-deployment.html"
+      text: |
+        [HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Amazon\Quick]
+        "DisableSocialLogin"=dword:00000001
+  desktopTenantDomains:
+    verified: "2026-12-27"
+    steps:
+    - "In the Quick console open Inbound connectors, choose the Quick Desktop tab, open the desktop connector and read your tenant id there."
+    - "On the proxy, allow <tenant-id>.prod.<region>.enterprise.quick.aws.com and <tenant-id>.*.prod.<region>.enterprise.quick.aws.com."
+    - "For the data plane, allow only your account's cell hostname, <cell-id>.dp.appintegrations.<region>.prod.plato.ai.aws.dev, which you can read after the first sign-in."
+    - "Allow the console, update, telemetry and identity provider domains listed on the same page."
+    - "Block other hosts under enterprise.quick.aws.com, and test that sign-in still works."
+    note: "The cell id in the second address can change, so keep that wildcard; the page gives no way to narrow the web console's addresses to one account."
+  webSearch:
+    verified: "2026-12-27"
+    steps:
+    - "Open the Quick console and choose Manage Quick."
+    - "In the left navigation, choose Permissions, and then choose Custom permissions."
+    - "Choose Create profile, or choose the actions menu next to the profile and then Edit."
+    - "In the Capabilities & features section, under AI capabilities, leave Use internet to enhance results allowed; with Restrict AI capabilities on, allow it explicitly."
+    - "Choose Create or Update."
+    code:
+    - lang: "cli"
+      label: "AWS CLI, allowed under Deny by Default"
+      url: "https://docs.aws.amazon.com/quicksight/latest/APIReference/API_Capabilities.html"
+      text: |
+        # Replaces the whole profile: add every capability and the governance it already carries
+        aws quicksight update-custom-permissions \
+          --aws-account-id "<account-id>" \
+          --custom-permissions-name "<profile-name>" \
+          --capabilities '{"ChatAgent": "ALLOW", "UseAgentWebSearch": "ALLOW"}' \
+          --governance '{"DefaultCategoryEffects": {"AI": "DENY_BY_DEFAULT"}}'
+    note: "UpdateCustomPermissions replaces the whole profile, so send every capability the profile already carries along with this one."
+  connectorCreation:
+    verified: "2026-12-27"
+    steps:
+    - "Open the Quick console and choose Manage Quick."
+    - "In the left navigation, choose Permissions, and then choose Custom permissions."
+    - "Choose Create profile, or choose the actions menu next to the profile and then Edit."
+    - "In the Capabilities & features section, in the Connectors group, expand Actions."
+    - "For every connector, restrict Create and Update action."
+    - "Choose Create or Update, and assign the profile as the account default."
+    - "Create a profile for administrators that leaves these features unrestricted, and assign it to the Admin role."
+    - "Choose Check permissions and compare an administrator with an ordinary user."
+    code:
+    - lang: "cli"
+      label: "AWS CLI, one entry per connector"
+      url: "https://docs.aws.amazon.com/quicksight/latest/APIReference/API_Capabilities.html"
+      text: |
+        # Replaces the whole profile: add every capability and the governance it already carries
+        aws quicksight update-custom-permissions \
+          --aws-account-id "<account-id>" \
+          --custom-permissions-name "<profile-name>" \
+          --capabilities '{"CreateAndUpdateMCPAction": "DENY", "CreateAndUpdateGenericHTTPAction": "DENY", "CreateAndUpdateOpenAPIAction": "DENY"}'
+    note: "Each connector has its own CreateAndUpdate<Connector>Action capability; add an entry for every one, and again when AWS launches a new connector."
+  toolPermissions:
+    verified: "2026-12-27"
+    steps:
+    - "As the connector's owner, open the Integrations page."
+    - "Open the connector's actions menu and choose its tool permissions."
+    - "Set each tool that writes, sends or deletes to Always ask."
+    - "Set each tool nobody needs to Disabled."
+    - "Sign in as an ordinary user on web, desktop and mobile, run a writing tool, and check that each app pauses for consent."
+    note: "No page read documents an API for these tool settings, and AWS's pages disagree on whether the web app pauses, so do the last step before relying on it."
+  smartApprovals:
+    verified: "2026-12-27"
+    steps:
+    - "Open the Quick console and choose Manage Quick."
+    - "In the left navigation, choose Permissions, and then choose Custom permissions."
+    - "Choose Create profile, or choose the actions menu next to the profile and then Edit."
+    - "In the Capabilities & features section, expand AI capabilities."
+    - "Restrict the Smart Approvals feature."
+    - "Save the profile, and assign it to the users, roles or account."
+    code:
+    - lang: "cli"
+      label: "AWS CLI"
+      url: "https://docs.aws.amazon.com/quicksight/latest/APIReference/API_Capabilities.html"
+      text: |
+        # Replaces the whole profile: add every capability and the governance it already carries
+        aws quicksight update-custom-permissions \
+          --aws-account-id "<account-id>" \
+          --custom-permissions-name "<profile-name>" \
+          --capabilities '{"UseSmartApprovals": "DENY"}'
+    note: "UpdateCustomPermissions replaces the whole profile, so send every capability the profile already carries along with this one."
+  mcpAuthentication:
+    verified: "2026-12-27"
+    steps:
+    - "In the Quick console, choose Customize, and then choose the Connectors tab."
+    - "Choose Create, choose Cloud connector, and choose Model Context Protocol (MCP)."
+    - "Enter the name, the MCP server endpoint and the connection type, and choose Next."
+    - "Select user authentication as the authentication method, and enter the OAuth details if the server does not register Quick automatically."
+    - "Choose Create and continue, review the list of tools, and choose Next."
+    - "Share the integration with the groups that need it."
+    note: "New tools found by a later sync are disabled by default until the connector owner reviews them."
+  ownOauthApp:
+    verified: "2026-12-27"
+    steps:
+    - "Register an OAuth application for Quick at the service, with only the scopes the connector needs."
+    - "In Quick, choose Customize, open the Connectors tab, choose Create, and then choose Cloud connector."
+    - "Choose the service, and enter the client details of the firm's own OAuth application."
+    - "Create the connector, set its tool permissions, and share it with the groups that need it."
+  knowledgeBaseAcl:
+    verified: "2026-12-27"
+    steps:
+    - "Confirm that the source supports document-level ACLs: Amazon S3, SharePoint, OneDrive, Google Drive or Confluence Cloud."
+    - "Check that no two Quick users in the namespace share an email address, since Quick then denies both."
+    - "Create the knowledge base with document-level ACLs turned on, and with ACL crawling on in the source connector."
+    - "Set a refresh schedule that matches how fast access changes must take effect; the default is every 24 hours."
+    - "Ask the same question as a user with access to a restricted document and as one without, before sharing the knowledge base."
+    code:
+    - lang: "json"
+      label: "CreateKnowledgeBase, access control field"
+      url: "https://github.com/boto/botocore/blob/develop/botocore/data/quicksight/2018-04-01/service-2.json"
+      text: |
+        {
+          "AccessControlConfiguration": {
+            "isACLEnabled": true
+          }
+        }
+    note: "ACLs cannot be turned on or off after creation; a knowledge base without them has to be created again."
+  trustedIdentityPropagation:
+    verified: "2026-12-27"
+    steps:
+    - "With IAM Identity Center: integrate Athena or Redshift with the same IAM Identity Center instance as Quick, then run the command below."
+    - "With IAM federation: in the IAM console open the SAML provider, configure trusted identity propagation, choose a stable, unique attribute as Subject, and choose user as Subject type."
+    - "Grant the users or their groups permissions on the tables in AWS Lake Formation."
+    - "With IAM federation: in Quick choose Manage account, choose AWS resources, and grant Athena."
+    - "With IAM federation: create a customer managed Athena engine version 3 workgroup for IAM trusted identity propagation and enforce its settings; do not reuse an IAM Identity Center workgroup."
+    - "With IAM federation: in Quick open the Athena connection, choose Edit data source, select the Trusted Identity Propagation check box, and save."
+    - "Turn it on in the same way for each Redshift data source and Bedrock managed knowledge base, following that service's page."
+    - "As a test user, run a query and check in CloudTrail that userIdentity.onBehalfOf holds that user's Subject."
+    code:
+    - lang: "cli"
+      label: "AWS CLI, IAM Identity Center accounts, Athena"
+      url: "https://docs.aws.amazon.com/quick/latest/userguide/configuring-access-to-amazon-athena.html"
+      text: |
+        aws quicksight update-identity-propagation-config \
+          --service ATHENA \
+          --region "<identity-center-region>" \
+          --aws-account-id "<account-id>"
+    note: "Only DirectQuery datasets work on Athena sources; SPICE datasets and custom SQL do not. Try it on a test SAML provider first: if the Subject attribute is missing from a user's assertion, that user can no longer sign in."
+  knowledgeBaseCreation:
+    verified: "2026-12-27"
+    steps:
+    - "Open the Quick console and choose Manage Quick."
+    - "In the left navigation, choose Permissions, and then choose Custom permissions."
+    - "Choose Create profile, or choose the actions menu next to the profile and then Edit."
+    - "In the Capabilities & features section, in the Connectors group, expand Knowledge base."
+    - "Restrict Creating or updating all knowledge bases."
+    - "Choose Create or Update, and assign the profile as the account default."
+    - "Create a profile that leaves it unrestricted, and assign it under Groups to the trained builders."
+    code:
+    - lang: "cli"
+      label: "AWS CLI, account-level profile"
+      url: "https://docs.aws.amazon.com/quicksight/latest/APIReference/API_Capabilities.html"
+      text: |
+        # Replaces the whole profile: add every capability and the governance it already carries
+        aws quicksight update-custom-permissions \
+          --aws-account-id "<account-id>" \
+          --custom-permissions-name "<profile-name>" \
+          --capabilities '{"CreateAndUpdateKnowledgeBases": "DENY"}'
+    note: "UpdateCustomPermissions replaces the whole profile, so send every capability the profile already carries along with this one."
+  dlpPurview:
+    verified: "2026-12-27"
+    steps:
+    - "In Microsoft Entra ID, register an application with the UnifiedPolicy.Tenant.Read and SensitivityLabels.Read.All permissions."
+    - "Store its clientId, clientSecret and tenantId in an AWS Secrets Manager secret in the Quick account, in every Region where Quick evaluates files."
+    - "In Quick, choose Permissions, choose AWS resources, select AWS Secrets Manager, choose the secret, and choose Save."
+    - "In the admin console choose Governance, choose Data loss prevention, and then choose Create DLP configuration."
+    - "Select Microsoft Purview, name the configuration, choose the secret, and choose Validate."
+    - "Map each sensitivity label: Allow for everyday labels, Block for the most sensitive."
+    - "Set Default action to Block and Provider outage action to Block."
+    - "Leave the toggle on Active and create the configuration."
+    - "On the configuration's card, choose the Test icon and scan a labelled and an unlabelled file."
+    code:
+    - lang: "cli"
+      label: "AWS CLI"
+      url: "https://docs.aws.amazon.com/cli/latest/reference/quicksight/create-dlp-setting.html"
+      text: |
+        aws quicksight create-dlp-setting \
+          --aws-account-id "<account-id>" \
+          --dlp-setting-id "purview-labels" \
+          --name "Purview labels" \
+          --provider-type MICROSOFT_PURVIEW \
+          --provider-config '{
+            "MicrosoftPurview": {
+              "Credentials": { "SecretArn": "<secret-arn>" },
+              "LabelActionMappings": [
+                { "LabelId": "<general-label-id>", "LabelName": "<general-label-name>", "Action": "ALLOW" },
+                { "LabelId": "<confidential-label-id>", "LabelName": "<confidential-label-name>", "Action": "BLOCK" }
+              ],
+              "UnmappedAction": "BLOCK"
+            }
+          }' \
+          --provider-outage-action BLOCK \
+          --enabled
+    note: "One configuration can be active per account, and files over 500 MB or of unsupported types take the default action."
+  enterpriseGuardrails:
+    verified: "2026-12-27"
+    steps:
+    - "Ask your AWS account team to enable the Enterprise Guardrails preview."
+    - "Open Quick Admin, choose Guardrails, and then choose Create guardrail."
+    - "Enter a name, choose Next, and select the Standard baseline."
+    - "On the Content filters and safety page, keep prompt attack detection at High and add the firm's denied topics and words."
+    - "On the Data protection page, select the sensitive information types to block, and choose Next."
+    - "Keep User input selected, choose Next, choose Detect, and choose Create and assign."
+    - "In the assignments panel expand Account, choose Add account, and choose Confirm & apply."
+    - "Review the logged matches, then change the policy's mode to Enforce."
+    - "Open Check coverage and search for a user to confirm the effective guardrail."
+    note: "A policy assigned to a user or group replaces the account default for them, and each namespace has its own assignments."
+  blockedWords:
+    verified: "2026-12-27"
+    steps:
+    - "Sign in to Quick and choose Manage Quick."
+    - "From the navigation pane, choose Customization, and then choose Chat agent customization."
+    - "Under Guardrails and safety controls, choose Add."
+    - "Enter each confidential project or client name, up to 50 entries of 36 characters."
+    note: "No page read documents an API for this list."
+  approvalPolicies:
+    verified: "2026-12-27"
+    steps:
+    - "Sign in to Quick as an administrator, choose your account name, and then choose Manage Account."
+    - "In the left navigation pane, choose Approval Policies, and then choose Create Policy."
+    - "Enter a policy name and select Knowledge bases, Spaces and Custom chat agents."
+    - "Choose the approver group."
+    - "In Assign Policy, select the user groups whose members must go through approval, and choose Create Policy."
+    code:
+    - lang: "json"
+      label: "Request body, CreateApprovalPolicy"
+      url: "https://docs.aws.amazon.com/quicksight/latest/APIReference/API_CreateApprovalPolicy.html"
+      text: |
+        {
+          "PolicyId": "sharing-approval",
+          "Name": "Approval before sharing",
+          "Actions": ["SHARE"],
+          "AssetTypes": ["AGENT", "SPACE", "KNOWLEDGE_BASE"],
+          "ApplicableTo": {
+            "Type": "GROUP",
+            "GroupArns": ["<user-group-arn>"]
+          },
+          "ApprovalGroups": ["<approver-group-arn>"]
+        }
+    note: "Taking access away or lowering it needs no approval and takes effect at once."
+  chatLogs:
+    verified: "2026-12-27"
+    steps:
+    - "Attach the IAM permission below to the role that will set up delivery."
+    - "Call PutDeliverySource for CHAT_LOGS, with the Quick account's ARN as the resource."
+    - "Call PutDeliveryDestination with the ARN of the firm's log group, S3 bucket or Firehose stream."
+    - "Call CreateDelivery to join each source to the destination."
+    - "Repeat in every AWS Region where Quick is used."
+    - "Run aws logs describe-deliveries, send a test chat, and check that a record arrives at the destination."
+    code:
+    - lang: "json"
+      label: "IAM permission for the caller"
+      url: "https://docs.aws.amazon.com/quick/latest/userguide/monitoring-with-cloudwatch-logs.html"
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "QuicksightLogDeliveryPermissions",
+              "Effect": "Allow",
+              "Action": "quicksight:AllowVendedLogDeliveryForResource",
+              "Resource": "*"
+            }
+          ]
+        }
+    - lang: "cli"
+      label: "AWS CLI, delivery source"
+      url: "https://docs.aws.amazon.com/cli/latest/reference/logs/put-delivery-source.html"
+      text: |
+        aws logs put-delivery-source \
+          --name "quick-chat-logs" \
+          --resource-arn "arn:aws:quicksight:<region>:<account-id>:account/<account-id>" \
+          --log-type CHAT_LOGS
+    - lang: "json"
+      label: "Request body, PutDeliveryDestination"
+      url: "https://github.com/boto/botocore/blob/develop/botocore/data/logs/2014-03-28/service-2.json"
+      text: |
+        {
+          "name": "quick-logs",
+          "deliveryDestinationConfiguration": {
+            "destinationResourceArn": "<log-group-bucket-or-firehose-arn>"
+          }
+        }
+    - lang: "cli"
+      label: "AWS CLI, delivery"
+      url: "https://docs.aws.amazon.com/cli/latest/reference/logs/create-delivery.html"
+      text: |
+        aws logs create-delivery \
+          --delivery-source-name "quick-chat-logs" \
+          --delivery-destination-arn "<delivery-destination-arn>"
+    note: "If the destination uses a customer managed KMS key, its policy must allow delivery.logs.amazonaws.com or records are dropped."
+  toolCallLogs:
+    verified: "2026-12-27"
+    steps:
+    - "Attach the IAM permission below to the role that will set up delivery."
+    - "Call PutDeliverySource for TOOL_CALL_LOGS, with the Quick account's ARN as the resource."
+    - "Call PutDeliveryDestination with the ARN of the firm's log group, S3 bucket or Firehose stream."
+    - "Call CreateDelivery to join each source to the destination."
+    - "Repeat in every AWS Region where Quick is used."
+    - "Run aws logs describe-deliveries, send a test chat that runs a connector tool, and check that a record arrives at the destination."
+    code:
+    - lang: "json"
+      label: "IAM permission for the caller"
+      url: "https://docs.aws.amazon.com/quick/latest/userguide/monitoring-with-cloudwatch-logs.html"
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "QuicksightLogDeliveryPermissions",
+              "Effect": "Allow",
+              "Action": "quicksight:AllowVendedLogDeliveryForResource",
+              "Resource": "*"
+            }
+          ]
+        }
+    - lang: "cli"
+      label: "AWS CLI, delivery source"
+      url: "https://docs.aws.amazon.com/cli/latest/reference/logs/put-delivery-source.html"
+      text: |
+        aws logs put-delivery-source \
+          --name "quick-tool-call-logs" \
+          --resource-arn "arn:aws:quicksight:<region>:<account-id>:account/<account-id>" \
+          --log-type TOOL_CALL_LOGS
+    - lang: "json"
+      label: "Request body, PutDeliveryDestination"
+      url: "https://github.com/boto/botocore/blob/develop/botocore/data/logs/2014-03-28/service-2.json"
+      text: |
+        {
+          "name": "quick-logs",
+          "deliveryDestinationConfiguration": {
+            "destinationResourceArn": "<log-group-bucket-or-firehose-arn>"
+          }
+        }
+    - lang: "cli"
+      label: "AWS CLI, delivery"
+      url: "https://docs.aws.amazon.com/cli/latest/reference/logs/create-delivery.html"
+      text: |
+        aws logs create-delivery \
+          --delivery-source-name "quick-tool-call-logs" \
+          --delivery-destination-arn "<delivery-destination-arn>"
+    note: "The User Guide lists TOOL_CALL_LOGS; the CLI reference page read on this date did not list it yet for Quick."
+  inventoryLogs:
+    verified: "2026-12-27"
+    steps:
+    - "Attach the IAM permission below to the role that will set up delivery."
+    - "Call PutDeliverySource for AGENT_METADATA_LOGS, INDEX_USAGE_LOGS and KB_FILE_SYNC_LOGS, with the Quick account's ARN as the resource."
+    - "Call PutDeliveryDestination with the ARN of the firm's log group, S3 bucket or Firehose stream."
+    - "Call CreateDelivery to join each source to the destination."
+    - "Repeat in every AWS Region where Quick is used."
+    - "Run aws logs describe-deliveries, edit a test agent, sync a knowledge base file, and check that records arrive at the destination."
+    code:
+    - lang: "json"
+      label: "IAM permission for the caller"
+      url: "https://docs.aws.amazon.com/quick/latest/userguide/monitoring-with-cloudwatch-logs.html"
+      text: |
+        {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "QuicksightLogDeliveryPermissions",
+              "Effect": "Allow",
+              "Action": "quicksight:AllowVendedLogDeliveryForResource",
+              "Resource": "*"
+            }
+          ]
+        }
+    - lang: "cli"
+      label: "AWS CLI, delivery source"
+      url: "https://docs.aws.amazon.com/cli/latest/reference/logs/put-delivery-source.html"
+      text: |
+        aws logs put-delivery-source \
+          --name "quick-agent-metadata-logs" \
+          --resource-arn "arn:aws:quicksight:<region>:<account-id>:account/<account-id>" \
+          --log-type AGENT_METADATA_LOGS
+        aws logs put-delivery-source \
+          --name "quick-index-usage-logs" \
+          --resource-arn "arn:aws:quicksight:<region>:<account-id>:account/<account-id>" \
+          --log-type INDEX_USAGE_LOGS
+        aws logs put-delivery-source \
+          --name "quick-kb-file-sync-logs" \
+          --resource-arn "arn:aws:quicksight:<region>:<account-id>:account/<account-id>" \
+          --log-type KB_FILE_SYNC_LOGS
+    - lang: "json"
+      label: "Request body, PutDeliveryDestination"
+      url: "https://github.com/boto/botocore/blob/develop/botocore/data/logs/2014-03-28/service-2.json"
+      text: |
+        {
+          "name": "quick-logs",
+          "deliveryDestinationConfiguration": {
+            "destinationResourceArn": "<log-group-bucket-or-firehose-arn>"
+          }
+        }
+    - lang: "cli"
+      label: "AWS CLI, delivery"
+      url: "https://docs.aws.amazon.com/cli/latest/reference/logs/create-delivery.html"
+      text: |
+        aws logs create-delivery \
+          --delivery-source-name "quick-agent-metadata-logs" \
+          --delivery-destination-arn "<delivery-destination-arn>"
+        aws logs create-delivery \
+          --delivery-source-name "quick-index-usage-logs" \
+          --delivery-destination-arn "<delivery-destination-arn>"
+        aws logs create-delivery \
+          --delivery-source-name "quick-kb-file-sync-logs" \
+          --delivery-destination-arn "<delivery-destination-arn>"
+  cloudtrailConnectors:
+    verified: "2026-12-27"
+    steps:
+    - "Choose a trail that delivers to the separate logging account."
+    - "Read its current event selectors, since the command below replaces them."
+    - "Run the command with those selectors and the Quick connector selector together."
+    - "Run a connector action as a test user and find the InvokeAction event in the trail."
+    code:
+    - lang: "cli"
+      label: "AWS CLI"
+      url: "https://docs.aws.amazon.com/quick/latest/userguide/monitoring-cloudtrail.html"
+      text: |
+        aws cloudtrail put-event-selectors \
+          --trail-name "<trail-name>" \
+          --region "<region>" \
+          --advanced-event-selectors '[
+            { "Name": "All management events",
+              "FieldSelectors": [ { "Field": "eventCategory", "Equals": ["Management"] } ] },
+            { "Name": "Quick connector data events",
+              "FieldSelectors": [
+                { "Field": "eventCategory", "Equals": ["Data"] },
+                { "Field": "resources.type", "Equals": ["AWS::Quicksight::ActionConnector"] } ] }
+          ]'
+  chatAgentsStop:
+    verified: "2026-12-27"
+    steps:
+    - "Open the Quick console and choose Manage Quick."
+    - "In the left navigation, choose Permissions, and then choose Custom permissions."
+    - "Choose Create profile and name it for incidents."
+    - "In the Capabilities & features section, restrict Chat agents and Actions, and choose Create."
+    - "In an incident, choose the actions menu next to the profile, and then choose Assign."
+    - "In Users, enter the affected usernames, and choose Assign."
+    - "Choose Check permissions and enter an affected username to confirm the profile applies at user level."
+    code:
+    - lang: "cli"
+      label: "AWS CLI, create once, assign in an incident"
+      url: "https://docs.aws.amazon.com/quick/latest/userguide/assigning-custom-permissions-profile.html"
+      text: |
+        # Create once
+        aws quicksight create-custom-permissions \
+          --aws-account-id "<account-id>" \
+          --custom-permissions-name "Incident-Stop" \
+          --capabilities '{"ChatAgent": "DENY", "Action": "DENY"}'
+
+        # In an incident, for each affected user
+        aws quicksight update-user-custom-permission \
+          --aws-account-id "<account-id>" \
+          --namespace default \
+          --user-name "<user-name>" \
+          --custom-permissions-name "Incident-Stop"
+    note: "Assigning it replaces the user's own profile, so note which one it was before restoring access."
+  removeUser:
+    verified: "2026-12-27"
+    steps:
+    - "Remove the person from the IAM Identity Center or Active Directory group that grants Quick access."
+    - "Wait five minutes, then check that they appear in the Inactive users list on the Manage users page."
+    - "With IAM federation, delete the user in Quick as well, since disabling them at the identity provider leaves the session running."
+    - "Transfer the person's agents, spaces and knowledge bases in the asset management console."
+    - "Update and refresh knowledge bases with ACLs, since removing a user does not change them."

@@ -40,6 +40,13 @@
 # 2026-12-15 (daily feed): toolClaudeCodeWeb gained the allowPersonalEnvironments row (Claude Code 2.1.347), and the
 # AML.M0028 and cap-agent-egress-control notes say an Owner can now turn personal environments off; from
 # code.claude.com/docs/en/cloud-environments (.md, 200) and the 2.1.347 changelog entry.
+# 2026-12-27 (backlog): toolClaudeCode gained allowedAdminConsoleOrgUUIDs, inferenceIdpOidc, permissionsDenyMcpParameter,
+# connectorToolPolicy, mcpEvents, sandboxAllowNewRepositories and sshHostAllowlist; disableDirectMcpSkills (server-managed
+# settings, HKCU, cloud providers), sandboxEnabled (what failIfUnavailable does after startup and where it does not hold) and
+# subprocessEnvScrub (it turns off the hidden-credentials list on Linux and WSL2) were completed. Read that day:
+# code.claude.com/docs/en settings-reference, managed-settings, permissions, mcp, env-vars, desktop and
+# llm-gateway-rollout (.md, 200). In the changelog only, so not rows: allowLocalPorts, webFetchAllowRulesSkipAsk,
+# OTEL_LOG_SYSTEM_PROMPTS, pluginRedirects and sandbox.allowManagedExcludedCommandsOnly (look again 2027-01-05).
 vendor: anthropic
 family: Claude Code
 tools:
@@ -1595,6 +1602,31 @@ tools:
         requires: Claude Code v2.1.329 or later (Enterprise Admin Console sign-in from v2.1.330)
         url: https://code.claude.com/docs/en/settings-reference#enforceanthropicsignin
         verified: "2026-12-08"
+      - id: allowedAdminConsoleOrgUUIDs
+        name: "allowedAdminConsoleOrgUUIDs"
+        where: "MDM policy if the machine has one, otherwise managed-settings.json → allowedAdminConsoleOrgUUIDs (ignored in HKCU, server-managed settings, policy helper output and any source that also sets forceLoginOrgUUID)"
+        setVia: [mdm]
+        area: identity
+        default: "Unset"
+        recommended: "Your Enterprise Admin Console organisation's UUID"
+        why: "Claude Code refuses a sign-in to any other Enterprise Admin Console organisation, so another organisation's settings are not applied to the machine."
+        mitigations: [cap-shadow-ai-discovery]
+        requires: "Claude Code v2.1.336 or later, in an Enterprise Admin Console organisation. It does not limit claude.ai or Claude Console logins (forceLoginOrgUUID does, and blocks API keys and tokens); from v2.1.337 also list each claude.ai or Console organisation whose server-managed settings should apply in full"
+        url: https://code.claude.com/docs/en/settings-reference#allowedadminconsoleorguuids
+        verified: "2026-12-27"
+      - id: inferenceIdpOidc
+        name: "inferenceIdpOidc"
+        where: "managed-settings.json, macOS plist or HKLM registry → inferenceIdpOidc (clientId, issuer), with env.ANTHROPIC_BASE_URL set to the https gateway (ignored in HKCU, server-managed settings and policy helper output)"
+        setVia: [mdm]
+        area: identity
+        default: "Unset (developers use a gateway credential)"
+        recommended: "Your identity provider's clientId and issuer, with only the approved groups assigned to the application"
+        value: "clientId and issuer of your IdP"
+        why: "Developers sign in to the LLM gateway with company accounts; the session sends the gateway only that sign-in's token, not an API key, auth token, apiKeyHelper output or claude.ai login."
+        mitigations: [D3-MFA, D3-CH]
+        requires: "Claude Code v2.1.347 or later and an LLM gateway that accepts your identity provider's tokens and checks each one's signature, issuer, expiry and audience; ignored when a variable such as CLAUDE_CODE_USE_BEDROCK selects a cloud provider; Claude Desktop reads its own key of the same name; leave it out on CI runners and other machines where nobody can sign in"
+        url: https://code.claude.com/docs/en/settings-reference#inferenceidpoidc
+        verified: "2026-12-27"
       - id: apiKeyHelper
         name: apiKeyHelper
         where: managed-settings.json → apiKeyHelper
@@ -1643,6 +1675,19 @@ tools:
         mitigations: [cap-agent-action-policy-enforcement, AML.M0028, cap-sensitive-data-redaction]
         url: https://code.claude.com/docs/en/settings-reference#permissions-deny
         verified: "2026-12-08"
+      - id: permissionsDenyMcpParameter
+        name: "permissions.deny: mcp__<server>__<tool>(param:value)"
+        where: "managed-settings.json → permissions.deny (or permissions.ask)"
+        setVia: [mdm, adminConsole]
+        area: tools
+        default: "Unset (no parameter rule)"
+        recommended: "A deny rule for each MCP tool argument that must never be used, such as \"mcp__github__create_pull_request(repo:acme-private*)\""
+        value: "Deny rules on protected arguments"
+        why: "Blocks an MCP tool call by its argument, such as a protected repository, while the rest of the tool stays usable."
+        mitigations: [cap-agent-action-policy-enforcement, AML.M0028]
+        requires: "Claude Code v2.1.352 or later. The rule must name one tool and a parameter: rules for a whole server or a tool pattern, and allow rules with parentheses, are skipped and listed in claude doctor. A call that omits the parameter is not matched"
+        url: https://code.claude.com/docs/en/permissions#match-a-parameter-on-an-mcp-tool
+        verified: "2026-12-27"
       - id: blockWritesOutsideWorkingDirectories
         name: permissions.blockWritesOutsideWorkingDirectories
         where: managed-settings.json → permissions.blockWritesOutsideWorkingDirectories (a true in any settings file applies; a repository can't lift it)
@@ -1787,17 +1832,43 @@ tools:
         verified: "2026-12-08"
       - id: disableDirectMcpSkills
         name: disableDirectMcpSkills
-        where: managed-settings.json → disableDirectMcpSkills (read from every admin source; a true anywhere turns MCP skills off); connector skills by Skills over MCP in claude.ai Organization settings › Connectors
-        setVia: [mdm]
+        where: "managed-settings.json, MDM policy or server-managed settings → disableDirectMcpSkills (a true in any admin source turns these skills off; to turn them on, set false in the highest-ranked admin source; a false in HKCU is ignored); connector skills by Skills over MCP in claude.ai Organization settings › Connectors"
+        setVia: [mdm, adminConsole]
         area: tools
         default: "Unset. MCP skills are on for Pro, Max and Ultra /login, long-lived tokens, API keys and Console logins (off there with zero data retention, customer-managed keys or product feedback off), and off for Team and Enterprise /login until the organisation turns them on. On 21 January 2027 they turn on by default for Team and Enterprise /login members (not with HIPAA, zero data retention or customer-managed keys); left unset, skills from non-connector servers then turn on in v2.1.347 or later"
         recommended: true in a managed settings file or MDM policy on managed devices, where personal-plan, API-key and token sign-ins skip the organisation's defaults, unless your MCP servers are reviewed; connector skills set to Restrict to Always ask
         value: "true"
         why: Skills an MCP server ships are instructions loaded into the agent; turned on, any server a member connects can steer it, including by prompt injection.
         mitigations: [cap-mcp-tool-integrity, cap-agent-tool-registry]
-        requires: "Claude Code v2.1.331 or later, as the mcp, settings-reference and managed-settings pages say; the changelog lists skills from MCP servers (beta) under 2.1.332 and GA under 2.1.353; connector skills need v2.1.347 or later"
+        requires: "Claude Code v2.1.331 or later, as the mcp, settings-reference and managed-settings pages say; the changelog lists skills from MCP servers (beta) under 2.1.332 and GA under 2.1.353; connector skills need v2.1.347 or later. On a cloud provider these skills stay off until an admin source sets false (v2.1.347 or later), and a false already set for Team or Enterprise members turns them on there too"
         url: https://code.claude.com/docs/en/mcp#mcp-skills-default-change
-        verified: "2026-12-20"
+        verified: "2026-12-27"
+      - id: connectorToolPolicy
+        name: "Organization-wide tool policy"
+        where: "claude.ai Organization settings › Connectors › connector › Tools (Always allow / Always ask / Blocked)"
+        setVia: [adminConsole]
+        area: tools
+        default: "Not stated on the page"
+        recommended: "Write and send tools set to Always ask; tools no one uses Blocked"
+        value: "Always ask on write tools; unused blocked"
+        why: "A tool set to ask prompts on every call even in auto and bypassPermissions, where allow rules do not skip it, and a blocked tool never reaches Claude."
+        mitigations: [AML.M0029, AML.M0028]
+        requires: "Team or Enterprise. In the desktop app's local and SSH sessions ask does not reach Claude Code (blocked does), so those tools follow the session's ordinary permission rules"
+        url: https://code.claude.com/docs/en/mcp#organization-controls-on-connector-tools
+        verified: "2026-12-27"
+      - id: mcpEvents
+        name: "CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS"
+        where: "Shell environment, or env in user or managed settings (ignored in project and local settings)"
+        setVia: [mdm, configFile]
+        area: tools
+        default: "Unset (off)"
+        recommended: "Set to an empty value in managed env, unless every MCP server a person subscribes to is one you trust"
+        value: "Empty in managed env"
+        why: "With it on, text in an event from an MCP server can start work that Claude does with the current permissions while the person is away; the docs warn of prompt injection."
+        mitigations: [AML.M0029, cap-mcp-tool-integrity]
+        requires: "Beta: Claude Code v2.1.345 or later, a Pro, Max or Ultra sign-in, a local terminal session with Code Mode off; not through an LLM gateway, nor in bypassPermissions or dontAsk. No dedicated admin key is documented; an empty value in managed env overwrites a shell export, by the general env rule"
+        url: https://code.claude.com/docs/en/mcp#subscribe-to-events-from-an-mcp-server
+        verified: "2026-12-27"
       - id: strictPluginOnlyCustomization
         name: strictPluginOnlyCustomization
         where: managed-settings.json → strictPluginOnlyCustomization
@@ -1841,8 +1912,9 @@ tools:
         recommended: "true / true"
         why: Bash commands run in an OS sandbox with filesystem and network limits, and a machine that cannot sandbox refuses to start instead of silently running unsandboxed.
         mitigations: [D3-EI, cap-agent-egress-control]
-        url: https://code.claude.com/docs/en/settings-reference#sandbox-enabled
-        verified: "2026-12-08"
+        requires: "macOS, Linux or WSL2: on native Windows Claude Code does not start with these on. If the sandbox passes the startup check and then fails, the session keeps running and refuses each sandboxed command. Sessions in Anthropic-hosted environments can start anyway and do not enforce these rules. An unreadable failIfUnavailable value is dropped, not read as true"
+        url: https://code.claude.com/docs/en/settings-reference#sandbox-failifunavailable
+        verified: "2026-12-27"
       - id: autoAllowBashIfSandboxed
         name: sandbox.autoAllowBashIfSandboxed
         where: managed-settings.json → sandbox.autoAllowBashIfSandboxed (a managed true counts only in the sandbox block of the highest-ranked managed source)
@@ -1880,6 +1952,18 @@ tools:
         requires: "Claude Code v2.1.354 or later, with the sandbox on; does not cover Claude's file tools or commands outside the sandbox; on Linux and WSL2 the starting folder or an added working directory stays readable if it is at or inside the path, as does an applied allowRead entry; sandbox.filesystem.disabled turns it off; claude -p runs and entries from the Enterprise Admin Console or parent settings block with no prompt"
         url: https://code.claude.com/docs/en/settings-reference#sandbox-filesystem-ask
         verified: "2026-12-23"
+      - id: sandboxAllowNewRepositories
+        name: "sandbox.allowNewRepositories"
+        where: "managed-settings.json or user settings → sandbox.allowNewRepositories"
+        setVia: [mdm, configFile]
+        area: tools
+        default: "false"
+        recommended: "false"
+        why: "Turned on, sandboxed commands on macOS can create a Git repository in a new folder inside the working directory; the settings reference says this weakens the sandbox."
+        mitigations: [D3-EI]
+        requires: "Claude Code v2.1.346 or later on macOS, with the sandbox on. With false, a sandboxed git clone into a new folder can fail with \"Operation not permitted\""
+        url: https://code.claude.com/docs/en/settings-reference#sandbox-allownewrepositories
+        verified: "2026-12-27"
       - id: subprocessEnvScrub
         name: CLAUDE_CODE_SUBPROCESS_ENV_SCRUB
         where: managed-settings.json → env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB
@@ -1887,10 +1971,11 @@ tools:
         area: tools
         default: Unset
         recommended: '"1"'
-        why: Strips credentials from the environment of the Bash commands, hooks and stdio MCP servers Claude starts, so an injected command finds fewer keys to read; GitHub tokens, proxy and git config variables stay.
+        why: "Strips variables that look like credentials by name or value from the Bash commands, hooks and stdio MCP servers Claude starts, so an injected command finds fewer keys to read; GitHub tokens, proxy and git config variables stay."
         mitigations: [D3-CH, D3-EI]
-        url: https://code.claude.com/docs/en/env-vars
-        verified: "2026-12-08"
+        requires: "On Linux and WSL2 it also turns off the sandbox's list of credentials hidden by default, so add sandbox.credentials deny entries in managed settings for those locations. There it also ignores sandbox.excludedCommands, and turns off sandbox auto-allow"
+        url: https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes
+        verified: "2026-12-27"
       - id: codeMode
         name: CLAUDE_CODE_EXPERIMENTAL_CODE_MODE
         where: managed-settings.json → env.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE
@@ -1993,6 +2078,32 @@ tools:
         mitigations: []
         url: https://code.claude.com/docs/en/settings-reference#disableremotecontrol
         verified: "2026-12-08"
+      - id: disableRemotePreviewScripts
+        name: "disableRemotePreviewScripts"
+        where: "Server-managed settings, or managed-settings.json or MDM policy on the computer that runs the desktop app (file or MDM only with a third-party provider) → disableRemotePreviewScripts"
+        setVia: [mdm, adminConsole]
+        area: tools
+        default: "Unset (scripts run when someone opens an HTML file from an SSH or WSL session)"
+        recommended: "true"
+        value: "true"
+        why: "An HTML file from a remote machine or WSL opens without running its scripts in the desktop app; the Files pane shows it as code."
+        mitigations: []
+        requires: "Claude Desktop v5.1231.0 or later for the Browser pane and v7.37095.0 or later for the Files pane; the terminal CLI ignores it. Local HTML files are not covered. If the computer receives no Claude Code managed settings yet, also set parentSettingsBehavior to merge; on Windows a new managed settings file also ends WSL sessions until you allow them. The value must be the JSON Boolean true, not the string \"true\""
+        url: https://code.claude.com/docs/en/settings-reference#disableremotepreviewscripts
+        verified: "2026-12-27"
+      - id: sshHostAllowlist
+        name: "sshHostAllowlist"
+        where: "Server-managed settings and, with the same list, each computer (MDM policy or managed-settings.json) → sshHostAllowlist"
+        setVia: [mdm, adminConsole]
+        area: network
+        default: "Unset (any host with a claude.ai sign-in; SSH sessions are off with a third-party provider)"
+        recommended: "The HostName of each approved development host and jump host; an empty array where no one needs SSH sessions"
+        value: "Approved hosts only"
+        why: "The desktop app's Code tab opens SSH sessions only on hosts you list, so Claude Code does not sign in and run commands as the user on other machines."
+        mitigations: [AML.M0028]
+        requires: "Jump hosts are checked from Claude Desktop v3.1623.0; an unreadable value counts as an empty list from v2.26454.0. Only the desktop app reads it, not the CLI, and it does not limit SSH from a terminal"
+        url: https://code.claude.com/docs/en/settings-reference#sshhostallowlist
+        verified: "2026-12-27"
       - id: memberSpendLimit
         name: "Member limit"
         where: "claude.ai Organization settings › Usage › By group/tier › Edit limit"

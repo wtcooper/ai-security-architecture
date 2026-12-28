@@ -79,6 +79,9 @@ the last seven days to today**; anything already in the feed is skipped (`--urls
 source already cited, of every kind). Put the dates in your queries ("November 2026", "Nov 20
 2026"); a search without them returns what ranks, not what is new.
 
+Then read [docs/research/BACKLOG.md](../../../docs/research/BACKLOG.md): every line still **open**, and
+every **waiting** line whose date has come, is work for this run, before new leads are swept.
+
 ## 2. Mondays: the weekly self-audit
 
 On a Monday (`daily-index.mjs` says so), before the sweep, give a **fresh verifier** a random
@@ -229,6 +232,10 @@ creates it with a line saying which week it covers; each run appends `## <today>
   and how each was resolved; what was dropped. On Mondays, **Weekly audit** too.
 - **Turned down**, with a reason each; **could not be verified**; **late finds**.
 - **Search log**: every query, with its new leads.
+
+Then bring [BACKLOG.md](../../../docs/research/BACKLOG.md) up to date: a line for everything this run
+leaves for later (a lead, a missing setting, a watch, a deep-dive candidate), each with the date to
+look again, and an outcome on every line it settled. The log is read once; the backlog is what the next run works from.
 
 A run that finds nothing still writes its section: the window, the queries and "nothing new".
 

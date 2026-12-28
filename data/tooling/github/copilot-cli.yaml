@@ -25,6 +25,12 @@
 # 2026-11-17 (redirects to blog.github.com, 200), how-tos/use-copilot-agents/use-secret-scanning-in-security-review (200),
 # cli-config-dir-reference (200; now lists aiSecretDetection, boolean, default false, true from 29 January 2027),
 # cli-command-reference and enterprise-managed-settings (both 200; no managed key for secret detection).
+# 2026-12-27 (backlog): added disableAssistedPermissionsMode, browserUse, programmaticToolCalling, extensionsEnabled,
+# pluginSourceSha, sandboxDeniedPaths and sandboxCredentials (B33 to B36); corrected permissionsAsk, which assisted
+# permissions can satisfy in the CLI (concepts/customizations/allowing-safe-commands). In the changelog but not in the docs
+# yet: ZIP plugin archives with SHA-256, sandbox.userPolicy.filesystem.platforms, .copilot/skills and
+# .copilot/mcp-config.json in trusted workspaces. Read from the
+# docs' source, github/docs main (docs.github.com itself refused this session's downloads).
 vendor: github
 family: GitHub Copilot CLI
 tools:
@@ -1522,6 +1528,19 @@ tools:
         requires: Copilot Business or Enterprise
         url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#strictknownmarketplaces
         verified: "2026-12-08"
+      - id: pluginSourceSha
+        name: sha (plugin source)
+        where: "Your marketplace's marketplace.json → plugins[].source.sha, on github and url sources"
+        setVia: [configFile]
+        area: tools
+        default: "Unset (not pinned to a commit)"
+        recommended: "The full 40-character commit SHA you reviewed, on every github and url plugin entry"
+        value: "The reviewed 40-character commit SHA"
+        why: Every install gets the exact commit you reviewed; a force-push or a moved tag or branch does not change it.
+        mitigations: [cap-mcp-tool-integrity]
+        requires: A marketplace you maintain. The 1.0.121 changelog also adds HTTPS ZIP archives with optional SHA-256 verification, which the plugin reference does not describe yet
+        url: https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference#plugin-source-types
+        verified: "2026-12-27"
       - id: strictPluginOnlyCustomization
         name: strictPluginOnlyCustomization
         where: managed-settings.json → strictPluginOnlyCustomization (true, or an array of skills, agents, hooks, mcp, extensions)
@@ -1547,6 +1566,19 @@ tools:
         requires: Copilot Business or Enterprise
         url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings
         verified: "2026-12-08"
+      - id: disableAssistedPermissionsMode
+        name: permissions.disableAssistedPermissionsMode
+        where: managed-settings.json → permissions.disableAssistedPermissionsMode
+        setVia: [adminConsole]
+        area: tools
+        default: "Unset: users may turn assisted permissions on, and with no default configured a new session can start in assisted mode"
+        recommended: "true where a person must answer the approvals; it does not disable bypass mode, so set permissions.disableBypassPermissionsMode as well"
+        value: "true"
+        why: A model otherwise reviews permission requests and approves those it judges safe; in Copilot CLI that approval can also satisfy the enterprise's ask rules for commands, file access and URLs.
+        mitigations: [AML.M0029]
+        requires: Copilot Business or Enterprise
+        url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#disableassistedpermissionsmode
+        verified: "2026-12-27"
       - id: permissionsDeny
         name: permissions.deny
         where: managed-settings.json → permissions.deny
@@ -1567,11 +1599,11 @@ tools:
         area: tools
         default: Unset
         recommended: Shell(git push *) and Shell(gh pr merge *)
-        why: A fresh approval that allow-all, assisted approval, hooks and saved grants cannot satisfy, kept for actions that leave the machine.
+        why: A fresh approval that allow-all, hooks and saved grants cannot satisfy, kept for actions that leave the machine; GitHub says assisted permissions can satisfy it for commands, file access and URLs in Copilot CLI, so pair it with permissions.disableAssistedPermissionsMode.
         mitigations: [AML.M0029, cap-agent-action-policy-enforcement]
         requires: Copilot Business or Enterprise
         url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings
-        verified: "2026-12-08"
+        verified: "2026-12-27"
       - id: defaultMode
         name: permissions.defaultMode
         where: managed-settings.json → permissions.defaultMode
@@ -1596,6 +1628,43 @@ tools:
         requires: Copilot Business or Enterprise
         url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings
         verified: "2026-12-08"
+      - id: browserUse
+        name: features.browserUse
+        where: managed-settings.json → features.browserUse
+        setVia: [adminConsole]
+        area: tools
+        default: Unset (users decide)
+        recommended: "false"
+        why: Users cannot turn on browser use, and a local setting cannot override the restriction.
+        mitigations: [AML.M0028]
+        requires: Copilot Business or Enterprise; browser use is in public preview
+        url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#featuresbrowseruse
+        verified: "2026-12-27"
+      - id: programmaticToolCalling
+        name: programmaticToolCalling
+        where: "~/.copilot/settings.json → programmaticToolCalling, or /settings programmaticToolCalling off"
+        setVia: [configFile]
+        area: tools
+        default: "false"
+        recommended: "false; GitHub advises separate, direct steps for sensitive changes"
+        value: "false"
+        why: "Copilot does not run JavaScript the model writes to chain tool calls, where a program can pass data from one tool to another without the model seeing it; a repository's settings cannot turn it on."
+        mitigations: [AML.M0028]
+        requires: Public preview; the settings reference documents no managed key, so each user keeps it off
+        url: https://docs.github.com/en/copilot/concepts/prompting-and-context/programmatic-tool-calling
+        verified: "2026-12-27"
+      - id: extensionsEnabled
+        name: extensions.enabled
+        where: "~/.copilot/settings.json → extensions.enabled"
+        setVia: [configFile]
+        area: tools
+        recommended: "false where extensions are not used; to manage it, add extensions to strictPluginOnlyCustomization, which blocks standalone extensions but not those from eligible plugins"
+        value: "false"
+        why: With extensions disabled the CLI does not load them or let the agent manage them; the 1.0.124 changelog says trusted project and repository-enabled plugin extensions now launch without a prompt.
+        mitigations: [cap-agent-tool-registry]
+        requires: "Experimental; the CLI reference still says each extension needs approval before it launches"
+        url: "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#extensions"
+        verified: "2026-12-27"
       - id: policyHooks
         name: Policy hooks
         where: "/etc/github-copilot/policy.d/*.json (Windows: C:\\ProgramData\\GitHub\\Copilot\\policy.d or HKLM\\Software\\Policies\\GitHub\\Copilot)"
@@ -1632,6 +1701,32 @@ tools:
         requires: Copilot Business or Enterprise
         url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#sandbox
         verified: "2026-12-08"
+      - id: sandboxDeniedPaths
+        name: sandbox.userPolicy.filesystem.deniedPaths
+        where: managed-settings.json → sandbox.userPolicy.filesystem.deniedPaths
+        setVia: [mdm, adminConsole]
+        area: data
+        default: Empty
+        recommended: "Absolute paths that are the same on every managed device (such as signing keys) in the server-managed file; each developer's SSH, cloud CLI and browser-profile folders through device-managed settings with that device's own paths"
+        value: "Signing keys for all; user folders set per device"
+        why: Sandboxed commands cannot open these paths, and the managed list adds to the user's own rather than replacing it.
+        mitigations: [D3-EI, D3-CH]
+        requires: "Copilot Business or Enterprise, with the sandbox enabled. On Windows it needs a version that supports denied paths; where the host cannot enforce one, the command fails. The 1.0.124 changelog adds separate rules per operating system (sandbox.userPolicy.filesystem.platforms), which the reference does not list yet"
+        url: https://docs.github.com/en/copilot/reference/enterprise-administrators/enterprise-managed-settings#sandboxuserpolicyfilesystem
+        verified: "2026-12-27"
+      - id: sandboxCredentials
+        name: sandbox.credentials
+        where: "~/.copilot/settings.json → sandbox.credentials.envVars, or /sandbox › Credentials › Masked environment variables"
+        setVia: [configFile]
+        area: identity
+        default: Unset (only Git and gh authentication are masked, while their sandbox settings are on)
+        recommended: Every token variable the agent's tools need, each with only the hosts that take it in injectHosts
+        value: "Each token variable, with its own hosts"
+        why: Commands and local MCP servers in the sandbox get a placeholder, and the local proxy puts the real token only into HTTPS requests to the hosts you list.
+        mitigations: [D3-CH]
+        requires: The sandbox enabled; the managed-settings reference lists no such key, so each user sets it. Do not also list the variable in --secret-env-vars, which removes it
+        url: https://docs.github.com/en/copilot/how-tos/cloud-and-local-sandboxes/configuring-local-sandbox-settings#masking-environment-variables
+        verified: "2026-12-27"
       - id: sandboxAllowedHosts
         name: sandbox.userPolicy.network.allowedHosts
         where: "Device-managed settings (macOS com.github.copilot, Windows HKLM\\SOFTWARE\\Policies\\GitHubCopilot or the device's managed-settings.json file) → sandbox.userPolicy.network.allowedHosts; not accepted in server-managed settings"

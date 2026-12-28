@@ -20,6 +20,9 @@
 # 2026-10-30 (controls): added the D3-APA and AML.M0036 rows from resource-based-policies, harness-security, security-gateway-condition-keys, harness-operations, runtime-lifecycle-settings and gateway-rate-limits (.md, 200); both are delivered by existing settings rows.
 # 2026-11-25 (daily feed): added the instancePrivilegeMode setting and a sentence on it in the D3-EI note, from the
 # What's New post of 2026-11-18 (agentcore-elevated-privileges) and devguide/runtime-instances-privilege-mode.html (both 200).
+# 2026-12-27: responseInterceptor added (STREAM mode, November 2026 release notes; gateway-interceptors-types.html);
+# harnessFilesystemMounts now separates the harness (its page still says VPC required) from Runtime agents, which can mount
+# EFS and S3 Files in PUBLIC mode on platform version V2 (GA, December 2026; runtime-filesystem-configurations.html).
 vendor: aws
 family: Amazon Bedrock AgentCore
 tools:
@@ -1095,6 +1098,19 @@ tools:
         mitigations: [cap-input-guardrails]
         url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-guardrails-in-policies.html
         verified: "2026-12-08"
+      - id: responseInterceptor
+        name: "interceptorConfigurations (interceptionPoints RESPONSE, responseInterceptionMode)"
+        where: "AgentCore Gateway › interceptor configuration › interceptor.lambda.arn, interceptionPoints, responseInterceptionMode, responseStreamingConfiguration.maxEventsPerInvocation"
+        setVia: [apiCli]
+        area: tools
+        default: "No interceptor; with one on RESPONSE, responseInterceptionMode is BUFFERED"
+        recommended: "Your own screening Lambda on RESPONSE; STREAM for HTTP and inference targets that stream, BUFFERED where the check needs the whole response"
+        value: "Your screening Lambda on RESPONSE"
+        why: "Your code can redact, change or drop what tools and models return before the caller gets it; in STREAM mode it sees one batch of events at a time, so a match split across batches can slip through unless your code joins them."
+        mitigations: [cap-input-guardrails]
+        requires: "A Lambda function that answers within 30 seconds; when it fails on a later batch, the client already holds the earlier ones and a 200 status, and the stream ends. responseInterceptionMode applies to HTTP and inference targets only; STREAM also needs maxEventsPerInvocation, at least 1"
+        url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-interceptors-types.html
+        verified: "2026-12-27"
       - id: transactionSearch
         name: Enable Transaction Search
         where: CloudWatch console › Application Signals (APM) › Transaction search
@@ -1250,13 +1266,13 @@ tools:
         setVia: [apiCli, configFile]
         area: data
         default: Not stated (none unless filesystemConfigurations is set)
-        requires: "EFS and S3 Files mounts need networkMode VPC"
+        requires: "On the harness, EFS and S3 Files mounts need networkMode VPC. An AgentCore Runtime agent can also mount them in PUBLIC mode on platformVersion V2, where the execution role's IAM permissions and the file system's resource policy decide access, not your network"
         recommended: Mount an EFS or S3 Files access point that you own for files that must persist, and leave sessionStorage off for regulated data.
         value: "Your own access point; sessionStorage off"
         why: "Managed session storage is kept by the service with no customer key option documented. A mounted access point keeps the files in your account under your key and your access rules."
         mitigations: [AML.M0012]
         url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/harness-environment.html
-        verified: "2026-12-08"
+        verified: "2026-12-27"
       - id: kbConnectorUserContext
         name: "parameterOverrides › $.userContext (Managed Knowledge Bases connector)"
         where: "CreateGatewayTarget › Amazon Bedrock Managed Knowledge Bases connector › tool configuration parameterOverrides and parameterValues"
@@ -1291,6 +1307,8 @@ tools:
         url: https://unit42.paloaltonetworks.com/bypass-of-aws-sandbox-network-isolation-mode/
         date: "2026-04"
     sources:
+      - title: AgentCore Runtime filesystem configurations (mounts in PUBLIC and VPC mode)
+        url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-filesystem-configurations.html
       - title: What is Amazon Bedrock AgentCore
         url: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/what-is-bedrock-agentcore.html
       - title: AgentCore harness
