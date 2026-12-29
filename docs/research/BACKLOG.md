@@ -1,10 +1,10 @@
 # Feed backlog
 
-Every item the daily runs of 25 November to 28 December 2026 left as a lead, a candidate, a wait or a "next run", gathered on 27 December (three added on the 28th) so that none depends on someone remembering it. A lead the logs turned down outright, with a reason, is not repeated here: its reason stands in [daily/](daily/).
+Every item the daily runs of 25 November to 29 December 2026 left as a lead, a candidate, a wait or a "next run", gathered on 27 December (more added since) so that none depends on someone remembering it. A lead the logs turned down outright, with a reason, is not repeated here: its reason stands in [daily/](daily/).
 
 Each line ends as **done**, **rejected** (with the reason) or **waiting** (with what for, and the date to look again). **open** means not looked at yet. When a daily run leaves something for later, add a line; when it settles one, change its status.
 
-Totals: 117 done, 34 rejected, 31 waiting; 182 in all.
+Totals: 119 done, 35 rejected, 29 waiting, 2 open; 185 in all.
 
 ## A. Drafted on 27 December, never published
 
@@ -163,9 +163,9 @@ Totals: 117 done, 34 rejected, 31 waiting; 182 in all.
 | E40 | gpt4free CVE-2026-156570 | 12-24, 12-25 | rejected | Judgement of 26 December kept: per that log the reporter marks the chain unverified and the maintainer closed the issue. Search showed only advisory listings for the CVE and no report of exploitation; they were not opened today. |
 | E41 | ServiceNow AI Platform CVE-2026-138442 | 12-20 to 12-25 | rejected | Judged three times and kept: 'AI Platform' is the product's name, and nothing read ties the script sandbox flaw to an AI feature. Search titles showed nothing that changes this; no page was opened today. |
 | E42 | Acronis on BOSSAI (4 November) | 12-25 | done | Filed acronis-bossai-taiwan-emergency-services. Late find of 4 November. |
-| E43 | WSJ: North Korean hackers' use of US AI tools | 12-27 | waiting | The Wall Street Journal's report is paywalled and search found no statement by a named AI vendor or agency about it. Look again on 2027-01-12. |
+| E43 | WSJ: North Korean hackers' use of US AI tools | 12-27 | done | Filed on 29 December as wsj-facestealer-north-korea-ai-chatbots, from To Vima's copy of the Journal's article, which quotes Anthropic and OpenAI. |
 | E44 | Allstate: technique, if findings are published | 12-19 | waiting | The event is filed as allstate-ai-driven-cyberattacks-8k. Search found no later filing or findings that name a technique; look again on 2027-01-19. |
-| E45 | PaperCut bulletin due 28 December, 23:00 UTC | 12-25, 12-27 | waiting | The event is filed as papercut-ai-generated-attack-chains. The bulletin and fixed versions are due on 28 December at 23:00 UTC; look again on 2026-12-29. |
+| E45 | PaperCut bulletin due 28 December, 23:00 UTC | 12-25, 12-27 | done | The bulletin came out on 29 December. Filed as papercut-fixes-26-0-8-chained-flaws, and the item of 24 December was corrected. |
 | E46 | Bell Canada: detail on AI's role | 11-25 weekly | done | Filed bell-canada-agentic-threat-actor. Bell still gives no detail on AI's role. It is filed on the victim's own words, as DoorDash, Allstate and the DWP were. The 'agentic' wording comes from Bell's customer notice as quoted by the press; Bell's public notice page does not use it. |
 | E47 | AIR Security 'Office Party' and WebSec benchmark | 11-25, 11-28 | rejected | Office Party needs an attacker who can already plant a file in the agent's temp folder on Linux; Anthropic puts it outside its security boundary and no exploitation is reported. WebSec was turned down before as a vendor's own benchmark with no victim. Nothing new was found on either. |
 
@@ -219,6 +219,9 @@ Totals: 117 done, 34 rejected, 31 waiting; 182 in all.
 | G10 | Atlas Cloud also forwarded prompts to MiniMax | 12-27 | done | The advice in minimax-forwarded-prompts-urls-opened now names Atlas Cloud and OpenRouter as well. |
 | G11 | LM Studio CVE-2026-133995 | 12-27 | rejected | A vulnerability with no reported exploitation; the feed files a CVE only when it is exploited or shows a new way in. |
 | G12 | OpenClaw: access to saved SSH machines off by default, in the docs but not in a release | 12-28 | waiting | The change is in the docs and main branch, not in a release. File it in the week's OpenClaw roll-up when one ships it; look again on 2027-01-04. |
-| G13 | Walk-through: Barracuda and the key left with an AI vendor | 12-28 | waiting | The item is filed as barracuda-ai-vendor-key-artex. Named as a deep-dive candidate on 28 December and not yet judged against the deep-dive test; look on 2026-12-29. |
+| G13 | Walk-through: Barracuda and the key left with an AI vendor | 12-28 | rejected | Judged on 29 December: a provider's breach opening a customer's cloud through a key it held is already told in the Fireworks AI deep dive (its Cursor entry), one vendor account tells it, and no large number of people is confirmed affected. |
 | G14 | Mistral Vibe sandboxes: how the intruder got in | 12-28 | waiting | Filed as mistral-vibe-sandboxes-intrusion. Mistral has published no advisory; look again on 2027-01-04. |
 | G15 | Claude for Microsoft 365: the console path to the cross-app toggle, and a source for blocking store installs | 12-28 | waiting | A verifier found the toggle now sits under Organization settings > Products > Office Agents, in eight places in data/tooling/anthropic/claude-m365.yaml and its steps, and that the Microsoft page cited for store installs covers deployment only. Re-verify the product with tooling-onboard; look on 2027-01-04. |
+| G16 | Lupovis: an AI agent used an older ActiveMQ bug to reach a company's document system | 12-29 | open | Named by a verifier, not opened. Read https://www.lupovis.io/blog/activemq-ai-agent-alfresco-before-cve-2026-149118 on 2026-12-30. |
+| G17 | Lupovis: an AI pentest crew on Halo 24 days before the Halo2Shell exploit | 12-29 | open | Named by a verifier, not opened. Read https://www.lupovis.io/blog/halo2shell-numa-anonymous-tickets-24-days-before on 2026-12-30. |
+| G18 | The site's MITRE ATLAS data is 2026.10; 2026.12 is out | 12-29 | waiting | No mitigation was added in 2026.12 and one was updated (AML.M0032, not in the catalogue). Look on 2027-01-05 at whether the technique renames and moves touch anything the site shows. |
