@@ -1,10 +1,10 @@
 # Feed backlog
 
-Every item the daily runs of 25 November to 30 December 2026 left as a lead, a candidate, a wait or a "next run", gathered on 27 December (more added since) so that none depends on someone remembering it. A lead the logs turned down outright, with a reason, is not repeated here: its reason stands in [daily/](daily/).
+Every item the daily runs of 25 November to 31 December 2026 left as a lead, a candidate, a wait or a "next run", gathered on 27 December (more added since) so that none depends on someone remembering it. A lead the logs turned down outright, with a reason, is not repeated here: its reason stands in [daily/](daily/).
 
 Each line ends as **done**, **rejected** (with the reason) or **waiting** (with what for, and the date to look again). **open** means not looked at yet. When a daily run leaves something for later, add a line; when it settles one, change its status.
 
-Totals: 122 done, 36 rejected, 30 waiting, 2 open; 190 in all.
+Totals: 123 done, 36 rejected, 33 waiting, 1 open; 193 in all.
 
 ## A. Drafted on 27 December, never published
 
@@ -225,8 +225,11 @@ Totals: 122 done, 36 rejected, 30 waiting, 2 open; 190 in all.
 | G16 | Lupovis: an AI agent used an older ActiveMQ bug to reach a company's document system | 12-29 | done | Filed on 30 December as lupovis-activemq-agent-alfresco. |
 | G17 | Lupovis: an AI pentest crew on Halo 24 days before the Halo2Shell exploit | 12-29 | done | Filed on 30 December as lupovis-numa-anonymous-halo-tickets, in the new story numa. |
 | G18 | The site's MITRE ATLAS data is 2026.10; 2026.12 is out | 12-29 | waiting | No mitigation was added in 2026.12 and one was updated (AML.M0032, not in the catalogue). Look on 2027-01-05 at whether the technique renames and moves touch anything the site shows. |
-| G19 | Lupovis: December posts on AI-run intrusions the feed does not have | 12-30 | open | Not opened. Read on 2026-12-31, a few a run, and check each for overlap with filed items. Under https://www.lupovis.io/blog/: forty-ai-agents-food-multinational-operator-files-teardown, ai-agent-lost-foothold-ransomware-cron, ai-cve-farm-handover-micollab-pptp-police-domain-admin, ai-cve-farm-60-agents-domain-admin-golden-tickets, ai-agent-authorised-pentest-retail-shops, ai-agent-crypto-exchange-wallet-hunt, artex-ai-agent-19-hours-137-products-how-to-detect, nemesiis-run-66-servers-public-health-research-platform, ai-agent-chinese-associations-exam-portals, artex-vietnam-mobile-games-wallets, cyberstrikeai-india-lenders-core-banking-memory-dump, pentagi-netscaler-lab-cve-2026-88771. |
+| G19 | Lupovis: December posts on AI-run intrusions the feed does not have | 12-30 | done | All twelve opened on 31 December. Filed: lupovis-forty-agents-food-multinational, lupovis-artex-ransomware-cron, lupovis-ai-cve-farm-domain-takeovers, lupovis-cve-farm-police-domain, lupovis-ai-agent-retail-shops, lupovis-numa-crypto-exchange. Turned down: the 66-server NemesIIS run, where no agent is shown driving it. The other five move to G24. |
 | G20 | Google's Gemini 4 code theft: how the credential was exploited, and whether weights were taken | 12-30 | waiting | Filed as google-gemini-4-code-copied. A walk-through candidate once Google says how; look again on 2027-01-06. |
 | G21 | 40C3 talk: an invented language gets agents past their system-prompt policies | 12-30 | waiting | Only the abstract was read (up to 68% success, no paper linked). Look for the recording or a paper on 2027-01-06. |
-| G22 | Numa: other public accounts of the same operator | 12-30 | open | Start from https://andpalmier.com/posts/numa-manual-behind-iocs/ (Rocketable, a German retail group, Eyal Sela's thread). Read on 2026-12-31. |
+| G22 | Numa: other public accounts of the same operator | 12-30 | waiting | andpalmier's analysis was read on 31 December: the operator's manuals and servers, no new victim. No readable primary source was found for Rocketable. Look again on 2027-01-12. |
 | G23 | Interbank: the independent forensic audit the regulator asked for | 12-30 | waiting | Filed as interbank-artex-attack; whether customer data was taken is unconfirmed. Look again on 2027-01-20. |
+| G24 | Lupovis: posts opened but not read in full | 12-31 | open | Read a few a run from 2027-01-01 and check each for overlap. Under https://www.lupovis.io/blog/: artex-ai-agent-19-hours-137-products-how-to-detect, ai-agent-chinese-associations-exam-portals, artex-vietnam-mobile-games-wallets, cyberstrikeai-india-lenders-core-banking-memory-dump, pentagi-netscaler-lab-cve-2026-88771, fake-ctf-ai-coding-agent-35-real-domains, ai-pentest-console-south-korean-university-global-admin, soul-society-automated-exploitation-telegram-shop, pentestcode-operator-open-directories, ai-crew-open-server-erp-exfil-spanish-smbs. |
+| G25 | Walk-through candidate: forty agents at a food multinational | 12-31 | waiting | Filed as lupovis-forty-agents-food-multinational. One vendor tells it and no AI system of the victim was involved; look again on 2027-01-12 for a second account. |
+| G26 | Anthropic's blocked break-in attempts: method and any link to Google | 12-31 | waiting | Filed as anthropic-blocked-intrusion-attempts. No method or indicators published; look again on 2027-01-06. |
