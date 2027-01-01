@@ -1,10 +1,10 @@
 # Feed backlog
 
-Every item the daily runs of 25 November to 31 December 2026 left as a lead, a candidate, a wait or a "next run", gathered on 27 December (more added since) so that none depends on someone remembering it. A lead the logs turned down outright, with a reason, is not repeated here: its reason stands in [daily/](daily/).
+Every item the daily runs of 25 November 2026 to 1 January 2027 left as a lead, a candidate, a wait or a "next run", gathered on 27 December (more added since) so that none depends on someone remembering it. A lead the logs turned down outright, with a reason, is not repeated here: its reason stands in [daily/](daily/).
 
 Each line ends as **done**, **rejected** (with the reason) or **waiting** (with what for, and the date to look again). **open** means not looked at yet. When a daily run leaves something for later, add a line; when it settles one, change its status.
 
-Totals: 123 done, 36 rejected, 33 waiting, 1 open; 193 in all.
+Totals: 123 done, 36 rejected, 35 waiting, 3 open; 197 in all.
 
 ## A. Drafted on 27 December, never published
 
@@ -230,6 +230,10 @@ Totals: 123 done, 36 rejected, 33 waiting, 1 open; 193 in all.
 | G21 | 40C3 talk: an invented language gets agents past their system-prompt policies | 12-30 | waiting | Only the abstract was read (up to 68% success, no paper linked). Look for the recording or a paper on 2027-01-06. |
 | G22 | Numa: other public accounts of the same operator | 12-30 | waiting | andpalmier's analysis was read on 31 December: the operator's manuals and servers, no new victim. No readable primary source was found for Rocketable. Look again on 2027-01-12. |
 | G23 | Interbank: the independent forensic audit the regulator asked for | 12-30 | waiting | Filed as interbank-artex-attack; whether customer data was taken is unconfirmed. Look again on 2027-01-20. |
-| G24 | Lupovis: posts opened but not read in full | 12-31 | open | Read a few a run from 2027-01-01 and check each for overlap. Under https://www.lupovis.io/blog/: artex-ai-agent-19-hours-137-products-how-to-detect, ai-agent-chinese-associations-exam-portals, artex-vietnam-mobile-games-wallets, cyberstrikeai-india-lenders-core-banking-memory-dump, pentagi-netscaler-lab-cve-2026-88771, fake-ctf-ai-coding-agent-35-real-domains, ai-pentest-console-south-korean-university-global-admin, soul-society-automated-exploitation-telegram-shop, pentestcode-operator-open-directories, ai-crew-open-server-erp-exfil-spanish-smbs. |
+| G24 | Lupovis: posts opened but not read in full | 12-31, 01-01 | open | On 1 January four of the ten were filed and three turned down (see the log). Left, under https://www.lupovis.io/blog/: ai-agent-chinese-associations-exam-portals, artex-vietnam-mobile-games-wallets, ai-crew-open-server-erp-exfil-spanish-smbs. Check each for overlap. |
 | G25 | Walk-through candidate: forty agents at a food multinational | 12-31 | waiting | Filed as lupovis-forty-agents-food-multinational. One vendor tells it and no AI system of the victim was involved; look again on 2027-01-12 for a second account. |
 | G26 | Anthropic's blocked break-in attempts: method and any link to Google | 12-31 | waiting | Filed as anthropic-blocked-intrusion-attempts. No method or indicators published; look again on 2027-01-06. |
+| G27 | Walk-through candidate: OMPLocker, a ransomware attack mostly run by agents | 01-01 | waiting | Filed as socradar-omplocker-agent-run-ransomware. One vendor tells it and its full report is behind a form; look again on 2027-01-12 for a second account. |
+| G28 | Bloom: unowned domains and packages in 112,335 vibe-coded apps (21 December) | 01-01 | open | https://bloom.security/blog/dibs-on-the-vibes, opened but not read in full. Would join agent-skill-dangling-names; touches archHostedAppBuilder. |
+| G29 | SOCRadar: a Russian-speaking ransomware crew whose agent turned off ETW and AMSI after being told not to | 01-01 | open | Seen only in The Hacker News's roundup of 1 January. Find SOCRadar's own page. |
+| G30 | CSE: what the attack was, and whether service returned | 01-01 | waiting | Filed as cse-italian-banks-christmas-attack. CSE planned to reopen on 4 January; look again on 2027-01-05. |
