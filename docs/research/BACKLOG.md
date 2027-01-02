@@ -1,10 +1,10 @@
 # Feed backlog
 
-Every item the daily runs of 25 November 2026 to 1 January 2027 left as a lead, a candidate, a wait or a "next run", gathered on 27 December (more added since) so that none depends on someone remembering it. A lead the logs turned down outright, with a reason, is not repeated here: its reason stands in [daily/](daily/).
+Every item the daily runs of 25 November 2026 to 2 January 2027 left as a lead, a candidate, a wait or a "next run", gathered on 27 December (more added since) so that none depends on someone remembering it. A lead the logs turned down outright, with a reason, is not repeated here: its reason stands in [daily/](daily/).
 
 Each line ends as **done**, **rejected** (with the reason) or **waiting** (with what for, and the date to look again). **open** means not looked at yet. When a daily run leaves something for later, add a line; when it settles one, change its status.
 
-Totals: 123 done, 36 rejected, 35 waiting, 3 open; 197 in all.
+Totals: 126 done, 36 rejected, 36 waiting, 1 open; 199 in all.
 
 ## A. Drafted on 27 December, never published
 
@@ -230,10 +230,12 @@ Totals: 123 done, 36 rejected, 35 waiting, 3 open; 197 in all.
 | G21 | 40C3 talk: an invented language gets agents past their system-prompt policies | 12-30 | waiting | Only the abstract was read (up to 68% success, no paper linked). Look for the recording or a paper on 2027-01-06. |
 | G22 | Numa: other public accounts of the same operator | 12-30 | waiting | andpalmier's analysis was read on 31 December: the operator's manuals and servers, no new victim. No readable primary source was found for Rocketable. Look again on 2027-01-12. |
 | G23 | Interbank: the independent forensic audit the regulator asked for | 12-30 | waiting | Filed as interbank-artex-attack; whether customer data was taken is unconfirmed. Look again on 2027-01-20. |
-| G24 | Lupovis: posts opened but not read in full | 12-31, 01-01 | open | On 1 January four of the ten were filed and three turned down (see the log). Left, under https://www.lupovis.io/blog/: ai-agent-chinese-associations-exam-portals, artex-vietnam-mobile-games-wallets, ai-crew-open-server-erp-exfil-spanish-smbs. Check each for overlap. |
+| G24 | Lupovis: posts opened but not read in full | 12-31, 01-01 | done | All ten settled. The last three were filed on 2 January as lupovis-authorized-hunt-chinese-associations, lupovis-artex-vietnam-games-payments and lupovis-open-ledger-spanish-erp-data. |
 | G25 | Walk-through candidate: forty agents at a food multinational | 12-31 | waiting | Filed as lupovis-forty-agents-food-multinational. One vendor tells it and no AI system of the victim was involved; look again on 2027-01-12 for a second account. |
 | G26 | Anthropic's blocked break-in attempts: method and any link to Google | 12-31 | waiting | Filed as anthropic-blocked-intrusion-attempts. No method or indicators published; look again on 2027-01-06. |
 | G27 | Walk-through candidate: OMPLocker, a ransomware attack mostly run by agents | 01-01 | waiting | Filed as socradar-omplocker-agent-run-ransomware. One vendor tells it and its full report is behind a form; look again on 2027-01-12 for a second account. |
-| G28 | Bloom: unowned domains and packages in 112,335 vibe-coded apps (21 December) | 01-01 | open | https://bloom.security/blog/dibs-on-the-vibes, opened but not read in full. Would join agent-skill-dangling-names; touches archHostedAppBuilder. |
-| G29 | SOCRadar: a Russian-speaking ransomware crew whose agent turned off ETW and AMSI after being told not to | 01-01 | open | Seen only in The Hacker News's roundup of 1 January. Find SOCRadar's own page. |
+| G28 | Bloom: unowned domains and packages in 112,335 vibe-coded apps (21 December) | 01-01 | done | Filed on 2 January as bloom-vibe-coded-apps-unowned-names. |
+| G29 | SOCRadar: a Russian-speaking ransomware crew whose agent turned off ETW and AMSI after being told not to | 01-01 | done | Filed on 2 January as socradar-losttrust-crew-agent-ignored-limits, from SOCRadar's own page of 26 November. |
 | G30 | CSE: what the attack was, and whether service returned | 01-01 | waiting | Filed as cse-italian-banks-christmas-attack. CSE planned to reopen on 4 January; look again on 2027-01-05. |
+| G31 | Walk-through candidate: ProjectDiscovery's red-team agents and the Nuclei release | 01-02 | waiting | Filed as projectdiscovery-red-team-agents-nuclei. The post-mortem gives every step, but SafeDep has not reconciled a later Docker Hub push with it; look again on 2027-01-05. |
+| G32 | Codex and OpenClaw releases since 1 January | 01-02 | open | Neither product's releases would load on 1 or 2 January. Read them, including whether a Codex or ChatGPT desktop release mentions the uncommitted-code upload. |
